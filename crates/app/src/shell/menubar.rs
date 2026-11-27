@@ -273,6 +273,7 @@ pub(super) fn bind(root: Div, cx: &mut Context<Shell>) -> Div {
         }))
         .on_action(cx.listener(|s: &mut Shell, _: &ToggleArchive, _, c| {
             s.toggle_widget(WidgetKind::Archive, c)
+        }))
         .on_action(cx.listener(|s: &mut Shell, _: &ToggleDevStorage, _, c| {
             s.toggle_widget(WidgetKind::DevStorage, c)
         }))
