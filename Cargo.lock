@@ -6808,6 +6808,7 @@ dependencies = [
  "gpui-kit",
  "tempfile",
  "timberstat-core",
+ "timberstat-dev-storage",
  "timberstat-duplicates",
  "timberstat-engine",
  "timberstat-fileops",

@@ -15,21 +15,23 @@ const MAX_NAME_CHARS: usize = 64;
 mod storage;
 pub use storage::{WorkspaceStoreError, default_workspaces_path, load_from, save_to};
 
-/// Built-in layouts whose required widgets exist in this build. Developer storage analysis is
-/// deliberately absent until its dedicated widget exists; no preset is a placeholder.
+/// Built-in layouts whose required widgets exist in this build. Each preset names only widgets
+/// that are real; none is a placeholder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WorkspacePreset {
     DiskOverview,
     DeepDirectoryAnalysis,
     DuplicateAnalysis,
     FileTypeAnalysis,
+    DeveloperStorageAnalysis,
 }
 
-pub const WORKSPACE_PRESETS: [WorkspacePreset; 4] = [
+pub const WORKSPACE_PRESETS: [WorkspacePreset; 5] = [
     WorkspacePreset::DiskOverview,
     WorkspacePreset::DeepDirectoryAnalysis,
     WorkspacePreset::DuplicateAnalysis,
     WorkspacePreset::FileTypeAnalysis,
+    WorkspacePreset::DeveloperStorageAnalysis,
 ];
 
 impl WorkspacePreset {
@@ -39,6 +41,7 @@ impl WorkspacePreset {
             Self::DeepDirectoryAnalysis => "Deep directory analysis",
             Self::DuplicateAnalysis => "Duplicate analysis",
             Self::FileTypeAnalysis => "File type analysis",
+            Self::DeveloperStorageAnalysis => "Developer storage analysis",
         }
     }
 
@@ -48,6 +51,9 @@ impl WorkspacePreset {
             Self::DeepDirectoryAnalysis => "Folder tree beside treemap and sunburst navigation",
             Self::DuplicateAnalysis => "Duplicate groups with the tree, summary and treemap",
             Self::FileTypeAnalysis => "Extension totals and their pie chart beside the tree",
+            Self::DeveloperStorageAnalysis => {
+                "Tree beside developer storage: repositories, build output, caches and review queue"
+            }
         }
     }
 
@@ -78,6 +84,18 @@ impl WorkspacePreset {
                 ] {
                     layout.hide(kind);
                 }
+            }
+            Self::DeveloperStorageAnalysis => {
+                for kind in [
+                    WidgetKind::Summary,
+                    WidgetKind::Extensions,
+                    WidgetKind::Treemap,
+                    WidgetKind::Sunburst,
+                    WidgetKind::Pie,
+                ] {
+                    layout.hide(kind);
+                }
+                layout.show(WidgetKind::DevStorage);
             }
         }
         layout
@@ -301,7 +319,7 @@ mod tests {
 
     #[test]
     fn every_shipped_preset_is_tiled_and_uses_real_widgets() {
-        assert_eq!(WORKSPACE_PRESETS.len(), 4);
+        assert_eq!(WORKSPACE_PRESETS.len(), 5);
         for preset in WORKSPACE_PRESETS {
             let layout = preset.layout();
             assert!(
@@ -316,6 +334,14 @@ mod tests {
         let file_types = WorkspacePreset::FileTypeAnalysis.layout();
         assert!(file_types.is_shown(WidgetKind::Extensions));
         assert!(file_types.is_shown(WidgetKind::Pie));
+        let developer = WorkspacePreset::DeveloperStorageAnalysis.layout();
+        assert!(developer.is_shown(WidgetKind::DevStorage));
+        assert!(developer.is_shown(WidgetKind::Tree));
+        assert!(!developer.is_shown(WidgetKind::Treemap));
+        assert_eq!(
+            WorkspacePreset::DeveloperStorageAnalysis.name(),
+            "Developer storage analysis"
+        );
     }
 
     #[test]

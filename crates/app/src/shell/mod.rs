@@ -1,6 +1,7 @@
 //! Main window state. Rendering and interaction live in focused sibling modules.
 
 mod actions;
+mod dev_storage_view;
 mod duplicates;
 mod duplicates_view;
 mod empty_state;
@@ -104,6 +105,8 @@ pub struct Shell {
     basis: Basis,
     /// Recomputed only when the focus, basis or tree changes, never per frame.
     extension_totals: Arc<Vec<crate::extensions::ExtensionTotal>>,
+    /// The developer storage report for the installed tree. Built once per tree, never per frame.
+    dev_storage: Option<Arc<timberstat_dev_storage::DevStorageReport>>,
     ui_scale: f32,
     layout: WorkspaceLayout,
     workspaces: workspace_manager::WorkspaceUi,
@@ -152,6 +155,7 @@ impl Shell {
             sunburst_hover: None,
             basis: Basis::Logical,
             extension_totals: Arc::new(Vec::new()),
+            dev_storage: None,
             ui_scale: timberstat_core::config::clamp_ui_scale(ui_scale),
             layout,
             workspaces,
@@ -211,6 +215,7 @@ impl Shell {
         self.dup.reset();
         self.tree = None;
         self.scan_root = None;
+        self.dev_storage = None;
         self.query = Query::new(self.query.text(), None);
         self.tree_state = None;
         self.focus = NodeId::ROOT;
@@ -225,6 +230,7 @@ impl Shell {
         self.scan_root = Some(scan_root);
         self.focus = NodeId::ROOT;
         self.refresh_extensions();
+        self.refresh_dev_storage();
     }
 
     pub fn refresh_extensions(&mut self) {
@@ -232,6 +238,17 @@ impl Shell {
             Some(files) => crate::extensions::totals(files, self.focus, self.basis),
             None => Vec::new(),
         });
+    }
+
+    /// Builds the developer storage report from the installed tree. It reads only the tree in
+    /// memory; no disk is touched. Called once per tree, not per frame.
+    pub fn refresh_dev_storage(&mut self) {
+        self.dev_storage = match (&self.tree, &self.scan_root) {
+            (Some(files), Some(root)) => {
+                Some(Arc::new(timberstat_dev_storage::analyse(files, root)))
+            }
+            _ => None,
+        };
     }
 
     pub fn focus_on(&mut self, node: NodeId, cx: &mut Context<Self>) {
