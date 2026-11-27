@@ -40,7 +40,7 @@ pub enum WidgetKind {
 
 impl WidgetKind {
     /// Every kind, in the order the View menu lists them.
-    pub const ALL: [WidgetKind; 8] = [
+    pub const ALL: [WidgetKind; 9] = [
         WidgetKind::Tree,
         WidgetKind::Summary,
         WidgetKind::Extensions,
