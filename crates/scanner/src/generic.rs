@@ -1,5 +1,5 @@
 use std::{
-    collections::HashSet,
+    collections::{HashSet, VecDeque},
     ffi::OsStr,
     fs,
     path::Path,
@@ -20,6 +20,11 @@ use crate::{
 
 /// Progress is reported every this many entries.
 const PROGRESS_INTERVAL: u64 = 4096;
+
+/// Slots per listing thread in each bounded queue. Small on purpose: the depth caps how
+/// many jobs and listings can be buffered, so memory in flight stays flat while the
+/// coordinator is busy.
+const QUEUE_PER_WORKER: usize = 2;
 
 /// Portable `std::fs` traversal. Metadata only; never opens file contents.
 ///
@@ -83,10 +88,15 @@ fn scan_generic(
         options,
     };
 
+    // Both queues are bounded. A full result queue parks the workers, so listings cannot
+    // outrun the coordinator. The coordinator never blocks on the job queue (see
+    // `dispatch`): jobs it cannot place yet wait in `waiting`. That keeps the two bounds
+    // deadlock-free, because the coordinator is always free to drain results.
     let workers = options.worker_count();
-    let (job_tx, job_rx) = mpsc::channel::<Job>();
+    let depth = workers * QUEUE_PER_WORKER;
+    let (job_tx, job_rx) = mpsc::sync_channel::<Job>(depth);
     let job_rx = Mutex::new(job_rx);
-    let (result_tx, result_rx) = mpsc::channel::<Listing>();
+    let (result_tx, result_rx) = mpsc::sync_channel::<Listing>(depth);
     let jobs = &job_rx;
 
     // The closure takes ownership of the job sender. Dropping it when the closure
@@ -98,7 +108,9 @@ fn scan_generic(
         }
         drop(result_tx);
 
-        let _ = job_tx.send(Job {
+        // Jobs not yet accepted by the bounded job queue. Counted in `outstanding`.
+        let mut waiting: VecDeque<Job> = VecDeque::new();
+        waiting.push_back(Job {
             dir_id: NodeId::ROOT,
             path: root.to_path_buf(),
         });
@@ -106,15 +118,16 @@ fn scan_generic(
         let mut queued: Vec<Job> = Vec::new();
         while outstanding > 0 {
             check_cancel(cancel)?;
+            // Runs before every wait: a listing finished since the last pass may have
+            // freed room in the job queue.
+            dispatch(&job_tx, &mut waiting)?;
             let Ok(listing) = result_rx.recv() else {
                 return Err(ScanError::WorkersStopped);
             };
             outstanding -= 1;
             coordinator.apply(listing, cancel, progress, &mut queued)?;
-            for job in queued.drain(..) {
-                outstanding += 1;
-                let _ = job_tx.send(job);
-            }
+            outstanding += queued.len();
+            waiting.extend(queued.drain(..));
         }
         progress(ScanProgress {
             entries_visited: coordinator.report.entries_visited,
@@ -133,11 +146,27 @@ fn scan_generic(
     })
 }
 
+/// Moves waiting jobs into the job queue until it is full. Never blocks: whatever does
+/// not fit stays in `waiting` for the next pass.
+fn dispatch(jobs: &mpsc::SyncSender<Job>, waiting: &mut VecDeque<Job>) -> Result<(), ScanError> {
+    while let Some(job) = waiting.pop_front() {
+        match jobs.try_send(job) {
+            Ok(()) => {}
+            Err(mpsc::TrySendError::Full(job)) => {
+                waiting.push_front(job);
+                break;
+            }
+            Err(mpsc::TrySendError::Disconnected(_)) => return Err(ScanError::WorkersStopped),
+        }
+    }
+    Ok(())
+}
+
 /// Pulls directories off the shared queue and sends back their listings until
 /// the queue closes.
 fn worker(
     jobs: &Mutex<mpsc::Receiver<Job>>,
-    results: mpsc::Sender<Listing>,
+    results: mpsc::SyncSender<Listing>,
     options: &ScanOptions,
     cancel: &CancelToken,
 ) {
@@ -402,5 +431,55 @@ fn unix_seconds(time: SystemTime) -> Option<i64> {
         Err(before) => i64::try_from(before.duration().as_secs())
             .ok()
             .and_then(i64::checked_neg),
+    }
+}
+
+#[cfg(test)]
+mod dispatch_tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    fn job(n: usize) -> Job {
+        Job {
+            dir_id: NodeId::ROOT,
+            path: PathBuf::from(format!("job-{n}")),
+        }
+    }
+
+    #[test]
+    fn full_queue_leaves_the_rest_waiting_without_blocking() {
+        let (tx, rx) = mpsc::sync_channel::<Job>(2);
+        let mut waiting: VecDeque<Job> = (0..5).map(job).collect();
+        // Nothing receives here. A blocking send would hang this test, so returning at
+        // all is part of the check.
+        dispatch(&tx, &mut waiting).unwrap();
+        assert_eq!(waiting.len(), 3, "two fit in the queue, three keep waiting");
+        assert_eq!(waiting.front().unwrap().path, PathBuf::from("job-2"));
+        assert_eq!(rx.try_recv().unwrap().path, PathBuf::from("job-0"));
+        assert_eq!(rx.try_recv().unwrap().path, PathBuf::from("job-1"));
+    }
+
+    #[test]
+    fn dispatch_after_room_frees_sends_the_next_waiting_job_first() {
+        let (tx, rx) = mpsc::sync_channel::<Job>(1);
+        let mut waiting: VecDeque<Job> = (0..3).map(job).collect();
+        dispatch(&tx, &mut waiting).unwrap();
+        assert_eq!(waiting.len(), 2);
+        rx.try_recv().unwrap();
+        dispatch(&tx, &mut waiting).unwrap();
+        assert_eq!(rx.try_recv().unwrap().path, PathBuf::from("job-1"));
+        assert_eq!(waiting.len(), 1);
+    }
+
+    #[test]
+    fn dispatch_reports_stopped_workers() {
+        let (tx, rx) = mpsc::sync_channel::<Job>(2);
+        drop(rx);
+        let mut waiting: VecDeque<Job> = VecDeque::from([job(0)]);
+        assert!(matches!(
+            dispatch(&tx, &mut waiting),
+            Err(ScanError::WorkersStopped)
+        ));
     }
 }
