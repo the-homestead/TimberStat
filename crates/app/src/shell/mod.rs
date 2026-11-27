@@ -3,6 +3,8 @@
 mod actions;
 mod compare_ui;
 mod compare_view;
+mod archive_state;
+mod archive_view;
 mod duplicates;
 mod duplicates_view;
 mod empty_state;
@@ -148,6 +150,7 @@ pub struct Shell {
     /// Provenance of the tree on screen. Saved with the scan by Save scan.
     provenance: Option<ScanProvenance>,
     history: history_view::HistoryUi,
+    archive: archive_state::ArchiveUi,
 }
 
 impl Shell {
@@ -204,6 +207,7 @@ impl Shell {
             compare: compare_ui::CompareUi::default(),
             provenance: None,
             history: history_view::HistoryUi::default(),
+            archive: archive_state::ArchiveUi::default(),
         }
     }
 

@@ -34,6 +34,8 @@ pub enum WidgetKind {
     Duplicates,
     /// Saved snapshots of the scanned folder: diff of two, changes, folder growth, trend.
     Compare,
+    /// Read-only browser over one archive: folders, sizes and compression ratios.
+    Archive,
 }
 
 impl WidgetKind {
@@ -47,6 +49,7 @@ impl WidgetKind {
         WidgetKind::Pie,
         WidgetKind::Duplicates,
         WidgetKind::Compare,
+        WidgetKind::Archive,
     ];
 
     /// The title shown in the widget header and the View menu.
@@ -60,6 +63,7 @@ impl WidgetKind {
             Self::Pie => "Pie",
             Self::Duplicates => "Duplicates",
             Self::Compare => "Scan comparison",
+            Self::Archive => "Archive browser",
         }
     }
 
@@ -74,6 +78,7 @@ impl WidgetKind {
             Self::Pie => "pie",
             Self::Duplicates => "duplicates",
             Self::Compare => "compare",
+            Self::Archive => "archive",
         }
     }
 
@@ -88,6 +93,7 @@ impl WidgetKind {
             Self::Pie => Frame::new(0.70, 0.70, 0.30, 0.30),
             Self::Duplicates => Frame::new(0.70, 0.20, 0.30, 0.50),
             Self::Compare => Frame::new(0.40, 0.20, 0.60, 0.50),
+            Self::Archive => Frame::new(0.20, 0.20, 0.40, 0.60),
         }
     }
 }
@@ -403,7 +409,7 @@ mod tests {
             layout.widgets.last().map(|p| p.kind),
             Some(WidgetKind::Tree)
         );
-        // Duplicates and Compare start hidden, so the default layout holds two entries fewer.
+        // Duplicates and Archive start hidden, so the default layout holds two entries fewer than ALL.
         assert_eq!(layout.widgets.len(), WidgetKind::ALL.len() - 2);
     }
 
