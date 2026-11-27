@@ -37,6 +37,12 @@ pub struct Look<'a> {
     pub depth: u32,
     /// The zoom step the user is at, shown in the graph header.
     pub zoom: i32,
+    /// The focused folder, shared so panes stay in sync.
+    #[allow(dead_code)]
+    pub focus: NodeId,
+    /// Optional second visualization shown beside the current graph (compare mode).
+    #[allow(dead_code)]
+    pub compare_with: Option<timberstat_core::workspace::WidgetKind>,
     /// The room inside the widget body; the graph sizes itself to fit it.
     pub room: super::widget_bodies::Room,
 }
@@ -100,7 +106,7 @@ fn tile_views(
         .iter()
         .enumerate()
         .map(|(index, tile)| {
-            let color = group.unwrap_or_else(|| group_color(index));
+            let color = group.unwrap_or_else(|| group_color(index, p));
             let label = format!("{}  {}", tile.name, format_bytes(tile.bytes));
             let tip = format!(
                 "{}\n{}  ·  {:.1}% of this folder",
@@ -198,7 +204,7 @@ fn tile_views(
 }
 
 /// A distinct hue per top-level item. Golden-angle steps keep neighbouring folders far apart.
-fn group_color(index: usize) -> Hsla {
-    let hue = (index as f32 * 0.618_034) % 1.0;
-    hsla(hue, 0.55, 0.55, 1.0)
+fn group_color(index: usize, p: Palette) -> Hsla {
+    // Use the shared palette chart so treemap, sunburst and pie read one colour source.
+    p.chart[index % p.chart.len()]
 }

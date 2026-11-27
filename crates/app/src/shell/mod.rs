@@ -42,7 +42,10 @@ use gpui_kit::Subscription;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::tree::TreeState;
 use gpui_kit::*;
-use timberstat_core::{view_depth::clamp_view_depth, workspace::WorkspaceLayout};
+use timberstat_core::{
+    view_depth::clamp_view_depth,
+    workspace::{WidgetKind, WorkspaceLayout},
+};
 use timberstat_filesystem::{FileTree, NodeId};
 use timberstat_ntfs::{SummaryProgress, VolumeSummary};
 use timberstat_scanner::CancelToken;
@@ -105,6 +108,8 @@ pub struct Shell {
     sunburst_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     sunburst_hover: Option<(NodeId, Point<Pixels>)>,
     basis: Basis,
+    /// Optional second visualization shown beside the current graph (compare mode).
+    compare_with: Option<WidgetKind>,
     /// Sunburst rings and treemap depth from the config, before zoom is applied.
     rings_base: u32,
     depth_base: u32,
@@ -172,6 +177,7 @@ impl Shell {
             sunburst_bounds: Rc::new(Cell::new(None)),
             sunburst_hover: None,
             basis: Basis::Logical,
+            compare_with: None,
             extension_totals: Arc::new(Vec::new()),
             ui_scale: timberstat_core::config::clamp_ui_scale(ui_scale),
             layout,

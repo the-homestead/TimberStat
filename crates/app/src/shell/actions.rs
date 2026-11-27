@@ -33,6 +33,17 @@ impl Shell {
         }
     }
 
+    /// Show `kind` beside the current graph, or clear compare mode with `None`.
+    #[allow(dead_code)]
+    pub fn set_compare(
+        &mut self,
+        kind: Option<timberstat_core::workspace::WidgetKind>,
+        cx: &mut Context<Self>,
+    ) {
+        self.compare_with = kind;
+        cx.notify();
+    }
+
     /// Single click selects; double-click on a folder enters it.
     pub fn click_node(&mut self, node: NodeId, click_count: usize, cx: &mut Context<Self>) {
         self.menu = None;
