@@ -31,7 +31,7 @@ pub fn apply_rename(tree: &mut FileTree, id: NodeId, new_name: &OsStr) -> bool {
 pub fn apply_create(
     tree: &mut FileTree,
     parent: NodeId,
-    name: &str,
+    name: impl AsRef<OsStr>,
     is_dir: bool,
 ) -> Option<NodeId> {
     let kind = if is_dir {
@@ -40,7 +40,7 @@ pub fn apply_create(
         EntryKind::File
     };
     let entry = NewEntry {
-        name: OsString::from(name),
+        name: name.as_ref().to_os_string(),
         kind,
         logical_size: 0,
         physical_size: Some(0),
@@ -57,11 +57,15 @@ pub fn apply_create(
 /// Adds a copy of `src`'s whole subtree beside it, named `new_name`, after a
 /// duplicate on disk. Copies carry no hard-link identity: each is its own file.
 /// Returns the new top node, or `None` when `src` has no parent or is missing.
-pub fn apply_duplicate(tree: &mut FileTree, src: NodeId, new_name: &str) -> Option<NodeId> {
+pub fn apply_duplicate(
+    tree: &mut FileTree,
+    src: NodeId,
+    new_name: impl AsRef<OsStr>,
+) -> Option<NodeId> {
     let parent = tree.node(src)?.parent()?;
     let top = {
         let node = tree.node(src)?;
-        copy_of(node, OsString::from(new_name))
+        copy_of(node, new_name.as_ref().to_os_string())
     };
     let new_top = tree.add_child(parent, top).ok()?;
     // Explicit stack: a deep folder must not recurse.

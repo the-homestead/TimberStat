@@ -3,6 +3,7 @@
 
 mod common;
 mod confirm;
+mod create;
 mod preview;
 mod progress;
 mod rename;
@@ -15,6 +16,7 @@ mod transfer;
 mod transfer_tests;
 mod transfer_view;
 mod view_model;
+pub use create::ClipboardUi;
 pub use rename::RenameUi;
 pub(in crate::shell) use transfer::TransferKindUi;
 pub use transfer::TransferUi;

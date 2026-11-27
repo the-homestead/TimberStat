@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use timberstat_filesystem::{EntryKind, NodeId};
 
 use super::{ContextMenu, Shell, rings};
+use crate::copy_text::{EntryFacts, metadata_text, relative_below_root};
 use crate::explore::Basis;
 
 impl Shell {
@@ -98,6 +99,79 @@ impl Shell {
     pub fn copy_path(&mut self, node: NodeId, cx: &mut Context<Self>) {
         if let Some(path) = self.path_of_node(node) {
             cx.write_to_clipboard(ClipboardItem::new_string(path.display().to_string()));
+        }
+        self.menu = None;
+        cx.notify();
+    }
+
+    /// Puts the node's name (no folder part) on the clipboard and closes the menu.
+    pub fn copy_name(&mut self, node: NodeId, cx: &mut Context<Self>) {
+        let text = self
+            .tree
+            .as_deref()
+            .and_then(|files| files.node(node))
+            .map(|entry| entry.name().to_string_lossy().into_owned());
+        self.put_text(text, cx);
+    }
+
+    /// Puts the path below the scan root on the clipboard and closes the menu.
+    pub fn copy_relative_path(&mut self, node: NodeId, cx: &mut Context<Self>) {
+        let text = self
+            .tree
+            .as_deref()
+            .and_then(|files| files.path_of(node))
+            .and_then(|path| relative_below_root(&path))
+            .map(|path| path.display().to_string());
+        self.put_text(text, cx);
+    }
+
+    /// Puts the metadata block (name, path, type, sizes, dates, read-only) on the
+    /// clipboard and closes the menu.
+    pub fn copy_metadata(&mut self, node: NodeId, cx: &mut Context<Self>) {
+        let text = self.entry_facts(node).map(|facts| metadata_text(&facts));
+        self.put_text(text, cx);
+    }
+
+    fn entry_facts(&self, node: NodeId) -> Option<EntryFacts> {
+        let entry = self.tree.as_deref()?.node(node)?;
+        let meta = entry.metadata();
+        Some(EntryFacts {
+            name: entry.name().to_string_lossy().into_owned(),
+            full_path: self.path_of_node(node)?.display().to_string(),
+            kind: entry.kind(),
+            logical_size: entry.logical_size(),
+            physical_size: entry.physical_size(),
+            modified_unix_secs: meta.modified_unix_secs,
+            readonly: meta.readonly,
+        })
+    }
+
+    fn put_text(&mut self, text: Option<String>, cx: &mut Context<Self>) {
+        if let Some(text) = text {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+        self.menu = None;
+        cx.notify();
+    }
+
+    /// Opens a file with its default application and closes the menu. The launch
+    /// error, if any, goes to the log.
+    pub fn open_file_node(&mut self, node: NodeId, cx: &mut Context<Self>) {
+        if let Some(path) = self.path_of_node(node)
+            && let Err(error) = crate::open::open_file(&path)
+        {
+            tracing::error!(%error, path = %path.display(), "could not open the file");
+        }
+        self.menu = None;
+        cx.notify();
+    }
+
+    /// Shows the "Open with" chooser for a file and closes the menu.
+    pub fn open_with_node(&mut self, node: NodeId, cx: &mut Context<Self>) {
+        if let Some(path) = self.path_of_node(node)
+            && let Err(error) = crate::open::open_with(&path)
+        {
+            tracing::error!(%error, path = %path.display(), "could not open the Open with chooser");
         }
         self.menu = None;
         cx.notify();
