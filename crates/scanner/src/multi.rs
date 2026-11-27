@@ -41,7 +41,7 @@ pub fn scan_roots(
     check_overlap(roots)?;
 
     let mut tree = FileTree::with_root(synthetic_root());
-    let mut report = ScanReport::new(scanner.method());
+    let mut report = ScanReport::new();
     let mut done = ScanProgress::default();
     for root in roots {
         let mut last = ScanProgress::default();
@@ -58,6 +58,8 @@ pub fn scan_roots(
         absorb(&mut report, output.report);
     }
     tree.roll_up();
+    // The provenance names the first root; the whole scan is one method.
+    tree.set_provenance(timberstat_filesystem::ScanProvenance::now(scanner.method(), roots[0].as_path()));
     Ok(ScanOutput { tree, report })
 }
 
