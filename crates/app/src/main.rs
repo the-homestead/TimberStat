@@ -75,8 +75,8 @@ fn main() -> Result<()> {
         .run(move |cx| {
             // Must run before any GPUI Kit component is used.
             gpui_kit::init(cx);
-            cx.bind_keys([KeyBinding::new("ctrl-shift-p", OpenCommandPalette, None)]);
-            apply_theme(app_config.theme, cx);
+            cx.bind_keys(shell::keymap::bindings(&app_config.shortcuts, cx));
+            apply_theme(app_config.theme, app_config.accent_rgb(), cx);
             theme::log_mode_changes(cx);
             let ui_scale = app_config.ui_scale;
             let drive_modes = app_config.drive_modes.clone();

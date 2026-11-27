@@ -58,6 +58,7 @@ impl Render for Shell {
                 p,
                 handle.clone(),
                 treemap_slot,
+                cx,
             )))
             .child(status_bar(self, p, handle.clone()))
             .children(menu_overlay(self, p, handle.clone()))

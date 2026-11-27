@@ -51,6 +51,8 @@ pub enum ThemePreference {
     System,
     Light,
     Dark,
+    /// Dark surfaces with white text, solid borders and a bright focus ring.
+    HighContrast,
 }
 
 /// Versioned application configuration.
@@ -104,6 +106,31 @@ pub struct AppConfig {
     /// Folders every walk leaves out, with everything beneath them. Empty by default.
     #[serde(default)]
     pub exclude_paths: Vec<PathBuf>,
+    /// Accent colour as `#RRGGBB`, used for focus rings, selection and links. `None` keeps the
+    /// theme's own accent. A value that is not a six-digit hex colour is ignored.
+    #[serde(default)]
+    pub accent_color: Option<String>,
+    /// Keyboard shortcuts by command id, such as `"find_files": "ctrl-f"`. An id listed here
+    /// replaces its default key; an empty string removes the key. See the app's keymap.
+    #[serde(default)]
+    pub shortcuts: std::collections::BTreeMap<String, String>,
+}
+
+impl AppConfig {
+    /// The accent colour as RGB, when `accent_color` holds a valid `#RRGGBB` value.
+    pub fn accent_rgb(&self) -> Option<(u8, u8, u8)> {
+        self.accent_color.as_deref().and_then(parse_hex_color)
+    }
+}
+
+/// Parses `#RRGGBB` (the `#` is optional, letters may be either case). Anything else is `None`.
+pub fn parse_hex_color(text: &str) -> Option<(u8, u8, u8)> {
+    let digits = text.trim().strip_prefix('#').unwrap_or(text.trim());
+    if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let channel = |range: std::ops::Range<usize>| u8::from_str_radix(&digits[range], 16).ok();
+    Some((channel(0..2)?, channel(2..4)?, channel(4..6)?))
 }
 
 impl Default for AppConfig {
@@ -120,6 +147,8 @@ impl Default for AppConfig {
             relayout: RelayoutMode::default(),
             exclude_extensions: Vec::new(),
             exclude_paths: Vec::new(),
+            accent_color: None,
+            shortcuts: Default::default(),
         }
     }
 }
@@ -304,6 +333,9 @@ pub fn store_theme_preference(path: &Path, theme: ThemePreference) -> Result<(),
 #[cfg(test)]
 #[path = "config_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "config_a11y_tests.rs"]
+mod a11y_tests;
 
 fn default_ui_scale() -> f32 {
     DEFAULT_UI_SCALE

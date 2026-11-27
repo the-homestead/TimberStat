@@ -93,7 +93,7 @@ pub fn pie_card(
                 .gap_6()
                 .items_center()
                 .child(div().flex_shrink_0().w(px(side)).h(px(side)).child(chart))
-                .child(legend(items, total, legend_rows, p, handle)),
+                .child(legend(items, total, legend_rows, p, handle, None)),
         )
 }
 
@@ -114,6 +114,7 @@ pub(super) fn legend(
     max_rows: usize,
     p: Palette,
     handle: Entity<Shell>,
+    focus: Option<(&super::item_focus::ItemFocus, &App)>,
 ) -> Div {
     let shown = if items.len() > max_rows {
         max_rows.saturating_sub(1).max(1)
@@ -147,6 +148,28 @@ pub(super) fn legend(
             row = row.cursor_pointer().on_click(move |_, _, cx| {
                 handle.update(cx, |shell, cx| shell.focus_on(node, cx));
             });
+        }
+        if let (Some(node), Some((items_focus, app))) = (item.node, focus) {
+            let focus_handle = items_focus.handle(node, super::item_focus::Item::Legend, app);
+            let key_handle = handle.clone();
+            let spoken = format!(
+                "{}, {}, {share:.1}% of this folder",
+                item.name,
+                format_bytes(item.bytes)
+            );
+            let focus_ring = p.focus;
+            row = row
+                .track_focus(&focus_handle)
+                .tab_stop(true)
+                .focus(|style| style.border_2().border_color(focus_ring))
+                .role(Role::Button)
+                .aria_label(spoken)
+                .on_key_down(move |event: &KeyDownEvent, _, cx| {
+                    if super::item_focus::activation_clicks(&event.keystroke.key).is_some() {
+                        key_handle.update(cx, |shell, cx| shell.focus_on(node, cx));
+                        cx.stop_propagation();
+                    }
+                });
         }
         list = list.child(row);
     }

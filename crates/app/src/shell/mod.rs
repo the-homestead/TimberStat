@@ -19,6 +19,8 @@ mod files_tree;
 mod history_view;
 mod icicle;
 mod live;
+mod item_focus;
+pub(crate) mod keymap;
 mod menu;
 mod menubar;
 mod palette;
@@ -147,6 +149,8 @@ pub struct Shell {
     focus: NodeId,
     sunburst_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     sunburst_hover: Option<(NodeId, Point<Pixels>)>,
+    /// Keyboard focus handles for treemap tiles and sunburst legend rows.
+    item_focus: item_focus::ItemFocus,
     basis: Basis,
     /// Optional second visualization shown beside the current graph (compare mode).
     /// Sunburst rings and treemap depth from the config, before zoom is applied.
@@ -279,6 +283,7 @@ impl Shell {
             focus: NodeId::ROOT,
             sunburst_bounds: Rc::new(Cell::new(None)),
             sunburst_hover: None,
+            item_focus: Default::default(),
             basis: Basis::Logical,
             extension_totals: Arc::new(Vec::new()),
             dev_storage: None,

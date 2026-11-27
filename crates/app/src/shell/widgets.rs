@@ -19,6 +19,8 @@ pub struct Palette {
     pub danger: Hsla,
     /// Theme chart colours, in order, for pie slices, treemap tiles and sunburst rings.
     pub chart: [Hsla; 5],
+    /// The colour of the keyboard focus ring: the theme's ring colour.
+    pub focus: Hsla,
 }
 
 impl Palette {
@@ -32,6 +34,7 @@ impl Palette {
             border: colors.border,
             warning: colors.warning,
             danger: colors.danger,
+            focus: colors.ring,
             chart: [
                 colors.chart_1,
                 colors.chart_2,

@@ -237,7 +237,14 @@ pub fn sunburst_page(
                 .gap_6()
                 .items_start()
                 .child(disc)
-                .child(legend(items, total, legend_rows, p, handle)),
+                .child(legend(
+                    items,
+                    total,
+                    legend_rows,
+                    p,
+                    handle,
+                    Some((look.items, look.cx)),
+                )),
         )
 }
 

@@ -115,6 +115,18 @@ with that marker.
 For one run, override with environment variables: `HMSTD_THEME=dark` (`system`, `light`,
 `dark`) and `HMSTD_LOG=debug` (default `info`).
 
+Other keys in `config.json`:
+
+- `theme`: `system`, `light`, `dark` or `high_contrast` (black surfaces, white text, yellow focus ring).
+- `accent_color`: `"#RRGGBB"`, recolours buttons, links, selection and the focus ring. An invalid value is ignored.
+- `shortcuts`: command id to key, for example `"find_files": "ctrl-alt-f"`. An empty string removes the key.
+  Ids and defaults: `command_palette` (`ctrl-shift-p`), `find_files` (`ctrl-f`), `open_settings` (`ctrl-,`),
+  `open_scan_folder` (`ctrl-o`), `find_duplicates` (`ctrl-shift-d`), `stop_scan` (`ctrl-shift-x`),
+  `toggle_dark_theme` (none).
+
+Keyboard: Tab moves through the treemap tiles and the sunburst legend rows. Enter enters a folder
+(or selects a file) and Space selects. The sunburst disc itself is not focusable; its legend is the keyboard path.
+
 ## Project layout
 
 | Path | Purpose |

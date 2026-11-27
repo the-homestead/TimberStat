@@ -61,6 +61,7 @@ pub(super) fn body(
     p: Palette,
     handle: Entity<Shell>,
     treemap_slot: treemap::Slot,
+    cx: &App,
 ) -> Div {
     let inner = match kind {
         WidgetKind::Tree => tree(shell, p, handle),
@@ -75,7 +76,7 @@ pub(super) fn body(
         | WidgetKind::SliceDice
         | WidgetKind::BinaryTreemap
         | WidgetKind::Icicle
-        | WidgetKind::CirclePacking => graph(shell, kind, p, handle, treemap_slot),
+        | WidgetKind::CirclePacking => graph(shell, kind, p, handle, treemap_slot, cx),
         WidgetKind::Duplicates => duplicates_view::body(shell, p, handle),
         WidgetKind::Compare => compare_view::body(shell, p, handle),
         WidgetKind::Archive => archive_view::body(shell, p, handle),
@@ -306,6 +307,7 @@ fn graph(
     p: Palette,
     handle: Entity<Shell>,
     treemap_slot: treemap::Slot,
+    cx: &App,
 ) -> Div {
     let Some(files) = shell.chart_tree() else {
         return empty_state::no_tree(kind, shell.is_scanning());
@@ -317,22 +319,22 @@ fn graph(
                 shell.focus,
                 handle,
                 p,
-                look(shell, kind),
+                look(shell, kind, cx),
                 &treemap_slot,
             )
         }
         WidgetKind::Icicle => {
-            super::icicle::icicle_page(&files, shell.focus, handle, p, look(shell, kind))
+            super::icicle::icicle_page(&files, shell.focus, handle, p, look(shell, kind, cx))
         }
         WidgetKind::CirclePacking => {
-            super::circles::circle_page(&files, shell.focus, handle, p, look(shell, kind))
+            super::circles::circle_page(&files, shell.focus, handle, p, look(shell, kind, cx))
         }
         WidgetKind::Sunburst => rings::sunburst_page(
             &files,
             shell.focus,
             handle,
             p,
-            look(shell, kind),
+            look(shell, kind, cx),
             shell
                 .sunburst_hover
                 .filter(|_| shell.menu.is_none() && shell.delete.is_closed()),
@@ -351,7 +353,7 @@ fn graph(
 }
 
 /// How the treemap and sunburst draw right now.
-pub(super) fn look(shell: &Shell, kind: WidgetKind) -> treemap::Look<'_> {
+pub(super) fn look<'a>(shell: &'a Shell, kind: WidgetKind, cx: &'a App) -> treemap::Look<'a> {
     treemap::Look {
         room: room(shell, kind),
         basis: shell.basis,
@@ -364,5 +366,7 @@ pub(super) fn look(shell: &Shell, kind: WidgetKind) -> treemap::Look<'_> {
         zoom: shell.zoom,
         live: shell.live_tween(),
         algorithm: treemap::algorithm_for(kind),
+        items: &shell.item_focus,
+        cx,
     }
 }

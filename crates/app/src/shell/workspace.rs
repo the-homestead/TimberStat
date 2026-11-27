@@ -142,6 +142,7 @@ pub(super) fn area(
     p: Palette,
     handle: Entity<Shell>,
     treemap_slot: super::treemap::Slot,
+    cx: &App,
 ) -> Stateful<Div> {
     let bounds_cell = shell.workspace_bounds.clone();
     let drag_handle = handle.clone();
@@ -187,6 +188,7 @@ pub(super) fn area(
             p,
             handle.clone(),
             treemap_slot.clone(),
+            cx,
         ));
     }
     area
@@ -200,6 +202,7 @@ fn card(
     p: Palette,
     handle: Entity<Shell>,
     treemap_slot: super::treemap::Slot,
+    cx: &App,
 ) -> Stateful<Div> {
     let name = kind.name();
     let press = handle.clone();
@@ -263,7 +266,7 @@ fn card(
                 .bottom_0()
                 .left_0()
                 .right_0()
-                .child(widget_bodies::body(shell, kind, p, handle, treemap_slot)),
+                .child(widget_bodies::body(shell, kind, p, handle, treemap_slot, cx)),
         );
     for grip in grips(kind) {
         card = card.child(grip);

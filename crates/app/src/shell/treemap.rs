@@ -63,6 +63,9 @@ pub struct Look<'a> {
     pub depth: u32,
     /// The zoom step the user is at, shown in the graph header.
     pub zoom: i32,
+    /// Keyboard focus handles for the items drawn, and the app context that creates them.
+    pub items: &'a super::item_focus::ItemFocus,
+    pub cx: &'a App,
 }
 
 /// The partition each treemap-style widget lays its tiles out with.
