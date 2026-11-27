@@ -125,15 +125,7 @@ pub fn execute_transfer(
             .get(index)
             .and_then(Clone::clone)
             .unwrap_or_else(|| source_name.to_os_string());
-        transfer_one(
-            kind,
-            item,
-            &dest_dir,
-            &name,
-            policy,
-            control,
-            &mut report,
-        );
+        transfer_one(kind, item, &dest_dir, &name, policy, control, &mut report);
     }
     report.cancelled = control.is_cancelled();
     report

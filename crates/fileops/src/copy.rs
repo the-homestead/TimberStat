@@ -9,10 +9,10 @@ use std::fs::{self, File, FileTimes, Metadata, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
 
-#[cfg(windows)]
-use std::os::windows::fs::FileTimesExt;
 #[cfg(target_os = "macos")]
 use std::os::macos::fs::FileTimesExt;
+#[cfg(windows)]
+use std::os::windows::fs::FileTimesExt;
 
 use crate::disk::{is_dir_entry, is_link_like, staging_path};
 use crate::model::{Control, Failure, FailureReason};
@@ -128,7 +128,8 @@ fn copy_folder(
         }
     }
     // Folder times are set last: writing the children changes the folder's own time.
-    if complete && tally.preserve_times
+    if complete
+        && tally.preserve_times
         && let Err(error) = copy_dir_times(src, dst)
     {
         tally.failures.push(Failure::from_io(dst, &error));

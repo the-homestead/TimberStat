@@ -45,9 +45,8 @@ pub fn first_free_name(parent: &Path, base: &str, is_dir: bool) -> Option<String
 
 /// The path of a new child, after checking the name and that `parent` is a folder.
 fn child_of(parent: &Path, name: &str) -> Result<PathBuf, Failure> {
-    validate_name(name).map_err(|error| {
-        Failure::new(parent, FailureReason::InvalidName, error.to_string())
-    })?;
+    validate_name(name)
+        .map_err(|error| Failure::new(parent, FailureReason::InvalidName, error.to_string()))?;
     match fs::metadata(parent) {
         Ok(meta) if meta.is_dir() => Ok(parent.join(name)),
         Ok(_) => Err(Failure::new(
