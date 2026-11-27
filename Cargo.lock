@@ -6813,6 +6813,8 @@ dependencies = [
  "timberstat-fileops",
  "timberstat-filesystem",
  "timberstat-ntfs",
+ "timberstat-scan-comparison",
+ "timberstat-scan-history",
  "timberstat-scanner",
  "timberstat-search",
  "tracing",

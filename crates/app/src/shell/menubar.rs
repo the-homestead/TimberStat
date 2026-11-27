@@ -29,6 +29,7 @@ actions!(
         ToggleSunburst,
         TogglePie,
         ToggleDuplicates,
+        ToggleCompare,
         ResetLayout,
         ManageWorkspaces,
         ToggleDarkTheme,
@@ -80,6 +81,7 @@ fn widget_item(shell: &Shell, kind: WidgetKind) -> MenuItem {
         WidgetKind::Sunburst => MenuItem::action(kind.name(), ToggleSunburst),
         WidgetKind::Pie => MenuItem::action(kind.name(), TogglePie),
         WidgetKind::Duplicates => MenuItem::action(kind.name(), ToggleDuplicates),
+        WidgetKind::Compare => MenuItem::action(kind.name(), ToggleCompare),
     };
     item.checked(shown)
 }
@@ -235,6 +237,9 @@ pub(super) fn bind(root: Div, cx: &mut Context<Shell>) -> Div {
         .on_action(
             cx.listener(|s: &mut Shell, _: &TogglePie, _, c| s.toggle_widget(WidgetKind::Pie, c)),
         )
+        .on_action(cx.listener(|s: &mut Shell, _: &ToggleCompare, _, c| {
+            s.toggle_widget(WidgetKind::Compare, c)
+        }))
         .on_action(cx.listener(|s: &mut Shell, _: &ToggleDuplicates, _, c| {
             s.toggle_widget(WidgetKind::Duplicates, c)
         }))
