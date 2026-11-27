@@ -101,8 +101,12 @@ impl Default for AppConfig {
     }
 }
 
-/// Resolves the default configuration file path for this user.
+/// Resolves the default configuration file path for this user. In portable mode (see
+/// [`crate::paths`]) it is `config.json` inside the portable data folder beside the exe.
 pub fn default_config_path() -> Result<PathBuf, ConfigError> {
+    if let Some(root) = crate::paths::portable_root() {
+        return Ok(root.join(CONFIG_FILE_NAME));
+    }
     let dirs =
         directories::ProjectDirs::from("", "", APP_NAME).ok_or(ConfigError::NoConfigDirectory)?;
     Ok(dirs.config_dir().join(CONFIG_FILE_NAME))

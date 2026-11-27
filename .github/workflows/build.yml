@@ -56,6 +56,8 @@ jobs:
           $portable = "portable/TimberStat-$label"
           New-Item -ItemType Directory -Force $portable | Out-Null
           Copy-Item target/release/timberstat.exe, LICENSE, README.md $portable
+          # Marker file: turns on portable mode, so config and logs go to data\ beside the exe.
+          New-Item -ItemType File -Force "$portable/timberstat.portable" | Out-Null
           Compress-Archive -Path "$portable/*" -DestinationPath "dist/TimberStat-$label-windows-x64-portable.zip"
           Get-ChildItem dist
       - uses: actions/upload-artifact@v4
@@ -95,6 +97,7 @@ jobs:
           cp "$(find target/release -name '*.deb' | head -1)" "dist/TimberStat-$label-linux-x64.deb"
           cp "$(find target/release -name '*.AppImage' | head -1)" "dist/TimberStat-$label-linux-x64.AppImage"
           cp target/release/timberstat LICENSE README.md "portable/TimberStat-$label/"
+          touch "portable/TimberStat-$label/timberstat.portable"
           tar -C portable -czf "dist/TimberStat-$label-linux-x64-portable.tar.gz" "TimberStat-$label"
           ls -l dist
       - uses: actions/upload-artifact@v4
