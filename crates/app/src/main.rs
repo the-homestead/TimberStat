@@ -5,6 +5,7 @@ mod assets;
 mod compare_model;
 mod explore;
 mod extensions;
+mod history;
 mod layout;
 mod open;
 mod platform;
