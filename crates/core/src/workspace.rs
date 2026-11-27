@@ -36,11 +36,13 @@ pub enum WidgetKind {
     Compare,
     /// Read-only browser over one archive: folders, sizes and compression ratios.
     Archive,
+    /// Developer storage: repositories, build output, caches and virtual environments.
+    DevStorage,
 }
 
 impl WidgetKind {
     /// Every kind, in the order the View menu lists them.
-    pub const ALL: [WidgetKind; 9] = [
+    pub const ALL: [WidgetKind; 10] = [
         WidgetKind::Tree,
         WidgetKind::Summary,
         WidgetKind::Extensions,
@@ -50,6 +52,7 @@ impl WidgetKind {
         WidgetKind::Duplicates,
         WidgetKind::Compare,
         WidgetKind::Archive,
+        WidgetKind::DevStorage,
     ];
 
     /// The title shown in the widget header and the View menu.
@@ -64,6 +67,7 @@ impl WidgetKind {
             Self::Duplicates => "Duplicates",
             Self::Compare => "Scan comparison",
             Self::Archive => "Archive browser",
+            Self::DevStorage => "Developer storage",
         }
     }
 
@@ -79,6 +83,7 @@ impl WidgetKind {
             Self::Duplicates => "duplicates",
             Self::Compare => "compare",
             Self::Archive => "archive",
+            Self::DevStorage => "dev_storage",
         }
     }
 
@@ -94,6 +99,7 @@ impl WidgetKind {
             Self::Duplicates => Frame::new(0.70, 0.20, 0.30, 0.50),
             Self::Compare => Frame::new(0.40, 0.20, 0.60, 0.50),
             Self::Archive => Frame::new(0.20, 0.20, 0.40, 0.60),
+            Self::DevStorage => Frame::new(0.70, 0.20, 0.30, 0.50),
         }
     }
 }
@@ -409,7 +415,8 @@ mod tests {
             layout.widgets.last().map(|p| p.kind),
             Some(WidgetKind::Tree)
         );
-        // Duplicates and Archive start hidden, so the default layout holds two entries fewer than ALL.
+        // Duplicates, Compare, Archive and developer storage start hidden, so the default
+        // layout holds four entries fewer than ALL.
         assert_eq!(layout.widgets.len(), WidgetKind::ALL.len() - 2);
     }
 

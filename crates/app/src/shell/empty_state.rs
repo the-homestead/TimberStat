@@ -81,6 +81,7 @@ pub(super) fn no_tree(kind: WidgetKind, scanning: bool) -> Div {
         WidgetKind::Duplicates => (Glyph::Copy, "No duplicate search yet"),
         WidgetKind::Compare => (Glyph::Layers, "No scan comparison yet"),
         WidgetKind::Archive => (Glyph::Layers, "No archive open"),
+        WidgetKind::DevStorage => (Glyph::Package, "No developer storage yet"),
     };
     let description = if scanning {
         "Scanning. This fills in when the scan finishes."

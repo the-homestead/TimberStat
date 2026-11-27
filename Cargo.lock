@@ -6961,6 +6961,7 @@ dependencies = [
  "tempfile",
  "timberstat-archive",
  "timberstat-core",
+ "timberstat-dev-storage",
  "timberstat-duplicates",
  "timberstat-engine",
  "timberstat-export",

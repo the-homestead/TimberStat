@@ -6,8 +6,9 @@ use gpui_kit::*;
 use timberstat_core::workspace::WidgetKind;
 
 use super::{
-    Phase, Shell, archive_view, compare_view, duplicates_view, empty_state, extensions_view,
-    files_tree,
+    Phase, Shell, archive_view, compare_view, dev_storage_view, duplicates_view, empty_state,
+    extensions_view, files_tree,
+
     render::summary_content, rings, treemap, views, widgets::*,
 };
 use crate::{explore, scan::format_count};
@@ -70,6 +71,7 @@ pub(super) fn body(shell: &Shell, kind: WidgetKind, p: Palette, handle: Entity<S
         WidgetKind::Duplicates => duplicates_view::body(shell, p, handle),
         WidgetKind::Compare => compare_view::body(shell, p, handle),
         WidgetKind::Archive => archive_view::body(shell, p, handle),
+        WidgetKind::DevStorage => dev_storage_view::body(shell, p),
     };
     // The content box sits PAD_PX inside the widget. Padding on an absolute box would not move
     // absolute children, so the gap is an inset instead.
@@ -109,7 +111,8 @@ pub(super) fn body(shell: &Shell, kind: WidgetKind, p: Palette, handle: Entity<S
         | WidgetKind::Extensions
         | WidgetKind::Duplicates
         | WidgetKind::Compare
-        | WidgetKind::Archive => fill().child(
+        | WidgetKind::Archive
+        | WidgetKind::DevStorage => fill().child(
             content.child(
                 div()
                     .id(("widget-scroll", kind as usize))

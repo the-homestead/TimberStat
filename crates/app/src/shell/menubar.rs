@@ -23,6 +23,7 @@ actions!(
         ShowDeepDirectory,
         ShowDuplicateAnalysis,
         ShowFileTypeAnalysis,
+        ShowDeveloperStorage,
         ToggleTree,
         ToggleSummary,
         ToggleExtensions,
@@ -32,6 +33,7 @@ actions!(
         ToggleDuplicates,
         ToggleCompare,
         ToggleArchive,
+        ToggleDevStorage,
         ResetLayout,
         ManageWorkspaces,
         ToggleDarkTheme,
@@ -76,6 +78,9 @@ fn preset_item(shell: &Shell, preset: WorkspacePreset) -> MenuItem {
             MenuItem::action(preset.name(), ShowDuplicateAnalysis)
         }
         WorkspacePreset::FileTypeAnalysis => MenuItem::action(preset.name(), ShowFileTypeAnalysis),
+        WorkspacePreset::DeveloperStorageAnalysis => {
+            MenuItem::action(preset.name(), ShowDeveloperStorage)
+        }
     };
     item.checked(active)
 }
@@ -92,6 +97,7 @@ fn widget_item(shell: &Shell, kind: WidgetKind) -> MenuItem {
         WidgetKind::Duplicates => MenuItem::action(kind.name(), ToggleDuplicates),
         WidgetKind::Compare => MenuItem::action(kind.name(), ToggleCompare),
         WidgetKind::Archive => MenuItem::action(kind.name(), ToggleArchive),
+        WidgetKind::DevStorage => MenuItem::action(kind.name(), ToggleDevStorage),
     };
     item.checked(shown)
 }
@@ -232,6 +238,11 @@ pub(super) fn bind(root: Div, cx: &mut Context<Shell>) -> Div {
             }),
         )
         .on_action(
+            cx.listener(|s: &mut Shell, _: &ShowDeveloperStorage, _, c| {
+                s.switch_workspace(WorkspacePreset::DeveloperStorageAnalysis.name(), c)
+            }),
+        )
+        .on_action(
             cx.listener(|s: &mut Shell, _: &ShowFileTypeAnalysis, _, c| {
                 s.switch_workspace(WorkspacePreset::FileTypeAnalysis.name(), c)
             }),
@@ -262,6 +273,8 @@ pub(super) fn bind(root: Div, cx: &mut Context<Shell>) -> Div {
         }))
         .on_action(cx.listener(|s: &mut Shell, _: &ToggleArchive, _, c| {
             s.toggle_widget(WidgetKind::Archive, c)
+        .on_action(cx.listener(|s: &mut Shell, _: &ToggleDevStorage, _, c| {
+            s.toggle_widget(WidgetKind::DevStorage, c)
         }))
         .on_action(cx.listener(|s: &mut Shell, _: &ResetLayout, _, c| s.reset_layout(c)))
         .on_action(
