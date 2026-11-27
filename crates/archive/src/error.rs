@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use crate::runner::ProcessOutcome;
+
 /// Result type for archive operations.
 pub type ArchiveResult<T> = Result<T, ArchiveError>;
 
@@ -18,6 +20,10 @@ pub enum ArchiveError {
     #[error("the preferred handler {0} is not available on this host")]
     PreferredHandlerMissing(String),
 
+    /// The preferred-handler id in settings does not name a known family.
+    #[error("unknown archive handler id: {0}")]
+    UnknownHandler(String),
+
     /// A handler invocation failed: `code` is None when the process could not
     /// be started; `stderr` carries the handler's diagnostic.
     #[error("handler {handler} failed (exit code {code:?}): {stderr}")]
@@ -35,8 +41,8 @@ pub enum ArchiveError {
     #[error("cancelled")]
     Cancelled,
 
-    /// The handler reported that the archive is password protected or the
-    /// supplied password was wrong.
+    /// The archive is password protected, or the supplied password was wrong.
+    /// Callers should prompt and retry with `ExtractOptions::password`.
     #[error("the archive needs a password or the password is wrong: {0}")]
     PasswordRequired(String),
 
@@ -44,7 +50,8 @@ pub enum ArchiveError {
     #[error("multi‑volume archives are not supported: {0}")]
     MultiVolume(String),
 
-    /// An entry inside the archive would escape the destination (path traversal).
+    /// An entry inside the archive would escape the destination (path traversal),
+    /// or a selection value is unsafe to hand to a handler.
     #[error("unsafe archive entry: {0}")]
     UnsafeEntry(String),
 
@@ -65,6 +72,20 @@ pub enum ArchiveError {
     Unsupported(String),
 }
 
+/// Phrases that handlers print when a password is missing or wrong. Matched
+/// case-insensitively against stdout and stderr together, because 7-Zip prints
+/// its prompt and some of its errors on stdout.
+const PASSWORD_MARKERS: &[&str] = &[
+    "wrong password",
+    "incorrect password",
+    "password is incorrect",
+    "enter password",
+    "cannot open encrypted",
+    "can not open encrypted",
+    "need password",
+    "password required",
+];
+
 impl ArchiveError {
     pub fn io_error(path: impl Into<PathBuf>, error: std::io::Error) -> Self {
         ArchiveError::Io {
@@ -84,4 +105,53 @@ impl ArchiveError {
             stderr: stderr.into(),
         }
     }
+
+    /// Map a finished handler run that did not succeed onto a typed error.
+    /// Timeouts and cancellations are reported as such, never as exit codes.
+    pub fn from_outcome(handler: &str, outcome: &ProcessOutcome) -> Self {
+        if outcome.cancelled {
+            return ArchiveError::Cancelled;
+        }
+        if outcome.timed_out {
+            return ArchiveError::Timeout(handler.to_owned());
+        }
+        if let Some(line) = password_line(&outcome.stdout, &outcome.stderr) {
+            return ArchiveError::PasswordRequired(line);
+        }
+        ArchiveError::handler_failed(handler, outcome.status, diagnostic(outcome))
+    }
+
+    /// True when the handler says a password is missing or wrong.
+    pub fn is_password_failure(&self) -> bool {
+        matches!(self, ArchiveError::PasswordRequired(_))
+    }
+}
+
+fn password_line(stdout: &str, stderr: &str) -> Option<String> {
+    stdout
+        .lines()
+        .chain(stderr.lines())
+        .map(str::trim)
+        .find(|line| {
+            let lower = line.to_ascii_lowercase();
+            PASSWORD_MARKERS.iter().any(|marker| lower.contains(marker))
+        })
+        .map(str::to_owned)
+}
+
+/// Best single diagnostic: stderr when it has text, otherwise the last lines
+/// of stdout (7-Zip reports its errors there).
+fn diagnostic(outcome: &ProcessOutcome) -> String {
+    let stderr = outcome.stderr.trim();
+    if !stderr.is_empty() {
+        return stderr.to_owned();
+    }
+    let lines: Vec<&str> = outcome
+        .stdout
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect();
+    let start = lines.len().saturating_sub(5);
+    lines[start..].join("\n")
 }

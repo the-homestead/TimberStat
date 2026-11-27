@@ -3,8 +3,10 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 
+use crate::detect::detect_handlers;
 use crate::format::ArchiveFormat;
-use crate::handler_detect::{candidates, display_name, known_extra_paths, locate, verify};
+
+pub use crate::detect::SearchPaths;
 
 /// Families of archive programs sharing a command-line surface.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -21,6 +23,20 @@ pub enum HandlerFamily {
 }
 
 impl HandlerFamily {
+    /// Every family, in the order used for id lookup.
+    pub const ALL: [HandlerFamily; 9] = [
+        HandlerFamily::SevenZip,
+        HandlerFamily::Tar,
+        HandlerFamily::Unzip,
+        HandlerFamily::Zip,
+        HandlerFamily::Gzip,
+        HandlerFamily::Bzip2,
+        HandlerFamily::Xz,
+        HandlerFamily::Zstd,
+        HandlerFamily::UnRar,
+    ];
+
+    /// Stable settings id, e.g. `"sevenzip"`. Inverse of [`HandlerFamily::from_id`].
     pub fn id(self) -> &'static str {
         match self {
             HandlerFamily::SevenZip => "sevenzip",
@@ -33,6 +49,14 @@ impl HandlerFamily {
             HandlerFamily::Zstd => "zstd",
             HandlerFamily::UnRar => "unrar",
         }
+    }
+
+    /// Parse a settings id (case-insensitive). `None` for unknown ids.
+    pub fn from_id(id: &str) -> Option<HandlerFamily> {
+        let wanted = id.trim().to_ascii_lowercase();
+        HandlerFamily::ALL
+            .into_iter()
+            .find(|family| family.id() == wanted)
     }
 
     pub fn label(self) -> &'static str {
@@ -68,8 +92,45 @@ impl HandlerFamily {
         }
     }
 
+    pub fn create_formats(self) -> &'static [ArchiveFormat] {
+        match self {
+            HandlerFamily::SevenZip => &[
+                ArchiveFormat::Zip,
+                ArchiveFormat::SevenZip,
+                ArchiveFormat::Tar,
+                ArchiveFormat::Gzip,
+                ArchiveFormat::Bzip2,
+                ArchiveFormat::Xz,
+                ArchiveFormat::Zstandard,
+            ],
+            HandlerFamily::Tar => &[
+                ArchiveFormat::Tar,
+                ArchiveFormat::TarGz,
+                ArchiveFormat::TarXz,
+                ArchiveFormat::TarZst,
+            ],
+            HandlerFamily::Zip => &[ArchiveFormat::Zip],
+            _ => &[],
+        }
+    }
+
+    pub fn can_test(self) -> bool {
+        !matches!(self, HandlerFamily::Zip)
+    }
+
+    pub fn can_add(self) -> bool {
+        matches!(
+            self,
+            HandlerFamily::SevenZip | HandlerFamily::Tar | HandlerFamily::Zip
+        )
+    }
+
     pub fn can_read(self, format: ArchiveFormat) -> bool {
         self.read_formats().contains(&format)
+    }
+
+    pub fn can_create(self, format: ArchiveFormat) -> bool {
+        self.create_formats().contains(&format)
     }
 }
 
@@ -106,31 +167,47 @@ impl HandlerSpec {
     }
 }
 
-/// Directories and explicit paths used for detection. Injectable so tests can
-/// point at a temp directory of fake executables.
-#[derive(Debug, Clone, Default)]
-pub struct SearchPaths {
-    pub dirs: Vec<PathBuf>,
-    pub extra: Vec<PathBuf>,
-}
+/// Read preference: 7-Zip first, except for tar containers. 7-Zip lists and
+/// extracts a `.tar.gz` as its inner `.tar` only, so tar is tried first there.
+const READ_ORDER: [HandlerFamily; 8] = [
+    HandlerFamily::SevenZip,
+    HandlerFamily::Tar,
+    HandlerFamily::Unzip,
+    HandlerFamily::Gzip,
+    HandlerFamily::Bzip2,
+    HandlerFamily::Xz,
+    HandlerFamily::Zstd,
+    HandlerFamily::UnRar,
+];
 
-impl SearchPaths {
-    pub fn from_env() -> Self {
-        let dirs = std::env::var_os("PATH")
-            .map(|value| std::env::split_paths(&value).collect())
-            .unwrap_or_default();
-        Self {
-            dirs,
-            extra: known_extra_paths(),
-        }
-    }
+const READ_ORDER_TAR: [HandlerFamily; 8] = [
+    HandlerFamily::Tar,
+    HandlerFamily::SevenZip,
+    HandlerFamily::Unzip,
+    HandlerFamily::Gzip,
+    HandlerFamily::Bzip2,
+    HandlerFamily::Xz,
+    HandlerFamily::Zstd,
+    HandlerFamily::UnRar,
+];
 
-    pub fn new(dirs: Vec<PathBuf>) -> Self {
-        Self {
-            dirs,
-            extra: Vec::new(),
-        }
-    }
+const CREATE_ORDER: [HandlerFamily; 3] = [
+    HandlerFamily::SevenZip,
+    HandlerFamily::Tar,
+    HandlerFamily::Zip,
+];
+
+const CREATE_ORDER_TAR: [HandlerFamily; 3] = [
+    HandlerFamily::Tar,
+    HandlerFamily::SevenZip,
+    HandlerFamily::Zip,
+];
+
+fn is_tar_container(format: ArchiveFormat) -> bool {
+    matches!(
+        format,
+        ArchiveFormat::Tar | ArchiveFormat::TarGz | ArchiveFormat::TarXz | ArchiveFormat::TarZst
+    )
 }
 
 #[derive(Debug, Clone, Default)]
@@ -146,49 +223,7 @@ impl HandlerCatalog {
     }
 
     pub fn detect_with(paths: &SearchPaths) -> Self {
-        let mut handlers: Vec<HandlerSpec> = Vec::new();
-        let mut rejected: Vec<String> = Vec::new();
-
-        for candidate in candidates() {
-            if handlers
-                .iter()
-                .any(|handler| handler.family == candidate.family && handler.usable())
-            {
-                continue;
-            }
-            let Some(program) = locate(&candidate, paths) else {
-                continue;
-            };
-            if candidate.kind == HandlerKind::GuiOnly {
-                let name = display_name(candidate.family, &program, None);
-                handlers.push(HandlerSpec {
-                    family: candidate.family,
-                    kind: HandlerKind::GuiOnly,
-                    program,
-                    name,
-                    banner: None,
-                });
-                continue;
-            }
-            match verify(candidate.family, &program) {
-                Some(banner) => {
-                    let name = display_name(candidate.family, &program, banner.as_deref());
-                    handlers.push(HandlerSpec {
-                        family: candidate.family,
-                        kind: HandlerKind::Console,
-                        program,
-                        name,
-                        banner,
-                    });
-                }
-                None => rejected.push(format!(
-                    "{} at {} did not answer its version command",
-                    candidate.family.label(),
-                    program.display()
-                )),
-            }
-        }
-
+        let (handlers, rejected) = detect_handlers(paths);
         Self {
             handlers,
             rejected,
@@ -196,6 +231,16 @@ impl HandlerCatalog {
         }
     }
 
+    /// Build a catalog from already-verified handlers (tests, or a cached probe).
+    pub fn from_parts(handlers: Vec<HandlerSpec>, rejected: Vec<String>) -> Self {
+        Self {
+            handlers,
+            rejected,
+            preferred_id: None,
+        }
+    }
+
+    /// Pin reads and creates to one family. `None` restores automatic choice.
     pub fn with_preferred(mut self, id: Option<&'static str>) -> Self {
         self.preferred_id = id;
         self
@@ -247,64 +292,61 @@ impl HandlerCatalog {
         }
     }
 
+    /// Usable handler for reading `format`: the preferred one when set,
+    /// otherwise the first in read order.
     pub fn read_handler(&self, format: ArchiveFormat) -> Option<&HandlerSpec> {
-        if let Some(preferred) = self.preferred_id {
-            return self
-                .usable()
-                .find(|handler| handler.id() == preferred && handler.family.can_read(format));
-        }
-        // Tar-based formats read with the tar handler first: it lists every member, while 7-Zip
-        // peels only the outer compression layer and reports the inner .tar as one file.
-        let tar_based = matches!(
-            format,
-            ArchiveFormat::Tar
-                | ArchiveFormat::TarGz
-                | ArchiveFormat::TarXz
-                | ArchiveFormat::TarZst
-        );
-        let mut preferred_order = vec![
-            HandlerFamily::SevenZip.id(),
-            HandlerFamily::Tar.id(),
-            HandlerFamily::Unzip.id(),
-            HandlerFamily::Gzip.id(),
-            HandlerFamily::Bzip2.id(),
-            HandlerFamily::Xz.id(),
-            HandlerFamily::Zstd.id(),
-            HandlerFamily::UnRar.id(),
-        ];
-        if tar_based {
-            preferred_order.swap(0, 1);
-        }
-        for family in preferred_order {
-            let Some(handler) = self.usable().find(|handler| handler.id() == family) else {
-                continue;
-            };
-            if handler.family.can_read(format) {
-                return Some(handler);
-            }
-        }
-        None
+        let order: &[HandlerFamily] = if is_tar_container(format) {
+            &READ_ORDER_TAR
+        } else {
+            &READ_ORDER
+        };
+        self.pick(order, |family| family.can_read(format))
     }
 
+    /// Usable handler for creating or adding to `format`.
     pub fn create_handler(&self, format: ArchiveFormat) -> Option<&HandlerSpec> {
-        if let Some(preferred) = self.preferred_id {
-            return self
-                .usable()
-                .find(|handler| handler.id() == preferred && handler.family.can_read(format));
-        }
-        let preferred_order = [
-            HandlerFamily::SevenZip.id(),
-            HandlerFamily::Tar.id(),
-            HandlerFamily::Zip.id(),
-        ];
-        for family in preferred_order {
-            let Some(handler) = self.usable().find(|handler| handler.id() == family) else {
-                continue;
-            };
-            if handler.family.can_read(format) {
-                return Some(handler);
+        let order: &[HandlerFamily] = if is_tar_container(format) {
+            &CREATE_ORDER_TAR
+        } else {
+            &CREATE_ORDER
+        };
+        self.pick(order, |family| family.can_create(format))
+    }
+
+    /// True when a preferred handler is set but cannot serve `format`
+    /// (missing, or it cannot read/create that format). Preference is strict:
+    /// callers get an error, never a silent fallback to another program.
+    pub fn preferred_is_missing(&self, format: ArchiveFormat, creating: bool) -> bool {
+        let Some(preferred) = self.preferred_id else {
+            return false;
+        };
+        let Some(family) = HandlerFamily::from_id(preferred) else {
+            return true;
+        };
+        let serves = if creating {
+            family.can_create(format)
+        } else {
+            family.can_read(format)
+        };
+        !(serves && self.usable().any(|handler| handler.family == family))
+    }
+
+    fn pick(
+        &self,
+        order: &[HandlerFamily],
+        supports: impl Fn(HandlerFamily) -> bool,
+    ) -> Option<&HandlerSpec> {
+        if let Some(family) = self.preferred_id.and_then(HandlerFamily::from_id) {
+            if !supports(family) {
+                return None;
             }
+            return self.usable().find(|handler| handler.family == family);
         }
-        None
+        order.iter().find_map(|family| {
+            if !supports(*family) {
+                return None;
+            }
+            self.usable().find(|handler| handler.family == *family)
+        })
     }
 }

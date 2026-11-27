@@ -187,14 +187,27 @@ pub fn parse_tar_verbose(output: &str) -> ParsedListing {
                         .get(index.saturating_sub(1))
                         .and_then(|value| value.parse::<u64>().ok());
                 }
-                let rest = tokens.get(index + 3..).unwrap_or(&[]);
+                // GNU prints "date time name" (name at +2); bsdtar prints
+                // "Mon DD time|year name" (name at +3).
+                let name_start = if is_iso_date(token) {
+                    index + 2
+                } else {
+                    index + 3
+                };
+                let rest = tokens.get(name_start..).unwrap_or(&[]);
                 if !rest.is_empty() {
                     name = Some(rest.join(" "));
                 }
                 break;
             }
         }
-        let path = name.unwrap_or_else(|| tokens[tokens.len() - 1].to_owned());
+        let mut path = name.unwrap_or_else(|| tokens[tokens.len() - 1].to_owned());
+        if tokens[0].starts_with('l') {
+            // Symlinks print "link -> target"; the member name is the link.
+            if let Some((link, _target)) = path.split_once(" -> ") {
+                path = link.to_owned();
+            }
+        }
         entries.push(ParsedEntry {
             path,
             size,
@@ -226,10 +239,10 @@ pub fn parse_unzip(output: &str) -> ParsedListing {
             continue;
         }
         entries.push(ParsedEntry {
+            directory: name.ends_with('/'),
             path: name,
             size: Some(size),
             packed: None,
-            directory: false,
             encrypted: false,
         });
     }
@@ -286,4 +299,47 @@ pub fn parse_stream_listing(output: &str) -> ParsedListing {
         });
     }
     finish(entries, None, warnings)
+}
+
+/// `xz --robot -l`: tab-separated. A `name<TAB>FILE` line, then one
+/// `file<TAB>streams<TAB>blocks<TAB>compressed<TAB>uncompressed...` line.
+/// Human output (`xz -l`) prints units such as "68 B" and is not parsed here.
+pub fn parse_xz_robot(output: &str) -> ParsedListing {
+    let mut entries: Vec<ParsedEntry> = Vec::new();
+    let mut archive_name: Option<String> = None;
+    for raw in output.lines() {
+        let fields: Vec<&str> = raw.trim_end_matches('\r').split('\t').collect();
+        match fields.as_slice() {
+            ["name", value, ..] => archive_name = Some((*value).to_owned()),
+            ["file", _streams, _blocks, compressed, uncompressed, ..] => {
+                let archive = archive_name.clone().unwrap_or_default();
+                // xz stores no member name; the decompressed file is the stem.
+                let path = archive
+                    .strip_suffix(".xz")
+                    .map(str::to_owned)
+                    .unwrap_or(archive);
+                entries.push(ParsedEntry {
+                    path,
+                    size: uncompressed.parse().ok(),
+                    packed: compressed.parse().ok(),
+                    directory: false,
+                    encrypted: false,
+                });
+            }
+            _ => {}
+        }
+    }
+    finish(entries, None, Vec::new())
+}
+
+/// Gzip's listing puts the ratio between the two sizes; this picks the two
+/// size columns when the simple heuristic missed them.
+pub fn fallback_entry(name: &str, packed: Option<u64>, original: Option<u64>) -> ParsedEntry {
+    ParsedEntry {
+        path: name.to_owned(),
+        size: original,
+        packed,
+        directory: false,
+        encrypted: false,
+    }
 }
