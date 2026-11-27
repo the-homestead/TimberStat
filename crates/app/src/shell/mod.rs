@@ -175,6 +175,7 @@ pub struct Shell {
     delete: fileops_ui::DeleteUi,
     transfer: fileops_ui::TransferUi,
     rename: fileops_ui::RenameUi,
+    clipboard: fileops_ui::ClipboardUi,
     dup: duplicates::DupUi,
     /// Scan comparison: the snapshot list, the picked pair, and the diff and trend results.
     compare: compare_ui::CompareUi,
@@ -248,6 +249,7 @@ impl Shell {
             delete: fileops_ui::DeleteUi::default(),
             transfer: fileops_ui::TransferUi::default(),
             rename: fileops_ui::RenameUi::default(),
+            clipboard: fileops_ui::ClipboardUi::default(),
             dup: duplicates::DupUi::default(),
             compare: compare_ui::CompareUi::default(),
             provenance: None,

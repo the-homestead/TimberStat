@@ -3,6 +3,7 @@
 
 mod assets;
 mod compare_model;
+mod copy_text;
 mod explore;
 mod extensions;
 mod history;

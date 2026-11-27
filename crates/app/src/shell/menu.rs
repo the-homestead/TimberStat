@@ -29,6 +29,10 @@ pub(super) fn ensure_popup(shell: &mut Shell, window: &mut Window, cx: &mut Cont
     let open_target = if is_dir { Some(node) } else { entry.parent() };
     // An imported snapshot's paths are not a live read of the disk: no reveal, no file operations.
     let imported = shell.scan_io.imported;
+    let paste_label = match (is_dir, shell.cut_name()) {
+        (true, Some(cut)) => Some(format!("Paste \"{cut}\" here (move)")),
+        _ => None,
+    };
     let shell_ref = cx.entity().downgrade();
 
     let popup = PopupMenu::build(window, cx, move |mut popup, _, _| {
@@ -55,6 +59,51 @@ pub(super) fn ensure_popup(shell: &mut Shell, window: &mut Window, cx: &mut Cont
                 PopupMenuItem::new(platform::REVEAL_LABEL)
                     .on_click(act(|s, n, cx| s.show_in_explorer(n, cx))),
             );
+        }
+        popup = popup
+            .separator()
+            .item(PopupMenuItem::new("Copy name").on_click(act(|s, n, cx| s.copy_name(n, cx))))
+            .item(
+                PopupMenuItem::new("Copy metadata")
+                    .on_click(act(|s, n, cx| s.copy_metadata(n, cx))),
+            );
+        if node != NodeId::ROOT && !imported {
+            popup = popup.item(
+                PopupMenuItem::new("Copy relative path")
+                    .on_click(act(|s, n, cx| s.copy_relative_path(n, cx))),
+            );
+            popup = popup.separator();
+            if is_dir {
+                popup = popup
+                    .item(
+                        PopupMenuItem::new("New folder")
+                            .on_click(act(|s, n, cx| s.new_entry(n, true, cx))),
+                    )
+                    .item(
+                        PopupMenuItem::new("New file")
+                            .on_click(act(|s, n, cx| s.new_entry(n, false, cx))),
+                    );
+            } else {
+                popup = popup.item(
+                    PopupMenuItem::new("Open").on_click(act(|s, n, cx| s.open_file_node(n, cx))),
+                );
+                if crate::open::OPEN_WITH_SUPPORTED {
+                    popup = popup.item(
+                        PopupMenuItem::new("Open with…")
+                            .on_click(act(|s, n, cx| s.open_with_node(n, cx))),
+                    );
+                }
+            }
+            popup = popup
+                .item(
+                    PopupMenuItem::new("Duplicate")
+                        .on_click(act(|s, n, cx| s.duplicate_node(n, cx))),
+                )
+                .item(PopupMenuItem::new("Cut").on_click(act(|s, n, cx| s.cut_node(n, cx))));
+            if let Some(label) = paste_label.clone() {
+                popup = popup
+                    .item(PopupMenuItem::new(label).on_click(act(|s, n, cx| s.paste_into(n, cx))));
+            }
         }
         if node != NodeId::ROOT && !imported {
             popup = popup

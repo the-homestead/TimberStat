@@ -39,6 +39,7 @@ pub struct TransferPlan {
     items: Vec<WorkItem>,
     names: Vec<Option<OsString>>,
     preview: Preview,
+    preserve_times: bool,
 }
 
 impl TransferPlan {
@@ -59,6 +60,18 @@ impl TransferPlan {
         &self.preview
     }
 
+    /// Whether copied files and folders keep the source's modified and access
+    /// times. Off by default, so a copy is dated when it is made.
+    pub fn preserve_times(&self) -> bool {
+        self.preserve_times
+    }
+
+    /// Turns time preservation on or off. Only copies (including the copy half of
+    /// a cross-volume move) are affected; a same-volume rename keeps times anyway.
+    pub fn set_preserve_times(&mut self, on: bool) {
+        self.preserve_times = on;
+    }
+
     /// Sets the destination name for one item, used by [`Collision::Rename`].
     pub fn set_name(&mut self, index: usize, name: &str) -> Result<(), PlanError> {
         validate_name(name)?;
@@ -72,8 +85,20 @@ impl TransferPlan {
 
     pub(crate) fn into_parts(
         self,
-    ) -> (TransferKind, PathBuf, Vec<WorkItem>, Vec<Option<OsString>>) {
-        (self.kind, self.dest_dir, self.items, self.names)
+    ) -> (
+        TransferKind,
+        PathBuf,
+        Vec<WorkItem>,
+        Vec<Option<OsString>>,
+        bool,
+    ) {
+        (
+            self.kind,
+            self.dest_dir,
+            self.items,
+            self.names,
+            self.preserve_times,
+        )
     }
 }
 
@@ -123,5 +148,6 @@ pub fn plan_transfer(
         items,
         names,
         preview,
+        preserve_times: false,
     })
 }

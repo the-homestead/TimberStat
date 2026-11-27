@@ -177,7 +177,7 @@ pub(super) fn ensure_inputs(shell: &mut Shell, window: &mut Window, cx: &mut Con
         window,
         cx,
         "Full path of the destination folder",
-        String::new(),
+        shell.transfer.dest_text.clone(),
         |s, text| {
             s.transfer.dest_text = text;
             s.transfer.dest_error = None;
