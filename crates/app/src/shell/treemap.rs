@@ -1,21 +1,36 @@
 //! Treemap in the WizTree style: each folder is a box holding its children, sized by the
-//! chosen basis. Click selects a tile, double-click enters a folder, right-click opens the
-//! tile menu, and hover shows name, size and share. A search dims everything but matches.
+//! chosen basis. One canvas paints every tile (see `treemap/paint.rs`). Click selects a tile,
+//! double-click enters a folder, right-click opens the tile menu, and hover highlights a
+//! tile and shows its name, size and share. A search dims everything but matches.
+//!
+//! The nested layout is cached in a slot that lives across frames. It is rebuilt only when
+//! the tree, the focused folder, the size basis, the partition algorithm, the nesting depth or
+//! the board's aspect changes; hover and search redraws reuse it.
 
-use gpui_kit::component::{tooltip::Tooltip, *};
+mod color;
+mod paint;
+
+use std::{cell::Cell, cell::RefCell, rc::Rc, sync::Arc};
+
+use gpui_kit::component::*;
 use gpui_kit::*;
 use timberstat_core::workspace::WidgetKind;
 use timberstat_filesystem::{FileTree, NodeId};
 
-use super::{Shell, views::graph_header, widgets::*};
+use super::{
+    Shell,
+    live::{self, LiveTween},
+    views::graph_header,
+    widgets::*,
+};
 use crate::{
     explore::Basis,
-    scan::format_bytes,
+    partition::Algorithm,
     search::Query,
     tiles::{self, Limits, Tile},
 };
 
-/// Height the breadcrumb and the gap under it take above a graph, in pixels.
+/// Height the graph header and the gap under it take above a graph, in pixels.
 pub(super) const CRUMB_PX: f32 = 40.;
 /// Height of a folder's name strip, in pixels.
 const HEADER_PX: f32 = 18.;
@@ -23,6 +38,9 @@ const HEADER_PX: f32 = 18.;
 const LABEL_SHARE: f64 = 0.01;
 /// Opacity of tiles and arcs that are not part of a search match.
 pub const DIMMED: f32 = 0.25;
+/// Aspect ratios are rounded to steps of 1/ASPECT_STEPS, so a resize that barely changes
+/// the board keeps the cached layout.
+const ASPECT_STEPS: f64 = 64.0;
 
 /// How the treemap and sunburst draw: the size basis, the search, the selection and whether
 /// hover tooltips show.
@@ -31,45 +49,223 @@ pub struct Look<'a> {
     pub query: &'a Query,
     pub selected: Option<NodeId>,
     pub tooltips: bool,
+    /// The room inside the widget body; the graph sizes itself to fit it.
+    pub room: super::widget_bodies::Room,
+    /// How the nested tiles are laid out inside each folder.
+    pub algorithm: Algorithm,
+    /// Tween access while a walk's snapshots are on screen. `None` for a finished scan.
+    pub live: Option<LiveTween<'a>>,
+    /// The widget drawing this graph. Keys the header's buttons and names the CSV export.
+    pub kind: WidgetKind,
     /// Rings the sunburst draws, from the config and the zoom step.
     pub rings: u32,
     /// Levels of folders the treemap nests, from the config and the zoom step.
     pub depth: u32,
     /// The zoom step the user is at, shown in the graph header.
     pub zoom: i32,
-    /// The focused folder, shared so panes stay in sync.
-    #[allow(dead_code)]
-    pub focus: NodeId,
-    /// Optional second visualization shown beside the current graph (compare mode).
-    #[allow(dead_code)]
-    pub compare_with: Option<timberstat_core::workspace::WidgetKind>,
-    /// The room inside the widget body; the graph sizes itself to fit it.
-    pub room: super::widget_bodies::Room,
+}
+
+/// The partition each treemap-style widget lays its tiles out with.
+pub(super) fn algorithm_for(kind: WidgetKind) -> Algorithm {
+    match kind {
+        WidgetKind::SliceDice => Algorithm::SliceDice,
+        WidgetKind::BinaryTreemap => Algorithm::Binary,
+        _ => Algorithm::Squarify,
+    }
 }
 
 /// How far the treemap nests and how much it draws for `basis` at `depth` levels.
-pub(super) fn limits(basis: Basis, depth: u32) -> Limits {
+pub(super) fn limits(basis: Basis, algorithm: Algorithm, depth: u32) -> Limits {
     Limits {
         basis,
         depth,
         children: 40,
         min_share: 0.0008,
+        algorithm,
     }
 }
 
-pub fn treemap_page(
+/// State a treemap keeps between frames. Shared through `Slot`, so the render path and the
+/// pointer handlers see one copy.
+#[derive(Default)]
+pub struct TreemapState {
+    cache: Option<Cached>,
+    /// The tiles drawn last frame, for pointer hit tests between frames.
+    drawn: Arc<Vec<paint::Drawn>>,
+    /// The tile under the pointer and the pointer's place on the board.
+    hover: Option<(NodeId, Point<Pixels>)>,
+    /// The board's bounds as last painted, mapping window pointer positions to the board.
+    board: Rc<Cell<Option<Bounds<Pixels>>>>,
+}
+
+/// The layout the cache holds and the inputs it was built from.
+struct Cached {
+    tree: Arc<FileTree>,
+    focus: NodeId,
+    basis: Basis,
+    algorithm: Algorithm,
+    depth: u32,
+    aspect_steps: u32,
+    tiles: Arc<Vec<Tile>>,
+}
+
+/// The per-widget state handle, kept by the window under a stable key.
+pub type Slot = Rc<RefCell<TreemapState>>;
+
+impl TreemapState {
+    /// The tile under a window position, if the board was painted and the point lies on one.
+    fn hit_at(&self, position: Point<Pixels>) -> Option<NodeId> {
+        let (u, v) = self.board_point(position)?;
+        paint::hit(&self.drawn, u, v).map(|index| self.drawn[index].node)
+    }
+
+    /// The pointer's place on the board as fractions of its size.
+    fn board_point(&self, position: Point<Pixels>) -> Option<(f32, f32)> {
+        let bounds = self.board.get()?;
+        let (w, h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+        if w <= 0.0 || h <= 0.0 {
+            return None;
+        }
+        let local = position - bounds.origin;
+        Some((f32::from(local.x) / w, f32::from(local.y) / h))
+    }
+
+    /// Moves the hover to the tile under `position`. Returns whether it changed.
+    fn pointer(&mut self, position: Point<Pixels>) -> bool {
+        let next = self.board.get().and_then(|bounds| {
+            self.hit_at(position)
+                .map(|node| (node, position - bounds.origin))
+        });
+        if next == self.hover {
+            return false;
+        }
+        self.hover = next;
+        true
+    }
+}
+
+/// The nested tiles for `focus`, reused from the slot while nothing they depend on changed.
+fn cached_tiles(
+    state: &mut TreemapState,
+    files: &Arc<FileTree>,
+    focus: NodeId,
+    aspect: f64,
+    basis: Basis,
+    algorithm: Algorithm,
+    depth: u32,
+) -> Arc<Vec<Tile>> {
+    let steps = (aspect * ASPECT_STEPS).round().max(1.0) as u32;
+    if let Some(cached) = &state.cache
+        && Arc::ptr_eq(&cached.tree, files)
+        && cached.focus == focus
+        && cached.basis == basis
+        && cached.algorithm == algorithm
+        && cached.depth == depth
+        && cached.aspect_steps == steps
+    {
+        return cached.tiles.clone();
+    }
+    let tiles = Arc::new(tiles::nested(
+        files,
+        focus,
+        steps as f64 / ASPECT_STEPS,
+        limits(basis, algorithm, depth),
+    ));
+    state.cache = Some(Cached {
+        tree: files.clone(),
+        focus,
+        basis,
+        algorithm,
+        depth,
+        aspect_steps: steps,
+        tiles: tiles.clone(),
+    });
+    tiles
+}
+
+/// Moves each drawn tile from the rectangle it was shown at to its new one, and greys the synthetic
+/// free and not-yet-scanned slices. Rectangles are board units, so the tween is in board units too,
+/// and hit tests read the shown rectangles.
+fn live_drawn(
     files: &FileTree,
+    drawn: Vec<paint::Drawn>,
+    live: LiveTween<'_>,
+    grey: Hsla,
+) -> Vec<paint::Drawn> {
+    let mut all = live.tweens.borrow_mut();
+    all.treemap.begin_frame();
+    let out: Vec<paint::Drawn> = drawn
+        .into_iter()
+        .map(|mut tile| {
+            let target = tile.rect.map(f64::from);
+            let shown = all
+                .treemap
+                .target(&live::key_of(files, tile.node), target, live.now);
+            tile.rect = shown.map(|value| value as f32);
+            if live::is_synthetic_node(files, tile.node) {
+                tile.fill = grey.opacity(0.6);
+            }
+            tile
+        })
+        .collect();
+    all.treemap.end_frame();
+    out
+}
+
+pub fn treemap_page(
+    files: &Arc<FileTree>,
     focus: NodeId,
     handle: Entity<Shell>,
     p: Palette,
     look: Look<'_>,
+    slot: &Slot,
 ) -> Div {
     let room = look.room;
-    // The breadcrumb and gap take the top; the board gets the rest of the widget.
+    // The graph header and gap take the top; the board gets the rest of the widget.
     let board_h = (room.h - CRUMB_PX).max(40.0);
-    let aspect = (room.w.max(40.0) / board_h).clamp(0.25, 8.0);
-    let tiles = tiles::nested(files, focus, aspect as _, limits(look.basis, look.depth));
-    let board = div()
+    let aspect = f64::from((room.w.max(40.0) / board_h).clamp(0.25, 8.0));
+    let (tiles, hover) = {
+        let mut state = slot.borrow_mut();
+        let tiles = cached_tiles(
+            &mut state,
+            files,
+            focus,
+            aspect,
+            look.basis,
+            look.algorithm,
+            look.depth,
+        );
+        (tiles, state.hover)
+    };
+    let header_u = (HEADER_PX / board_h).clamp(0.0, 1.0);
+    let flat = paint::flatten(
+        &tiles,
+        &paint::Ctx {
+            p,
+            query: look.query,
+            selected: look.selected,
+            hovered: hover.map(|(node, _)| node),
+            header_u,
+            scheme: color::scheme(),
+            dimmed: DIMMED,
+        },
+    );
+    let drawn = Arc::new(match look.live {
+        Some(live) => live_drawn(files, flat, live, p.muted_foreground),
+        None => flat,
+    });
+    slot.borrow_mut().drawn = drawn.clone();
+
+    let board_cell = slot.borrow().board.clone();
+    let tip = hover.filter(|_| look.tooltips).and_then(|(node, at)| {
+        drawn
+            .iter()
+            .rfind(|tile| tile.node == node)
+            .map(|tile| (tile.tip.clone(), at))
+    });
+
+    let mut board = div()
+        .id("treemap-board")
         .relative()
         .w_full()
         .h(px(board_h))
@@ -78,133 +274,97 @@ pub fn treemap_page(
         .border_1()
         .border_color(p.border)
         .bg(p.surface)
-        .children(tile_views(&tiles, None, &handle, p, &look));
+        .child(
+            canvas(
+                |_, _, _| (),
+                move |bounds, _, window, cx| {
+                    board_cell.set(Some(bounds));
+                    paint::paint(bounds, &drawn, window, cx)
+                },
+            )
+            .absolute()
+            .size_full(),
+        )
+        .on_mouse_move({
+            let slot = slot.clone();
+            let handle = handle.clone();
+            move |event: &MouseMoveEvent, _, cx| {
+                if slot.borrow_mut().pointer(event.position) {
+                    handle.update(cx, |_, cx| cx.notify());
+                }
+            }
+        })
+        .on_hover({
+            let slot = slot.clone();
+            let handle = handle.clone();
+            move |hovered: &bool, _, cx| {
+                if !*hovered && slot.borrow().hover.is_some() {
+                    slot.borrow_mut().hover = None;
+                    handle.update(cx, |_, cx| cx.notify());
+                }
+            }
+        })
+        .on_click({
+            let slot = slot.clone();
+            let handle = handle.clone();
+            move |event: &ClickEvent, _, cx| {
+                let (at, count) = (event.position(), event.click_count());
+                let node = slot.borrow().hit_at(at);
+                if let Some(node) = node {
+                    handle.update(cx, |shell, cx| shell.click_node(node, count, cx));
+                }
+            }
+        })
+        .on_mouse_down(MouseButton::Right, {
+            let slot = slot.clone();
+            let handle = handle.clone();
+            move |event: &MouseDownEvent, _, cx| {
+                let at = event.position;
+                let node = slot.borrow().hit_at(at);
+                if let Some(node) = node {
+                    handle.update(cx, |shell, cx| shell.open_menu(node, at, cx));
+                }
+                cx.stop_propagation();
+            }
+        });
+    if let Some((text, at)) = tip {
+        board = board.child(tooltip(&text, at, p));
+    }
     div()
         .v_flex()
         .gap_3()
-        .child(graph_header(
-            files,
-            focus,
-            handle.clone(),
-            p,
-            WidgetKind::Treemap,
-            look.zoom,
-        ))
+        .child(graph_header(files, focus, handle, p, look.kind, look.zoom))
         .child(board)
 }
 
-/// Builds the tiles for one level. Top-level tiles take a colour from their slot; tiles
-/// inside a folder share the folder's colour so each folder reads as one group.
-fn tile_views(
-    tiles: &[Tile],
-    group: Option<Hsla>,
-    handle: &Entity<Shell>,
-    p: Palette,
-    look: &Look<'_>,
-) -> Vec<Stateful<Div>> {
-    tiles
-        .iter()
-        .enumerate()
-        .map(|(index, tile)| {
-            let color = group.unwrap_or_else(|| group_color(index, p));
-            let label = format!("{}  {}", tile.name, format_bytes(tile.bytes));
-            let tip = format!(
-                "{}\n{}  ·  {:.1}% of this folder",
-                tile.name,
-                format_bytes(tile.bytes),
-                tile.share * 100.0
-            );
-            let is_selected = look.selected == Some(tile.node);
-            let is_hit = look.query.hits(tile.node);
-            let dimmed = look.query.is_active() && !look.query.tile_hits(tile);
-            let border = if is_selected {
-                p.foreground
-            } else if is_hit {
-                p.warning
-            } else {
-                p.background
-            };
-
-            let mut view = div()
-                .id(("tile", tile.node.index()))
-                .absolute()
-                .left(relative(tile.rect.x as f32))
-                .top(relative(tile.rect.y as f32))
-                .w(relative(tile.rect.w as f32))
-                .h(relative(tile.rect.h as f32))
-                .overflow_hidden()
-                .border_1()
-                .border_color(border)
-                .cursor_pointer();
-            if look.tooltips {
-                view = view.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx));
-            }
-            if dimmed {
-                view = view.opacity(DIMMED);
-            }
-
-            // Each tile handles its own clicks and stops them reaching the folder around it,
-            // so the innermost tile under the pointer is the one that acts.
-            let node = tile.node;
-            let click_handle = handle.clone();
-            let menu_handle = handle.clone();
-            view = view
-                .on_click(move |event: &ClickEvent, _, cx| {
-                    let count = event.click_count();
-                    click_handle.update(cx, |shell, cx| shell.click_node(node, count, cx));
-                    cx.stop_propagation();
-                })
-                .on_mouse_down(MouseButton::Right, move |event: &MouseDownEvent, _, cx| {
-                    let at = event.position;
-                    menu_handle.update(cx, |shell, cx| shell.open_menu(node, at, cx));
-                    cx.stop_propagation();
-                });
-
-            if tile.children.is_empty() {
-                view = view.bg(color.opacity(0.8)).p_1();
-                if tile.share >= LABEL_SHARE {
-                    view = view.child(
-                        div()
-                            .text_xs()
-                            .text_color(p.background)
-                            .truncate()
-                            .child(label),
-                    );
-                }
-            } else {
-                view = view
-                    .bg(color.opacity(0.3))
-                    .child(
-                        div()
-                            .absolute()
-                            .top(px(0.))
-                            .left(px(0.))
-                            .right(px(0.))
-                            .h(px(HEADER_PX))
-                            .px_1()
-                            .bg(color)
-                            .text_xs()
-                            .text_color(p.background)
-                            .truncate()
-                            .child(label),
-                    )
-                    .child(
-                        div()
-                            .absolute()
-                            .top(px(HEADER_PX))
-                            .left(px(0.))
-                            .right(px(0.))
-                            .bottom(px(0.))
-                            .children(tile_views(&tile.children, Some(color), handle, p, look)),
-                    );
-            }
-            view
-        })
-        .collect()
-}
-
-/// A distinct hue per top-level item. Golden-angle steps keep neighbouring folders far apart.
-fn group_color(index: usize, p: Palette) -> Hsla {
-    // Use the shared palette chart so treemap, sunburst and pie read one colour source.
-    p.chart[index % p.chart.len()]
+/// Hover card for one tile: name, size and share of its folder. Placed at the pointer's
+/// place on the board, and flipped to the left near the right edge.
+fn tooltip(text: &SharedString, at: Point<Pixels>, p: Palette) -> Div {
+    let mut lines = text.split('\n');
+    let name = lines.next().unwrap_or_default().to_string();
+    let detail = lines.next().unwrap_or_default().to_string();
+    let left = if at.x > px(260.) {
+        at.x - px(200.)
+    } else {
+        at.x + px(14.)
+    };
+    div()
+        .absolute()
+        .left(left)
+        .top(at.y + px(14.))
+        .v_flex()
+        .gap_1()
+        .p_2()
+        .min_w(px(180.))
+        .rounded_md()
+        .border_1()
+        .border_color(p.border)
+        .bg(p.surface)
+        .child(
+            div()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(name),
+        )
+        .child(div().text_xs().text_color(p.muted_foreground).child(detail))
 }

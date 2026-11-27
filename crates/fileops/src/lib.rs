@@ -13,6 +13,7 @@ mod create;
 mod delete;
 mod delete_plan;
 mod disk;
+mod drop;
 mod duplicate;
 mod link;
 
@@ -30,6 +31,7 @@ pub use delete::{DeleteReport, execute_delete, execute_delete_with};
 pub use delete_plan::{
     ConfirmedDelete, DeleteMode, DeletePlan, build_delete_plan, build_delete_plan_capped,
 };
+pub use drop::{DropRefusal, check_drop, drop_kind};
 pub use duplicate::duplicate_path;
 pub use link::{LinkOutcome, create_symlink};
 pub use model::{Control, Failure, FailureReason, PlanError, Preview, WorkItem, classify_io};

@@ -154,6 +154,22 @@ pub fn refresh_subtree(
     )?)
 }
 
+/// Walks a folder tree like [`scan_walk_with`], and hands the partly built tree to `snapshot` on
+/// the `cadence`. Each snapshot arrives with its totals rolled up.
+pub fn scan_walk_live(
+    root: &Path,
+    options: &ScanOptions,
+    cancel: &CancelToken,
+    progress: &mut dyn FnMut(ScanProgress),
+    cadence: timberstat_scanner::Cadence,
+    snapshot: &mut dyn FnMut(&mut FileTree),
+) -> Result<ScanOutput, EngineError> {
+    let hook = timberstat_scanner::LiveHook { cadence, snapshot };
+    Ok(timberstat_scanner::scan_live(
+        root, options, cancel, progress, hook,
+    )?)
+}
+
 /// Reads a drive's file table through the elevated helper and returns it as a scan. `root`
 /// must be a drive root (see [`is_drive_root`]). Blocks until the helper exits.
 pub fn scan_mft(root: &Path, paths: &fast::FastPaths) -> Result<ScanOutput, EngineError> {
@@ -164,6 +180,45 @@ pub fn scan_mft(root: &Path, paths: &fast::FastPaths) -> Result<ScanOutput, Engi
     let mut report = ScanReport::new();
     report.entries_visited = u64::try_from(tree.attached_ids().count()).unwrap_or(u64::MAX);
     Ok(ScanOutput { tree, report })
+}
+
+/// The reason text kept with a walk that replaced a failed file-table read. `message` is the
+/// failure the file-table read reported (consent declined, helper error, and so on).
+pub fn fallback_reason(message: &str) -> String {
+    format!("file table unavailable: {message}")
+}
+
+/// Reads the file table of `root`, and walks the folder when that read fails at run time (consent
+/// declined, helper missing or crashed, access denied). The walk's report records the reason and
+/// the method it ran with. Cancellation is never turned into a walk.
+pub fn scan_mft_or_walk(
+    root: &Path,
+    paths: &fast::FastPaths,
+    cancel: &CancelToken,
+    progress: &mut dyn FnMut(ScanProgress),
+) -> Result<ScanOutput, EngineError> {
+    scan_or_walk(|| scan_mft(root, paths), root, cancel, progress)
+}
+
+/// The fallback rule behind [`scan_mft_or_walk`], with the file-table read passed in so the rule
+/// can be tested without consent prompts.
+fn scan_or_walk(
+    fast: impl FnOnce() -> Result<ScanOutput, EngineError>,
+    root: &Path,
+    cancel: &CancelToken,
+    progress: &mut dyn FnMut(ScanProgress),
+) -> Result<ScanOutput, EngineError> {
+    match fast() {
+        Ok(output) => Ok(output),
+        Err(EngineError::Cancelled) => Err(EngineError::Cancelled),
+        Err(EngineError::Failed(message)) => {
+            let reason = fallback_reason(&message);
+            tracing::warn!(%reason, root = %root.display(), "walking the folder instead");
+            let mut output = scan_walk(root, cancel, progress)?;
+            output.report.fallback_reason = Some(reason);
+            Ok(output)
+        }
+    }
 }
 
 /// Finds byte-verified duplicates among the files of a scanned tree. `root` is the scanned
@@ -229,6 +284,83 @@ mod tests {
             plan(Path::new("W:/"), ScanModeChoice::Auto, Some(false)),
             ScanKind::Walk
         );
+    }
+
+    fn method_of(output: &ScanOutput) -> Option<ScanMethod> {
+        output.tree.provenance().map(|provenance| provenance.method)
+    }
+
+    fn fast_output() -> ScanOutput {
+        let root = timberstat_filesystem::NewEntry::directory(
+            std::ffi::OsString::from("root"),
+            timberstat_filesystem::Metadata::default(),
+        );
+        let mut tree = FileTree::with_root(root);
+        tree.set_provenance(ScanProvenance::now(ScanMethod::NtfsMft, Path::new("C:\\")));
+        ScanOutput {
+            tree,
+            report: ScanReport::new(),
+        }
+    }
+
+    #[test]
+    fn failed_file_table_read_walks_the_folder_and_records_why() {
+        let dir = std::env::temp_dir().join(format!("timberstat-fallback-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("sub/a.bin"), vec![0u8; 10]).unwrap();
+        let cancel = CancelToken::new();
+        let mut progress = |_: ScanProgress| {};
+
+        let output = scan_or_walk(
+            || {
+                Err(EngineError::Failed(
+                    "administrator permission was declined".into(),
+                ))
+            },
+            &dir,
+            &cancel,
+            &mut progress,
+        )
+        .unwrap();
+
+        assert_eq!(method_of(&output), Some(ScanMethod::GenericTraversal));
+        assert_eq!(
+            output.report.fallback_reason.as_deref(),
+            Some("file table unavailable: administrator permission was declined")
+        );
+        assert!(
+            output.report.entries_visited >= 2,
+            "walk must read the folder"
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn successful_file_table_read_is_kept_without_a_reason() {
+        let cancel = CancelToken::new();
+        let mut progress = |_: ScanProgress| {};
+        let output = scan_or_walk(
+            || Ok(fast_output()),
+            Path::new("unused"),
+            &cancel,
+            &mut progress,
+        )
+        .unwrap();
+        assert_eq!(method_of(&output), Some(ScanMethod::NtfsMft));
+        assert_eq!(output.report.fallback_reason, None);
+    }
+
+    #[test]
+    fn cancelled_file_table_read_is_not_replaced_by_a_walk() {
+        let cancel = CancelToken::new();
+        let mut progress = |_: ScanProgress| {};
+        let result = scan_or_walk(
+            || Err(EngineError::Cancelled),
+            Path::new("unused"),
+            &cancel,
+            &mut progress,
+        );
+        assert_eq!(result.err(), Some(EngineError::Cancelled));
     }
 
     #[test]

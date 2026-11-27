@@ -9,7 +9,7 @@ use std::{
     thread,
 };
 
-use crate::{BootSector, NtfsError, Record, parse_record};
+use crate::{BootSector, NtfsError, Record, mft_runs::resolve_mft_runs, parse_record};
 
 /// Record number of the root directory (`\`), fixed by the NTFS format.
 pub const ROOT_RECORD: u64 = 5;
@@ -78,10 +78,12 @@ where
     source.read_exact(&mut first)?;
     let mft =
         crate::parse_record(&mut first, sector)?.ok_or(NtfsError::Corrupt("$MFT record 0"))?;
-    let runs = mft
-        .data_runs
-        .ok_or(NtfsError::Corrupt("$MFT has no data runs"))?;
     let mft_size = mft.data.map_or(0, |data| data.logical);
+    let runs = resolve_mft_runs(source, boot, sector, &mft)?;
+    let mapped_bytes: u64 = runs.iter().map(|run| run.clusters).sum::<u64>() * boot.cluster_size;
+    if mapped_bytes < mft_size {
+        return Err(NtfsError::Corrupt("$MFT runs are shorter than the MFT"));
+    }
     let total_records = mft_size / boot.record_size;
 
     let workers = thread::available_parallelism()

@@ -82,6 +82,9 @@ pub enum FailureReason {
     RecycleBin,
     /// The new name is not a valid file name.
     InvalidName,
+    /// A temporary file this operation created could not be removed and is
+    /// still on disk. The detail names the OS error.
+    LeftBehind,
     /// Anything else. The detail carries the OS or library message.
     Other,
 }
@@ -103,6 +106,7 @@ impl FailureReason {
                 }
             }
             Self::InvalidName => "invalid name",
+            Self::LeftBehind => "left behind: could not remove",
             Self::Other => "failed",
         }
     }

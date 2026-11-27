@@ -124,11 +124,6 @@ impl ArchiveFormat {
     }
 }
 
-/// Format detection from file extension, case‑insensitive.
-pub fn detect_format(path: &std::path::Path) -> Option<ArchiveFormat> {
-    ArchiveFormat::from_path(path)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

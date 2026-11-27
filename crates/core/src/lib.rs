@@ -6,12 +6,15 @@
 pub mod command;
 pub mod config;
 pub mod error;
+pub mod free_space;
 pub mod layout_resize;
 pub mod logging;
 pub mod paths;
+pub mod relayout;
 pub mod scan_mode;
 pub mod scan_snapshots;
 pub mod timing;
+pub mod tween;
 pub mod view_depth;
 pub mod workspace;
 

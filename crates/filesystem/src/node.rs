@@ -32,8 +32,8 @@ pub enum EntryKind {
 
 /// Identity of a file's storage object, used to count hard links once.
 ///
-/// On Unix this is `(st_dev, st_ino)`. On Windows it will be
-/// `(volume serial, file id)` once the Windows identity source lands (Phase 3).
+/// `(st_dev, st_ino)` on Unix; `(volume serial, file index)` on Windows, read from the file handle.
+/// The scanner sets it only for files with more than one link.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FileIdentity {
     pub volume: u64,

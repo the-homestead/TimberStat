@@ -4,6 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use crate::relayout::RelayoutMode;
 use crate::scan_mode::ScanModeChoice;
 use config::{Config, Environment, File, FileFormat};
 use serde::{Deserialize, Serialize};
@@ -93,6 +94,10 @@ pub struct AppConfig {
     /// Levels of folders the treemap nests. Set in config.json or with `HMSTD_TREEMAP_DEPTH`.
     #[serde(default = "default_view_depth")]
     pub treemap_depth: u32,
+    /// How often the live charts relayout during a walk. Set in config.json or with
+    /// `HMSTD_RELAYOUT` (`per_folder` or `per_snapshot`).
+    #[serde(default)]
+    pub relayout: RelayoutMode,
 }
 
 impl Default for AppConfig {
@@ -106,6 +111,7 @@ impl Default for AppConfig {
             drive_modes: Default::default(),
             sunburst_rings: DEFAULT_VIEW_DEPTH,
             treemap_depth: DEFAULT_VIEW_DEPTH,
+            relayout: RelayoutMode::default(),
         }
     }
 }
@@ -170,6 +176,7 @@ fn layered_load(path: &Path, env: Option<Environment>) -> Result<AppConfig, Conf
         .set_default("ui_scale", f64::from(DEFAULT_UI_SCALE))?
         .set_default("sunburst_rings", i64::from(DEFAULT_VIEW_DEPTH))?
         .set_default("treemap_depth", i64::from(DEFAULT_VIEW_DEPTH))?
+        .set_default("relayout", RelayoutMode::default().as_str())?
         .add_source(File::from(path).format(FileFormat::Json).required(false));
     if let Some(env) = env {
         builder = builder.add_source(env);
@@ -260,6 +267,14 @@ pub fn store_drive_mode(
     save_to(path, &config)
 }
 
+/// Saves the live-chart relayout mode. Reads the file without environment overrides, so a
+/// one-run `HMSTD_RELAYOUT` is never written.
+pub fn store_relayout(path: &Path, mode: RelayoutMode) -> Result<(), ConfigError> {
+    let mut config = layered_load(path, None)?;
+    config.relayout = mode;
+    save_to(path, &config)
+}
+
 pub fn store_theme_preference(path: &Path, theme: ThemePreference) -> Result<(), ConfigError> {
     let mut config = layered_load(path, None)?;
     config.theme = theme;
@@ -267,212 +282,8 @@ pub fn store_theme_preference(path: &Path, theme: ThemePreference) -> Result<(),
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::collections::HashMap;
-
-    fn temp_path(dir: &tempfile::TempDir) -> PathBuf {
-        dir.path().join("nested").join(CONFIG_FILE_NAME)
-    }
-
-    fn write(path: &Path, text: &str) {
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, text).unwrap();
-    }
-
-    fn no_env() -> Option<Environment> {
-        Some(env_source(HashMap::new()))
-    }
-
-    #[test]
-    fn legacy_config_is_copied_once_and_left_in_place() {
-        let dir = tempfile::tempdir().unwrap();
-        let legacy = dir.path().join("old").join(CONFIG_FILE_NAME);
-        let new = dir.path().join("new").join(CONFIG_FILE_NAME);
-        write(&legacy, "{\"theme\":\"dark\"}");
-
-        assert!(adopt_legacy_config(&legacy, &new).unwrap());
-        assert_eq!(fs::read_to_string(&new).unwrap(), "{\"theme\":\"dark\"}");
-        assert!(legacy.is_file());
-
-        // A config that already exists is never replaced.
-        write(&legacy, "{\"theme\":\"light\"}");
-        assert!(!adopt_legacy_config(&legacy, &new).unwrap());
-        assert_eq!(fs::read_to_string(&new).unwrap(), "{\"theme\":\"dark\"}");
-    }
-
-    #[test]
-    fn nothing_to_adopt_without_a_legacy_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let new = dir.path().join(CONFIG_FILE_NAME);
-        assert!(!adopt_legacy_config(&dir.path().join("missing.json"), &new).unwrap());
-        assert!(!new.exists());
-    }
-
-    #[test]
-    fn defaults_use_current_schema_and_system_theme() {
-        let config = AppConfig::default();
-        assert_eq!(config.schema_version, CURRENT_SCHEMA_VERSION);
-        assert_eq!(config.theme, ThemePreference::System);
-    }
-
-    #[test]
-    fn missing_file_yields_defaults_without_creating_it() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = temp_path(&dir);
-        assert_eq!(layered_load(&path, no_env()).unwrap(), AppConfig::default());
-        assert!(!path.exists());
-    }
-
-    #[test]
-    fn save_then_load_round_trips_every_theme() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = temp_path(&dir);
-        for theme in [
-            ThemePreference::System,
-            ThemePreference::Light,
-            ThemePreference::Dark,
-        ] {
-            let config = AppConfig {
-                schema_version: CURRENT_SCHEMA_VERSION,
-                theme,
-                ui_scale: DEFAULT_UI_SCALE,
-                workspace: None,
-                preferred_handler: None,
-                drive_modes: Default::default(),
-                sunburst_rings: DEFAULT_VIEW_DEPTH,
-                treemap_depth: DEFAULT_VIEW_DEPTH,
-            };
-            save_to(&path, &config).unwrap();
-            assert_eq!(layered_load(&path, no_env()).unwrap(), config);
-        }
-    }
-
-    #[test]
-    fn workspace_layout_round_trips_and_keeps_the_theme() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = temp_path(&dir);
-        store_theme_preference(&path, ThemePreference::Dark).unwrap();
-        let mut layout = WorkspaceLayout::default();
-        layout.hide(crate::workspace::WidgetKind::Pie);
-        store_workspace_layout(&path, &layout).unwrap();
-        let loaded = layered_load(&path, no_env()).unwrap();
-        assert_eq!(loaded.theme, ThemePreference::Dark);
-        assert_eq!(loaded.workspace, Some(layout));
-    }
-
-    #[test]
-    fn save_replaces_existing_file_and_leaves_no_temporary_file() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = temp_path(&dir);
-        save_to(&path, &AppConfig::default()).unwrap();
-        let dark = AppConfig {
-            schema_version: CURRENT_SCHEMA_VERSION,
-            theme: ThemePreference::Dark,
-            ui_scale: DEFAULT_UI_SCALE,
-            workspace: None,
-            preferred_handler: None,
-            drive_modes: Default::default(),
-            sunburst_rings: DEFAULT_VIEW_DEPTH,
-            treemap_depth: DEFAULT_VIEW_DEPTH,
-        };
-        save_to(&path, &dark).unwrap();
-        assert_eq!(layered_load(&path, no_env()).unwrap(), dark);
-        assert!(!path.with_extension("json.tmp").exists());
-    }
-
-    #[test]
-    fn unknown_fields_are_tolerated_within_the_same_schema() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = temp_path(&dir);
-        write(
-            &path,
-            r#"{"schema_version":1,"theme":"dark","future_setting":42}"#,
-        );
-        assert_eq!(
-            layered_load(&path, no_env()).unwrap().theme,
-            ThemePreference::Dark
-        );
-    }
-
-    #[test]
-    fn missing_theme_field_defaults_to_system() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = temp_path(&dir);
-        write(&path, r#"{"schema_version":1}"#);
-        assert_eq!(
-            layered_load(&path, no_env()).unwrap().theme,
-            ThemePreference::System
-        );
-    }
-
-    #[test]
-    fn corrupt_file_is_rejected_and_not_overwritten() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = temp_path(&dir);
-        write(&path, "{ not json");
-        assert!(matches!(
-            layered_load(&path, no_env()),
-            Err(ConfigError::Load(_))
-        ));
-        assert_eq!(fs::read_to_string(&path).unwrap(), "{ not json");
-    }
-
-    #[test]
-    fn unsupported_version_is_rejected() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = temp_path(&dir);
-        write(&path, r#"{"schema_version":99,"theme":"light"}"#);
-        match layered_load(&path, no_env()) {
-            Err(ConfigError::UnsupportedVersion { found, supported }) => {
-                assert_eq!(found, 99);
-                assert_eq!(supported, CURRENT_SCHEMA_VERSION);
-            }
-            other => panic!("expected UnsupportedVersion, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn unknown_theme_value_is_rejected() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = temp_path(&dir);
-        write(&path, r#"{"schema_version":1,"theme":"neon"}"#);
-        assert!(matches!(
-            layered_load(&path, no_env()),
-            Err(ConfigError::Load(_))
-        ));
-    }
-
-    #[test]
-    fn environment_overrides_file_for_the_run_only() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = temp_path(&dir);
-        write(&path, r#"{"schema_version":1,"theme":"light"}"#);
-        let mut vars = HashMap::new();
-        vars.insert("HMSTD_THEME".to_string(), "dark".to_string());
-        let config = layered_load(&path, Some(env_source(vars))).unwrap();
-        assert_eq!(config.theme, ThemePreference::Dark);
-        assert_eq!(
-            layered_load(&path, no_env()).unwrap().theme,
-            ThemePreference::Light
-        );
-    }
-
-    #[test]
-    fn store_theme_preference_updates_only_theme_and_never_persists_env() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = temp_path(&dir);
-        store_theme_preference(&path, ThemePreference::Light).unwrap();
-        assert_eq!(
-            layered_load(&path, no_env()).unwrap().theme,
-            ThemePreference::Light
-        );
-        store_theme_preference(&path, ThemePreference::Dark).unwrap();
-        let config = layered_load(&path, no_env()).unwrap();
-        assert_eq!(config.theme, ThemePreference::Dark);
-        assert_eq!(config.schema_version, CURRENT_SCHEMA_VERSION);
-    }
-}
+#[path = "config_tests.rs"]
+mod tests;
 
 fn default_ui_scale() -> f32 {
     DEFAULT_UI_SCALE

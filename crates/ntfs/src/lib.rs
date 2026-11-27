@@ -7,6 +7,8 @@ mod boot;
 mod bytes;
 mod catalog;
 mod error;
+mod journal;
+mod mft_runs;
 mod reader;
 mod record;
 mod runlist;
@@ -16,10 +18,12 @@ mod tree_io;
 pub use boot::{BootSector, parse_boot_sector};
 pub use catalog::{BuildStats, Catalog, CatalogEntry};
 pub use error::NtfsError;
+pub use journal::{ChangeCheck, ChangeJournal, JournalPosition};
 pub use reader::{ROOT_RECORD, ReadStats, read_records, read_records_with_progress};
-pub use record::{DataInfo, NameEntry, Record, parse_record};
+pub use record::{AttributeList, DataInfo, ListEntry, NameEntry, Record, parse_record};
 pub use runlist::Run;
 pub use summary::{
-    SummaryProgress, VolumeSummary, summarize_volume, summarize_volume_with_progress,
+    SummaryProgress, VolumeSummary, summarize_volume, summarize_volume_checked,
+    summarize_volume_with_progress,
 };
 pub use tree_io::{read_tree, write_tree};

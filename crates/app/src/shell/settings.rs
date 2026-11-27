@@ -9,7 +9,10 @@ use gpui_kit::component::{
     *,
 };
 use gpui_kit::*;
-use timberstat_core::config::{self, UI_SCALE_MAX, UI_SCALE_MIN};
+use timberstat_core::{
+    config::{self, UI_SCALE_MAX, UI_SCALE_MIN},
+    relayout::RelayoutMode,
+};
 
 use super::Shell;
 
@@ -22,6 +25,8 @@ impl Shell {
         window.open_dialog(cx, move |dialog, _, _| {
             let read_shell = shell.clone();
             let write_shell = shell.clone();
+            let relayout_read = shell.clone();
+            let relayout_write = shell.clone();
             let log_dir = log_dir.clone();
             let panel = Settings::new("settings").pages(vec![
                 SettingPage::new("General").default_open(true).groups(vec![
@@ -51,6 +56,27 @@ impl Shell {
                             ),
                         ),
                     ]),
+                    SettingGroup::new().title("Live charts").item(
+                        SettingItem::new(
+                            "Update while scanning",
+                            SettingField::dropdown(
+                                RelayoutMode::ALL
+                                    .iter()
+                                    .map(|mode| (mode.as_str().into(), mode.label().into()))
+                                    .collect(),
+                                move |app: &App| relayout_read.read(app).relayout.as_str().into(),
+                                move |value: SharedString, cx: &mut App| {
+                                    if let Some(mode) = RelayoutMode::parse(&value) {
+                                        relayout_write
+                                            .update(cx, |shell, cx| shell.set_relayout(mode, cx));
+                                    }
+                                },
+                            ),
+                        )
+                        .description(
+                            "How often the treemap, sunburst and pie redraw during a folder walk.                              Off skips live charts for the fastest scan; the charts draw when it                              ends. Applies from the next scan.",
+                        ),
+                    ),
                 ]),
                 SettingPage::new("Diagnostics").groups(vec![
                     SettingGroup::new().title("Logs").item(SettingItem::new(
@@ -76,6 +102,23 @@ impl Shell {
                 .h(px(460.))
                 .child(panel)
         });
+    }
+
+    /// Sets how often the live charts relayout during a walk, and saves it. The walk reads the
+    /// setting when it starts, so a change applies from the next scan.
+    pub fn set_relayout(&mut self, mode: RelayoutMode, cx: &mut Context<Self>) {
+        self.relayout = mode;
+        match config::default_config_path() {
+            Ok(path) => {
+                if let Err(error) = config::store_relayout(&path, mode) {
+                    tracing::error!(%error, "relayout changed but could not be saved");
+                }
+            }
+            Err(error) => {
+                tracing::error!(%error, "relayout changed but no config path is available");
+            }
+        }
+        cx.notify();
     }
 
     /// Applies a UI scale at once and saves it. Out-of-range values are clamped.

@@ -9,6 +9,8 @@ mod extensions;
 mod history;
 mod layout;
 mod open;
+mod packing;
+mod partition;
 mod platform;
 mod scan;
 mod search;
@@ -79,8 +81,11 @@ fn main() -> Result<()> {
             theme::log_mode_changes(cx);
             let ui_scale = app_config.ui_scale;
             let drive_modes = app_config.drive_modes.clone();
-            let sunburst_rings = app_config.sunburst_rings;
-            let treemap_depth = app_config.treemap_depth;
+            let charts = shell::ChartConfig {
+                sunburst_rings: app_config.sunburst_rings,
+                treemap_depth: app_config.treemap_depth,
+                relayout: app_config.relayout,
+            };
 
             if let Err(error) = gpui_kit::open_window(
                 WindowOptions {
@@ -100,8 +105,7 @@ fn main() -> Result<()> {
                             layout.clone(),
                             ui_scale,
                             drive_modes.clone(),
-                            sunburst_rings,
-                            treemap_depth,
+                            charts,
                         )
                     })
                 },

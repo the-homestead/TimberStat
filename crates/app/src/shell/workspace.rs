@@ -137,7 +137,12 @@ impl Shell {
 
 /// The workspace: every shown widget at its frame, in stacking order, inside one area that
 /// measures itself so drags can turn pixels into fractions of the window.
-pub(super) fn area(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Stateful<Div> {
+pub(super) fn area(
+    shell: &Shell,
+    p: Palette,
+    handle: Entity<Shell>,
+    treemap_slot: super::treemap::Slot,
+) -> Stateful<Div> {
     let bounds_cell = shell.workspace_bounds.clone();
     let drag_handle = handle.clone();
     let release_handle = handle.clone();
@@ -175,7 +180,14 @@ pub(super) fn area(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Stateful
         );
     }
     for placed in &shell.layout.widgets {
-        area = area.child(card(shell, placed.kind, placed.frame, p, handle.clone()));
+        area = area.child(card(
+            shell,
+            placed.kind,
+            placed.frame,
+            p,
+            handle.clone(),
+            treemap_slot.clone(),
+        ));
     }
     area
 }
@@ -187,6 +199,7 @@ fn card(
     frame: Frame,
     p: Palette,
     handle: Entity<Shell>,
+    treemap_slot: super::treemap::Slot,
 ) -> Stateful<Div> {
     let name = kind.name();
     let press = handle.clone();
@@ -250,7 +263,7 @@ fn card(
                 .bottom_0()
                 .left_0()
                 .right_0()
-                .child(widget_bodies::body(shell, kind, p, handle)),
+                .child(widget_bodies::body(shell, kind, p, handle, treemap_slot)),
         );
     for grip in grips(kind) {
         card = card.child(grip);

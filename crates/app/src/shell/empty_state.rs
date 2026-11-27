@@ -82,6 +82,10 @@ pub(super) fn no_tree(kind: WidgetKind, scanning: bool) -> Div {
         WidgetKind::Compare => (Glyph::Layers, "No scan comparison yet"),
         WidgetKind::Archive => (Glyph::Layers, "No archive open"),
         WidgetKind::DevStorage => (Glyph::Package, "No developer storage yet"),
+        WidgetKind::SliceDice => (Glyph::LayoutGrid, "No slice and dice yet"),
+        WidgetKind::BinaryTreemap => (Glyph::LayoutGrid, "No binary treemap yet"),
+        WidgetKind::Icicle => (Glyph::LayoutDashboard, "No icicle yet"),
+        WidgetKind::CirclePacking => (Glyph::Disc, "No circle packing yet"),
     };
     let description = if scanning {
         "Scanning. This fills in when the scan finishes."

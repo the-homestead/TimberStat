@@ -3,6 +3,7 @@
 mod actions;
 mod archive_state;
 mod archive_view;
+mod circles;
 mod compare_ui;
 mod compare_view;
 mod dev_storage_view;
@@ -15,6 +16,8 @@ mod extensions_view;
 mod fileops_ui;
 mod files_tree;
 mod history_view;
+mod icicle;
+mod live;
 mod menu;
 mod menubar;
 mod palette;
@@ -51,8 +54,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::tree::TreeState;
 use gpui_kit::*;
 use timberstat_core::{
-    view_depth::clamp_view_depth,
-    workspace::{WidgetKind, WorkspaceLayout},
+    relayout::RelayoutMode, view_depth::clamp_view_depth, workspace::WorkspaceLayout,
 };
 use timberstat_filesystem::{FileTree, NodeId};
 use timberstat_ntfs::{SummaryProgress, VolumeSummary};
@@ -60,6 +62,7 @@ use timberstat_scan_history::ScanProvenance;
 use timberstat_scanner::CancelToken;
 
 use crate::{explore::Basis, scan::ScanSummary, search::Query};
+use live::{ChartTweens, LiveTween, SnapshotSlot};
 use workspace::DragStart;
 
 const PROGRESS_REFRESH: Duration = Duration::from_millis(200);
@@ -142,7 +145,6 @@ pub struct Shell {
     sunburst_hover: Option<(NodeId, Point<Pixels>)>,
     basis: Basis,
     /// Optional second visualization shown beside the current graph (compare mode).
-    compare_with: Option<WidgetKind>,
     /// Sunburst rings and treemap depth from the config, before zoom is applied.
     rings_base: u32,
     depth_base: u32,
@@ -184,11 +186,32 @@ pub struct Shell {
     history: history_view::HistoryUi,
     archive: archive_state::ArchiveUi,
     scan_io: scan_io::ScanIoUi,
+    /// How often the live charts relayout while a walk runs. Saved in config.json.
+    relayout: RelayoutMode,
+    /// The newest partly built tree from the walk, drawn by the charts until the scan ends.
+    live_tree: Option<Arc<FileTree>>,
+    /// Where the walk leaves its next snapshot. `None` outside a walk.
+    live_slot: Option<SnapshotSlot>,
+    /// Geometry tweens for the live charts. Cleared when the walk ends.
+    chart_tweens: RefCell<ChartTweens>,
+    /// Keeps the frame loop that runs while a tween moves. Dropping it stops the loop.
+    tween_task: Option<Task<()>>,
 }
 
 /// A base count moved by `zoom` steps, never below one level.
 fn stepped(base: u32, zoom: i32) -> u32 {
     (base as i32 + zoom).max(1) as u32
+}
+
+/// The chart settings read from config.json when the window opens.
+#[derive(Clone, Copy)]
+pub struct ChartConfig {
+    /// Rings the sunburst draws before any zoom.
+    pub sunburst_rings: u32,
+    /// Levels the treemap nests before any zoom.
+    pub treemap_depth: u32,
+    /// How often the live charts relayout while a walk runs.
+    pub relayout: RelayoutMode,
 }
 
 impl Shell {
@@ -198,8 +221,7 @@ impl Shell {
         layout: WorkspaceLayout,
         ui_scale: f32,
         drive_modes: std::collections::BTreeMap<String, timberstat_core::scan_mode::ScanModeChoice>,
-        sunburst_rings: u32,
-        treemap_depth: u32,
+        charts: ChartConfig,
     ) -> Self {
         let (workspaces, layout) = workspace_manager::WorkspaceUi::restore(layout);
         Self {
@@ -207,8 +229,8 @@ impl Shell {
             phase: Phase::Idle,
             fast_mode: false,
             drive_modes,
-            rings_base: clamp_view_depth(sunburst_rings),
-            depth_base: clamp_view_depth(treemap_depth),
+            rings_base: clamp_view_depth(charts.sunburst_rings),
+            depth_base: clamp_view_depth(charts.treemap_depth),
             zoom: 0,
             view_note: None,
             hdd_cache: Default::default(),
@@ -226,7 +248,6 @@ impl Shell {
             sunburst_bounds: Rc::new(Cell::new(None)),
             sunburst_hover: None,
             basis: Basis::Logical,
-            compare_with: None,
             extension_totals: Arc::new(Vec::new()),
             dev_storage: None,
             ui_scale: timberstat_core::config::clamp_ui_scale(ui_scale),
@@ -256,7 +277,25 @@ impl Shell {
             history: history_view::HistoryUi::default(),
             archive: archive_state::ArchiveUi::default(),
             scan_io: scan_io::ScanIoUi::default(),
+            relayout: charts.relayout,
+            live_tree: None,
+            live_slot: None,
+            chart_tweens: RefCell::new(ChartTweens::default()),
+            tween_task: None,
         }
+    }
+
+    /// The tree the charts draw: the finished scan, or the newest live snapshot while walking.
+    pub fn chart_tree(&self) -> Option<Arc<FileTree>> {
+        self.tree.clone().or_else(|| self.live_tree.clone())
+    }
+
+    /// Tween access for this frame, present only while a walk's snapshots are on screen.
+    pub fn live_tween(&self) -> Option<LiveTween<'_>> {
+        self.live_tree.is_some().then(|| LiveTween {
+            tweens: &self.chart_tweens,
+            now: std::time::Instant::now(),
+        })
     }
 
     pub fn refresh_tree_state(&mut self, cx: &mut Context<Self>) {
@@ -289,6 +328,7 @@ impl Shell {
     }
 
     fn clear_tree(&mut self) {
+        self.end_live();
         self.dup.reset();
         self.scan_io.clear();
         self.tree = None;
@@ -400,7 +440,8 @@ impl Shell {
     }
 
     pub fn sunburst_pointer(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
-        let hover = match (self.sunburst_bounds.get(), self.tree.as_deref()) {
+        let files = self.chart_tree();
+        let hover = match (self.sunburst_bounds.get(), files.as_deref()) {
             (Some(bounds), Some(files)) => {
                 let levels = self.rings_now();
                 let arcs = rings::sunburst_arcs(files, self.focus, self.basis, levels);
@@ -423,10 +464,8 @@ impl Shell {
 
     pub fn focus_up(&mut self, cx: &mut Context<Self>) {
         let parent = self
-            .tree
-            .as_ref()
-            .and_then(|files| files.node(self.focus))
-            .and_then(|node| node.parent());
+            .chart_tree()
+            .and_then(|files| files.node(self.focus).and_then(|node| node.parent()));
         if let Some(parent) = parent {
             self.focus = parent;
             self.refresh_extensions();

@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use timberstat_core::config;
 use timberstat_engine::{self as shared, EngineError, ScanKind, ScanModeChoice, fast::FastPaths};
 use timberstat_filesystem::{FileTree, ScanProvenance};
-use timberstat_scanner::ScanReport;
+use timberstat_scanner::{ScanProgress, ScanReport};
 
 use crate::{
     cancel::Cancellation,
@@ -46,19 +46,28 @@ pub fn scan(root: &Path, cancel: &Cancellation) -> CliResult<Scanned> {
     cancel.check()?;
     let kind = shared::plan(root, drive_choice(root), None);
     eprintln!("scan: scanning {} ({})", root.display(), kind.label());
+    let mut on_progress = |progress: ScanProgress| {
+        eprintln!(
+            "scan: {} entries, {} directories",
+            progress.entries_visited, progress.directories_read
+        );
+    };
     let output = match kind {
-        ScanKind::Walk => shared::scan_walk(root, cancel.scan_token(), &mut |progress| {
-            eprintln!(
-                "scan: {} entries, {} directories",
-                progress.entries_visited, progress.directories_read
-            );
-        }),
-        ScanKind::Fast => shared::scan_mft(root, &FastPaths::for_this_run()),
+        ScanKind::Walk => shared::scan_walk(root, cancel.scan_token(), &mut on_progress),
+        ScanKind::Fast => shared::scan_mft_or_walk(
+            root,
+            &FastPaths::for_this_run(),
+            cancel.scan_token(),
+            &mut on_progress,
+        ),
     }
     .map_err(|error| match error {
         EngineError::Cancelled => CliError::cancelled(),
         EngineError::Failed(message) => CliError::failure(message),
     })?;
+    if let Some(reason) = &output.report.fallback_reason {
+        eprintln!("scan: {reason}; folder walk used instead");
+    }
     cancel.check()?;
     if output.tree.provenance().is_none() {
         return Err(CliError::failure("scan completed without provenance"));

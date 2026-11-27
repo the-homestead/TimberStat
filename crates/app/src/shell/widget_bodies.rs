@@ -55,7 +55,13 @@ fn fill() -> Div {
 }
 
 /// The body of one widget. Only list widgets (Summary, Extensions) scroll.
-pub(super) fn body(shell: &Shell, kind: WidgetKind, p: Palette, handle: Entity<Shell>) -> Div {
+pub(super) fn body(
+    shell: &Shell,
+    kind: WidgetKind,
+    p: Palette,
+    handle: Entity<Shell>,
+    treemap_slot: treemap::Slot,
+) -> Div {
     let inner = match kind {
         WidgetKind::Tree => tree(shell, p, handle),
         WidgetKind::Summary if matches!(shell.phase, Phase::Idle) => {
@@ -63,9 +69,13 @@ pub(super) fn body(shell: &Shell, kind: WidgetKind, p: Palette, handle: Entity<S
         }
         WidgetKind::Summary => summary_content(&shell.phase, p, handle),
         WidgetKind::Extensions => extensions_view::body(shell, p),
-        WidgetKind::Treemap | WidgetKind::Sunburst | WidgetKind::Pie => {
-            graph(shell, kind, p, handle)
-        }
+        WidgetKind::Treemap
+        | WidgetKind::Sunburst
+        | WidgetKind::Pie
+        | WidgetKind::SliceDice
+        | WidgetKind::BinaryTreemap
+        | WidgetKind::Icicle
+        | WidgetKind::CirclePacking => graph(shell, kind, p, handle, treemap_slot),
         WidgetKind::Duplicates => duplicates_view::body(shell, p, handle),
         WidgetKind::Compare => compare_view::body(shell, p, handle),
         WidgetKind::Archive => archive_view::body(shell, p, handle),
@@ -102,9 +112,14 @@ pub(super) fn body(shell: &Shell, kind: WidgetKind, p: Palette, handle: Entity<S
     // Graphs size themselves to the room and clip as a guard. Lists scroll only when the widget
     // is too small for them.
     match kind {
-        WidgetKind::Tree | WidgetKind::Treemap | WidgetKind::Sunburst | WidgetKind::Pie => {
-            fill().child(content.overflow_hidden().child(inner))
-        }
+        WidgetKind::Tree
+        | WidgetKind::Treemap
+        | WidgetKind::Sunburst
+        | WidgetKind::Pie
+        | WidgetKind::SliceDice
+        | WidgetKind::BinaryTreemap
+        | WidgetKind::Icicle
+        | WidgetKind::CirclePacking => fill().child(content.overflow_hidden().child(inner)),
         WidgetKind::Summary
         | WidgetKind::Extensions
         | WidgetKind::Duplicates
@@ -285,92 +300,53 @@ fn match_text(count: usize) -> String {
 }
 
 /// A graph for the focused folder. Without a tree there is nothing to draw.
-fn graph(shell: &Shell, kind: WidgetKind, p: Palette, handle: Entity<Shell>) -> Div {
-    let Some(files) = shell.tree.clone() else {
+fn graph(
+    shell: &Shell,
+    kind: WidgetKind,
+    p: Palette,
+    handle: Entity<Shell>,
+    treemap_slot: treemap::Slot,
+) -> Div {
+    let Some(files) = shell.chart_tree() else {
         return empty_state::no_tree(kind, shell.is_scanning());
     };
-    if let Some(compare_kind) = shell.compare_with {
-        // Render both panes side by side in compare mode.
-        let left_handle = handle.clone();
-        let right_handle = handle.clone();
-        let left = match kind {
-            WidgetKind::Treemap => {
-                treemap::treemap_page(&files, shell.focus, left_handle, p, look(shell, kind))
-            }
-            WidgetKind::Sunburst => rings::sunburst_page(
-                &files,
-                shell.focus,
-                left_handle,
-                p,
-                look(shell, kind),
-                shell
-                    .sunburst_hover
-                    .filter(|_| shell.menu.is_none() && shell.delete.is_closed()),
-                shell.sunburst_bounds.clone(),
-            ),
-            _ => views::pie_card(
-                &files,
-                shell.focus,
-                p,
-                left_handle,
-                shell.basis,
-                room(shell, kind),
-            ),
-        };
-        let right = match compare_kind {
-            WidgetKind::Treemap => treemap::treemap_page(
-                &files,
-                shell.focus,
-                right_handle,
-                p,
-                look(shell, compare_kind),
-            ),
-            WidgetKind::Sunburst => rings::sunburst_page(
-                &files,
-                shell.focus,
-                right_handle,
-                p,
-                look(shell, compare_kind),
-                shell
-                    .sunburst_hover
-                    .filter(|_| shell.menu.is_none() && shell.delete.is_closed()),
-                shell.sunburst_bounds.clone(),
-            ),
-            _ => views::pie_card(
-                &files,
-                shell.focus,
-                p,
-                right_handle,
-                shell.basis,
-                room(shell, compare_kind),
-            ),
-        };
-        div().h_flex().child(left).child(right)
-    } else {
-        match kind {
-            WidgetKind::Treemap => {
-                treemap::treemap_page(&files, shell.focus, handle, p, look(shell, kind))
-            }
-            WidgetKind::Sunburst => rings::sunburst_page(
+    match kind {
+        WidgetKind::Treemap | WidgetKind::SliceDice | WidgetKind::BinaryTreemap => {
+            treemap::treemap_page(
                 &files,
                 shell.focus,
                 handle,
                 p,
                 look(shell, kind),
-                shell
-                    .sunburst_hover
-                    .filter(|_| shell.menu.is_none() && shell.delete.is_closed()),
-                shell.sunburst_bounds.clone(),
-            ),
-            _ => views::pie_card(
-                &files,
-                shell.focus,
-                p,
-                handle,
-                shell.basis,
-                room(shell, kind),
-            ),
+                &treemap_slot,
+            )
         }
+        WidgetKind::Icicle => {
+            super::icicle::icicle_page(&files, shell.focus, handle, p, look(shell, kind))
+        }
+        WidgetKind::CirclePacking => {
+            super::circles::circle_page(&files, shell.focus, handle, p, look(shell, kind))
+        }
+        WidgetKind::Sunburst => rings::sunburst_page(
+            &files,
+            shell.focus,
+            handle,
+            p,
+            look(shell, kind),
+            shell
+                .sunburst_hover
+                .filter(|_| shell.menu.is_none() && shell.delete.is_closed()),
+            shell.sunburst_bounds.clone(),
+        ),
+        _ => views::pie_card(
+            &files,
+            shell.focus,
+            p,
+            handle,
+            shell.basis,
+            room(shell, kind),
+            shell.live_tween(),
+        ),
     }
 }
 
@@ -382,10 +358,11 @@ pub(super) fn look(shell: &Shell, kind: WidgetKind) -> treemap::Look<'_> {
         query: &shell.query,
         selected: shell.selected,
         tooltips: shell.menu.is_none() && shell.delete.is_closed(),
+        kind,
         rings: shell.rings_now(),
         depth: shell.depth_now(),
         zoom: shell.zoom,
-        focus: shell.focus,
-        compare_with: shell.compare_with,
+        live: shell.live_tween(),
+        algorithm: treemap::algorithm_for(kind),
     }
 }

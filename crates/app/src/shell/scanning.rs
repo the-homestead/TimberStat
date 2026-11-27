@@ -3,21 +3,33 @@
 use std::{
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicU64, Ordering},
     },
-    time::Instant,
+    time::{Duration, Instant},
 };
-use timberstat_core::config;
+use timberstat_core::{
+    config,
+    free_space::DriveSplit,
+    relayout::{self, RelayoutMode},
+    tween::TWEEN_DURATION,
+};
 use timberstat_engine::{ScanKind, ScanModeChoice};
+use timberstat_filesystem::FileTree;
 
 use gpui_kit::*;
-use timberstat_scanner::ScanProgress;
+use timberstat_scanner::{Cadence, ScanProgress};
 
-use super::{PROGRESS_REFRESH, Phase, Shell};
+use super::{
+    PROGRESS_REFRESH, Phase, Shell,
+    live::{self, SnapshotSlot, TWEEN_FRAME},
+};
 use crate::{history, platform, scan::summarize};
 
 use timberstat_engine::fast;
+
+/// How often the walk's snapshot slot is checked. Short, so a snapshot shows within one poll.
+const SNAPSHOT_POLL: Duration = Duration::from_millis(50);
 
 /// The drive letter of a path, uppercase. `?` when there is none.
 pub(super) fn drive_letter(drive: &Path) -> char {
@@ -137,10 +149,39 @@ impl Shell {
 
         let started = Instant::now();
         let scan_root = root.clone();
+        let cadence = match self.relayout {
+            RelayoutMode::PerSnapshot => Some(Cadence::Interval(relayout::SNAPSHOT_INTERVAL)),
+            RelayoutMode::PerFolder => Some(Cadence::OnFolder {
+                min_gap: relayout::FOLDER_MIN_GAP,
+            }),
+            RelayoutMode::Off => None,
+        };
+        // Off: no snapshot slot, so the walk never copies its tree and no tween loop runs.
+        let slot: Option<SnapshotSlot> = cadence.map(|_| Arc::new(Mutex::new(None)));
+        self.live_slot = slot.clone();
         let job = cx.background_executor().spawn(async move {
             let mut on_progress =
                 |progress: ScanProgress| entries.store(progress.entries_visited, Ordering::Relaxed);
-            timberstat_engine::scan_walk(&scan_root, &cancel, &mut on_progress)
+            let (Some(cadence), Some(slot)) = (cadence, slot) else {
+                return timberstat_engine::scan_walk(&scan_root, &cancel, &mut on_progress);
+            };
+            // The free and not-yet-scanned slices need the drive's size, read once before the walk.
+            let split = timberstat_engine::probe::disk_space(&scan_root)
+                .map(|(capacity, free)| DriveSplit::new(capacity, free));
+            let mut on_snapshot = |tree: &mut FileTree| {
+                let pruned = live::prune(tree, split);
+                if let Ok(mut guard) = slot.lock() {
+                    *guard = Some(pruned);
+                }
+            };
+            timberstat_engine::scan_walk_live(
+                &scan_root,
+                &timberstat_scanner::ScanOptions::default(),
+                &cancel,
+                &mut on_progress,
+                cadence,
+                &mut on_snapshot,
+            )
         });
 
         self.task = Some(cx.spawn(async move |this, cx| {
@@ -148,6 +189,7 @@ impl Shell {
             let elapsed = started.elapsed();
             tracing::info!("{}", timberstat_core::timing::line("scan", elapsed));
             let _ = this.update(cx, |shell, cx| {
+                shell.end_live();
                 shell.phase = match outcome {
                     Ok(output) => {
                         tracing::info!(root = %root.display(), entries = output.report.entries_visited, "walk finished");
@@ -180,13 +222,22 @@ impl Shell {
             });
         }));
 
+        // Picks up each snapshot as it lands (about every 50 ms), and redraws the progress line on
+        // the PROGRESS_REFRESH clock whether or not a snapshot came.
         cx.spawn(async move |this, cx| {
+            let mut since_progress = Duration::ZERO;
             loop {
-                cx.background_executor().timer(PROGRESS_REFRESH).await;
+                cx.background_executor().timer(SNAPSHOT_POLL).await;
+                since_progress += SNAPSHOT_POLL;
+                let progress_due = since_progress >= PROGRESS_REFRESH;
+                if progress_due {
+                    since_progress = Duration::ZERO;
+                }
                 let still_walking = this
                     .update(cx, |shell, cx| {
                         let walking = matches!(shell.phase, Phase::Walking { .. });
-                        if walking {
+                        let snapshot = walking && shell.take_snapshot(cx);
+                        if walking && (snapshot || progress_due) {
                             cx.notify();
                         }
                         walking
@@ -285,6 +336,78 @@ impl Shell {
                 cx.notify();
             });
         }));
+    }
+
+    /// Picks up the newest snapshot the walk left, if any, and makes it the tree the charts draw.
+    /// The focus, the selection and an open menu follow their folders by path. A folder the
+    /// snapshot does not hold yet falls back to the root, or is dropped from the selection/menu.
+    /// Returns true when a snapshot was taken.
+    pub(super) fn take_snapshot(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(slot) = self.live_slot.clone() else {
+            return false;
+        };
+        let next = slot.lock().ok().and_then(|mut guard| guard.take());
+        let Some(tree) = next else {
+            return false;
+        };
+        let old = self.live_tree.take();
+        let old_ref = old.as_deref();
+        self.focus = live::remap_focus(old_ref, self.focus, &tree);
+        self.selected = self
+            .selected
+            .and_then(|node| live::find_by_path(old_ref, node, &tree));
+        let menu_node = self
+            .menu
+            .as_ref()
+            .map(|menu| live::find_by_path(old_ref, menu.node, &tree));
+        match menu_node {
+            Some(Some(node)) => {
+                if let Some(menu) = self.menu.as_mut() {
+                    menu.node = node;
+                }
+            }
+            Some(None) => self.menu = None,
+            None => {}
+        }
+        self.sunburst_hover = None;
+        self.live_tree = Some(Arc::new(tree));
+        self.start_tween_loop(cx);
+        true
+    }
+
+    /// Redraws the charts while a tween moves. The loop runs for one tween length after each
+    /// snapshot, so the first frame of the new tweens is drawn, and after that only while a
+    /// tween still runs. Replacing `tween_task` drops the previous loop.
+    fn start_tween_loop(&mut self, cx: &mut Context<Self>) {
+        let grace = Instant::now() + TWEEN_DURATION;
+        self.tween_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(TWEEN_FRAME).await;
+                let moving = this
+                    .update(cx, |shell, cx| {
+                        let now = Instant::now();
+                        let moving = shell.live_tree.is_some()
+                            && (now < grace || shell.chart_tweens.borrow().active(now));
+                        if moving {
+                            cx.notify();
+                        }
+                        moving
+                    })
+                    .unwrap_or(false);
+                if !moving {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// Drops the walk's snapshots, their tweens and the tween loop. The finished tree, or nothing,
+    /// replaces them.
+    pub(super) fn end_live(&mut self) {
+        self.live_slot = None;
+        self.live_tree = None;
+        self.tween_task = None;
+        self.chart_tweens.borrow_mut().clear();
     }
 
     pub(super) fn cancel_walk(&mut self, cx: &mut Context<Self>) {

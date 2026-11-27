@@ -29,6 +29,30 @@ pub struct DataInfo {
     pub allocated: u64,
 }
 
+/// One entry of `$ATTRIBUTE_LIST`: the record that holds one piece of an attribute.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ListEntry {
+    pub attr_type: u32,
+    /// Virtual cluster where this piece starts. Only the piece at 0 carries the sizes.
+    pub lowest_vcn: u64,
+    /// Record number holding this piece.
+    pub segment: u64,
+    /// Named attributes (alternate streams) are never read by this reader.
+    pub named: bool,
+}
+
+/// Where a record's `$ATTRIBUTE_LIST` is stored.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum AttributeList {
+    /// No list: every attribute of the file is in this record.
+    #[default]
+    Absent,
+    /// The list lives in the record and was parsed.
+    Resident(Vec<ListEntry>),
+    /// The list lives in clusters. Its entries cannot be read from this record alone.
+    NonResident,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Record {
     pub in_use: bool,
@@ -39,7 +63,10 @@ pub struct Record {
     pub data: Option<DataInfo>,
     /// Runs of the unnamed `$DATA` when non-resident. Needed to find the MFT itself.
     pub data_runs: Option<Vec<Run>>,
+    /// Starting VCN of the unnamed `$DATA` piece in this record. Zero when it is whole here.
+    pub data_lowest_vcn: u64,
     pub has_attribute_list: bool,
+    pub attribute_list: AttributeList,
 }
 
 /// Parses one record in place; fixups are undone inside `buf`.
@@ -77,7 +104,14 @@ pub fn parse_record(buf: &mut [u8], bytes_per_sector: usize) -> Result<Option<Re
         let name_len = bytes::u8_at(attr, 9, "attribute name length")?;
 
         match attr_type {
-            ATTR_ATTRIBUTE_LIST => record.has_attribute_list = true,
+            ATTR_ATTRIBUTE_LIST => {
+                record.has_attribute_list = true;
+                record.attribute_list = if non_resident {
+                    AttributeList::NonResident
+                } else {
+                    AttributeList::Resident(parse_attribute_list(attr)?)
+                };
+            }
             ATTR_FILE_NAME if !non_resident => {
                 if let Some(name) = parse_file_name(attr)? {
                     record.names.push(name);
@@ -87,6 +121,11 @@ pub fn parse_record(buf: &mut [u8], bytes_per_sector: usize) -> Result<Option<Re
                 let (data, runs) = parse_data(attr, non_resident)?;
                 record.data = Some(data);
                 record.data_runs = runs;
+                record.data_lowest_vcn = if non_resident {
+                    bytes::u64_at(attr, 16, "data lowest vcn")?
+                } else {
+                    0
+                };
             }
             _ => {}
         }
@@ -114,6 +153,32 @@ fn apply_fixups(buf: &mut [u8], bytes_per_sector: usize) -> Result<(), NtfsError
         buf[sector_end..sector_end + 2].copy_from_slice(&original);
     }
     Ok(())
+}
+
+/// Parses a resident `$ATTRIBUTE_LIST`. Each entry is at least 26 bytes; the entry length
+/// field says where the next one starts.
+fn parse_attribute_list(attr: &[u8]) -> Result<Vec<ListEntry>, NtfsError> {
+    const FIXED_PART: usize = 26;
+    let value_len = bytes::u32_at(attr, 16, "attribute list length")? as usize;
+    let value_offset = usize::from(bytes::u16_at(attr, 20, "attribute list offset")?);
+    let value = bytes::slice(attr, value_offset, value_len, "attribute list value")?;
+
+    let mut entries = Vec::new();
+    let mut pos = 0usize;
+    while pos < value.len() {
+        let entry_len = usize::from(bytes::u16_at(value, pos + 4, "list entry length")?);
+        if entry_len < FIXED_PART || pos + entry_len > value.len() {
+            return Err(NtfsError::Corrupt("attribute list entry length"));
+        }
+        entries.push(ListEntry {
+            attr_type: bytes::u32_at(value, pos, "list attribute type")?,
+            lowest_vcn: bytes::u64_at(value, pos + 8, "list lowest vcn")?,
+            segment: bytes::record_number(bytes::u64_at(value, pos + 16, "list segment")?),
+            named: bytes::u8_at(value, pos + 6, "list name length")? != 0,
+        });
+        pos += entry_len;
+    }
+    Ok(entries)
 }
 
 fn parse_file_name(attr: &[u8]) -> Result<Option<NameEntry>, NtfsError> {

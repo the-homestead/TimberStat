@@ -297,8 +297,3 @@ pub fn build(
 
     Ok(CommandSpec { program, args })
 }
-
-/// Format that this handler can create, if any.
-pub fn create_type(format: ArchiveFormat) -> Option<&'static str> {
-    sevenzip_type(format)
-}

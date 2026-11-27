@@ -136,15 +136,6 @@ impl DuplicateReport {
             .fold(0u64, |sum, group| sum.saturating_add(group.reclaimable()))
     }
 
-    /// On-disk reclaim summed over duplicate folders.
-    pub fn folder_physical_reclaim_total(&self) -> PhysicalReclaim {
-        sum_physical(
-            self.folders
-                .iter()
-                .map(DuplicateFolderGroup::physical_reclaim),
-        )
-    }
-
     /// Number of files that appear in some group.
     pub fn duplicate_file_count(&self) -> usize {
         self.groups.iter().map(|group| group.members.len()).sum()

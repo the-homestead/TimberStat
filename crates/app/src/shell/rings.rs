@@ -13,7 +13,7 @@ use timberstat_core::workspace::WidgetKind;
 use timberstat_filesystem::{EntryKind, FileTree, NodeId};
 
 use super::{
-    Shell,
+    Shell, live,
     views::{Item, graph_header, legend, slot_color},
     widgets::*,
 };
@@ -94,17 +94,29 @@ pub fn sunburst_page(
     let basis = look.basis;
     let levels = look.rings;
     let arcs = sunburst_arcs(files, focus, basis, levels);
+    // While a walk runs, each arc moves from the span it was shown at to its new span.
+    let spans = look
+        .live
+        .map(|live| live::sunburst_spans(files, &arcs, live));
     let drawn: Vec<DrawnArc> = arcs
         .iter()
-        .map(|arc| {
-            // Deeper rings fade so the top level reads first.
-            let base =
-                p.chart[arc.slot % p.chart.len()].opacity(1.0 - 0.15 * (arc.depth - 1) as f32);
+        .enumerate()
+        .map(|(index, arc)| {
+            let (start, end) = spans
+                .as_ref()
+                .map_or((arc.start, arc.end), |spans| spans[index]);
+            // The free and not-yet-scanned slices of a live walk are grey.
+            let base = if live::is_synthetic_node(files, arc.item) {
+                p.muted_foreground
+            } else {
+                // Deeper rings fade so the top level reads first.
+                p.chart[arc.slot % p.chart.len()].opacity(1.0 - 0.15 * (arc.depth - 1) as f32)
+            };
             // With a search active, arcs that do not match are faded back.
             let dim = look.query.is_active() && !look.query.shows(arc.item);
             DrawnArc {
-                start: arc.start as f32,
-                end: arc.end as f32,
+                start: start as f32,
+                end: end as f32,
                 depth: arc.depth,
                 color: if dim {
                     base.opacity(super::treemap::DIMMED)

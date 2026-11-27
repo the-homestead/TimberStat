@@ -127,10 +127,6 @@ impl DevLocationSet {
         self.directory_match(path).map(|(_, location)| location)
     }
 
-    pub fn match_file(&self, path: &Path) -> Option<&KnownLocation> {
-        self.file_match(path).map(|(_, location)| location)
-    }
-
     #[cfg(windows)]
     pub fn windows_defaults() -> Self {
         let user_profile = env::var_os("USERPROFILE").map(PathBuf::from);

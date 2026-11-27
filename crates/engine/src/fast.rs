@@ -108,7 +108,28 @@ pub fn raw_volume_name(drive: &Path) -> Option<String> {
 /// the answer arrives, so call it off the UI thread.
 pub fn run_elevated(volume: &str, paths: &FastPaths) -> Result<(VolumeSummary, FileTree), String> {
     paths.clear();
+    let started = Instant::now();
+    tracing::info!(
+        volume,
+        output = %paths.output.display(),
+        folder = %session_dir().display(),
+        "fast scan: starting request"
+    );
     let result = request_scan(volume, paths);
+    match &result {
+        Ok(_) => tracing::info!(
+            volume,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "fast scan: result read"
+        ),
+        Err(error) => tracing::error!(
+            volume,
+            %error,
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            helper_exited = helper_exited(),
+            "fast scan: request failed"
+        ),
+    }
     paths.clear();
     result
 }
@@ -117,9 +138,18 @@ fn request_scan(volume: &str, paths: &FastPaths) -> Result<(VolumeSummary, FileT
     ensure_helper()?;
     let dir = session_dir();
     let temp = dir.join("request.tmp");
+    let request = dir.join("request");
     std::fs::write(&temp, format!("{volume}\n{}\n", paths.output.display()))
-        .and_then(|()| std::fs::rename(&temp, dir.join("request")))
-        .map_err(|error| format!("could not send the scan request: {error}"))?;
+        .and_then(|()| std::fs::rename(&temp, &request))
+        .map_err(|error| {
+            tracing::error!(
+                %error,
+                request = %request.display(),
+                "fast scan: could not write the request file"
+            );
+            format!("could not send the scan request: {error}")
+        })?;
+    tracing::debug!(request = %request.display(), "fast scan: request file in place");
     wait_for_output(paths)?;
     read_result(paths)
 }
@@ -186,11 +216,23 @@ fn helper_exited() -> bool {
 }
 
 fn wait_for_output(paths: &FastPaths) -> Result<(), String> {
+    let started = Instant::now();
     loop {
         if paths.output.exists() {
+            tracing::debug!(
+                output = %paths.output.display(),
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                "fast scan: helper answer file appeared"
+            );
             return Ok(());
         }
         if helper_exited() {
+            tracing::error!(
+                output = %paths.output.display(),
+                started = paths.started.exists(),
+                progress = paths.progress.exists(),
+                "fast scan: helper exited before writing the answer"
+            );
             return Err("the elevated helper stopped before it answered".to_string());
         }
         std::thread::sleep(POLL);
@@ -198,32 +240,59 @@ fn wait_for_output(paths: &FastPaths) -> Result<(), String> {
 }
 
 fn read_result(paths: &FastPaths) -> Result<(VolumeSummary, FileTree), String> {
-    let file = std::fs::File::open(&paths.output)
-        .map_err(|error| format!("could not read the helper answer: {error}"))?;
+    let file = std::fs::File::open(&paths.output).map_err(|error| {
+        tracing::error!(
+            %error,
+            output = %paths.output.display(),
+            "fast scan: could not open the helper answer"
+        );
+        format!("could not read the helper answer: {error}")
+    })?;
+    let bytes = file.metadata().map(|meta| meta.len()).unwrap_or(0);
+    tracing::debug!(output = %paths.output.display(), bytes, "fast scan: reading answer");
     let mut reader = BufReader::with_capacity(1 << 20, file);
     let mut head = String::new();
     loop {
         let mut line = String::new();
-        let read = reader
-            .read_line(&mut line)
-            .map_err(|error| format!("could not read the helper answer: {error}"))?;
+        let read = reader.read_line(&mut line).map_err(|error| {
+            tracing::error!(%error, output = %paths.output.display(), "fast scan: read failed");
+            format!("could not read the helper answer: {error}")
+        })?;
         if read == 0 {
-            return Err(head
+            let message = head
                 .lines()
                 .find_map(|line| line.strip_prefix("error="))
-                .unwrap_or("the helper result was incomplete")
-                .to_string());
+                .unwrap_or("the helper result was incomplete");
+            tracing::error!(
+                output = %paths.output.display(),
+                bytes,
+                %message,
+                "fast scan: answer ended before the tree marker"
+            );
+            return Err(message.to_string());
         }
         if line == TREE_MARKER {
             break;
         }
         head.push_str(&line);
     }
-    let summary = VolumeSummary::from_text(&head)
-        .ok_or_else(|| "the helper summary was incomplete".to_string())?;
-    let mut tree = timberstat_ntfs::read_tree(reader)
-        .map_err(|error| format!("could not read the folder tree: {error}"))?;
+    let summary = VolumeSummary::from_text(&head).ok_or_else(|| {
+        tracing::error!(
+            output = %paths.output.display(),
+            "fast scan: summary block did not parse"
+        );
+        "the helper summary was incomplete".to_string()
+    })?;
+    let mut tree = timberstat_ntfs::read_tree(reader).map_err(|error| {
+        tracing::error!(%error, output = %paths.output.display(), "fast scan: tree did not parse");
+        format!("could not read the folder tree: {error}")
+    })?;
     prune_skipped(&mut tree);
+    tracing::debug!(
+        volume = %summary.volume,
+        files = summary.files,
+        "fast scan: answer parsed"
+    );
     Ok((summary, tree))
 }
 
@@ -313,7 +382,17 @@ pub fn helper_main(args: &[String]) -> i32 {
     let _ = std::fs::write(output.with_extension("started"), "");
 
     let mut last_write: Option<Instant> = None;
-    let result = timberstat_ntfs::summarize_volume_with_progress(volume, |stage| {
+    // The helper writes its progress files into the folder that holds `output`. Those writes
+    // are not changes to the scanned files, so that folder is left out of change detection.
+    let run_folder = output
+        .parent()
+        .and_then(|dir| timberstat_diskprobe::usn::file_reference(dir).ok())
+        .unwrap_or(0);
+    let mut journal = DriveJournal {
+        letter: volume_letter(volume),
+        ignore: run_folder,
+    };
+    let result = timberstat_ntfs::summarize_volume_checked(volume, &mut journal, |stage| {
         // Record reads come thousands of times a second; write the file at most every
         // PROGRESS_EVERY. Stage changes (such as building the tree) are always written.
         let reading = matches!(stage, SummaryProgress::Reading { .. });
@@ -325,7 +404,7 @@ pub fn helper_main(args: &[String]) -> i32 {
     });
     let temp = output.with_extension("writing");
     let saved = match result {
-        Ok((summary, tree)) => save_result(&temp, &summary, &tree).or_else(|error| {
+        Ok((summary, tree, _check)) => save_result(&temp, &summary, &tree).or_else(|error| {
             std::fs::write(&temp, format!("error=could not save the result: {error}\n"))
         }),
         Err(error) => std::fs::write(
@@ -336,6 +415,38 @@ pub fn helper_main(args: &[String]) -> i32 {
     match saved.and_then(|()| std::fs::rename(&temp, &output)) {
         Ok(()) => 0,
         Err(_) => 3,
+    }
+}
+
+/// The drive letter of a raw volume path such as `\\.\C:`, or `?` if there is none.
+fn volume_letter(volume: &str) -> char {
+    volume.chars().rev().nth(1).unwrap_or('?')
+}
+
+/// A drive's USN change journal, read through `diskprobe`. Records inside the helper's own
+/// run folder (`ignore`, by file reference) are not counted: the helper writes its progress
+/// files there while it scans, and those are not changes to the scanned files.
+struct DriveJournal {
+    letter: char,
+    ignore: u64,
+}
+
+impl timberstat_ntfs::ChangeJournal for DriveJournal {
+    fn position(&mut self) -> std::io::Result<timberstat_ntfs::JournalPosition> {
+        let (journal_id, next_usn) = timberstat_diskprobe::usn::position(self.letter)?;
+        Ok(timberstat_ntfs::JournalPosition {
+            journal_id,
+            next_usn,
+        })
+    }
+
+    fn count_changes(&mut self, from: timberstat_ntfs::JournalPosition) -> std::io::Result<u64> {
+        timberstat_diskprobe::usn::changes_since(
+            self.letter,
+            from.journal_id,
+            from.next_usn,
+            self.ignore,
+        )
     }
 }
 
@@ -370,31 +481,5 @@ pub fn read_stage(path: &Path) -> Option<SummaryProgress> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn drive_paths_become_raw_volume_names() {
-        assert_eq!(
-            raw_volume_name(Path::new("C:\\")).as_deref(),
-            Some("//./C:")
-        );
-        assert_eq!(raw_volume_name(Path::new("w:/")).as_deref(), Some("//./W:"));
-        assert_eq!(raw_volume_name(Path::new("/mnt")), None);
-    }
-
-    #[test]
-    fn only_drive_volumes_are_accepted_by_the_helper() {
-        assert!(valid_volume("//./C:"));
-        assert!(valid_volume("//./w:"));
-        assert!(!valid_volume("//./C:\\Windows"));
-        assert!(!valid_volume("C:"));
-        assert!(!valid_volume("//./1:"));
-    }
-
-    #[test]
-    fn result_files_sit_beside_the_output() {
-        let paths = FastPaths::for_this_run();
-        assert_eq!(paths.started.with_extension("txt"), paths.output);
-    }
-}
+#[path = "fast_tests.rs"]
+mod tests;

@@ -6,7 +6,8 @@ use timberstat_filesystem::{FileTree, NodeId};
 
 use crate::{
     explore::{self, Basis, Child},
-    layout::{self, Rect},
+    layout::Rect,
+    partition::{self, Algorithm},
 };
 
 /// One folder or file in the nested treemap. `rect` is in the unit square of the box this
@@ -33,6 +34,8 @@ pub struct Limits {
     pub children: usize,
     /// Tiles covering less than this share of the focused folder are left out.
     pub min_share: f64,
+    /// How each folder's children are tiled inside its box.
+    pub algorithm: Algorithm,
 }
 
 /// Lays out the children of `focus` as nested tiles inside a box `aspect` wide and 1 high.
@@ -57,7 +60,10 @@ fn place(
         return Vec::new();
     }
     let values: Vec<f64> = kids.iter().map(|child| child.bytes as f64).collect();
-    let boxes = layout::squarify(
+    // Nesting level of this box: 0 for the focused folder's children.
+    let level = limits.depth - depth_left;
+    let boxes = partition::lay_out(
+        limits.algorithm,
         &values,
         Rect {
             x: 0.0,
@@ -65,6 +71,7 @@ fn place(
             w: aspect,
             h: 1.0,
         },
+        level,
     );
 
     let mut out = Vec::new();
@@ -141,6 +148,7 @@ mod tests {
         children: 100,
         min_share: 0.0,
         basis: Basis::Logical,
+        algorithm: Algorithm::Squarify,
     };
 
     #[test]

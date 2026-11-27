@@ -173,11 +173,10 @@ fn copy_file(
         Some(_) => true,
     };
 
-    let preserve = tally.preserve_times;
     let result = if replacing {
-        copy_then_replace(src, dst, preserve)
+        copy_then_replace(src, dst, tally)
     } else {
-        copy_file_new(src, dst, preserve)
+        copy_file_new(src, dst, tally)
     };
     match result {
         Ok(bytes) => {
@@ -194,43 +193,57 @@ fn copy_file(
 }
 
 /// Copies into a new file. Fails if the destination already exists.
-fn copy_file_new(src: &Path, dst: &Path, preserve_times: bool) -> io::Result<u64> {
+///
+/// Once `dst` is created by this call, any later failure removes it. If that
+/// removal fails too, the file stays on disk and a `LeftBehind` failure is
+/// added to `tally`. With `tally.preserve_times`, the copy takes the source's times.
+fn copy_file_new(src: &Path, dst: &Path, tally: &mut CopyTally) -> io::Result<u64> {
     let mut input = File::open(src)?;
     let meta = input.metadata()?;
-    let permissions = meta.permissions();
-    let mut output = OpenOptions::new().write(true).create_new(true).open(dst)?;
-    let copied = io::copy(&mut input, &mut output).and_then(|bytes| {
-        if preserve_times {
-            output.set_times(file_times(&meta)?)?;
-        }
-        Ok(bytes)
-    });
-    let copied = match copied {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            drop(output);
-            let _ = fs::remove_file(dst);
-            return Err(error);
-        }
+    let times = if tally.preserve_times {
+        Some(file_times(&meta)?)
+    } else {
+        None
     };
+    // Refusal from `create_new` means `dst` was not created here, so nothing is removed.
+    let output = OpenOptions::new().write(true).create_new(true).open(dst)?;
+    match fill_new_file(&mut input, output, dst, meta.permissions(), times) {
+        Ok(copied) => Ok(copied),
+        Err(error) => {
+            remove_leftover(dst, tally);
+            Err(error)
+        }
+    }
+}
+
+/// Writes the whole input into `output`, sets the times and permissions, then closes
+/// the handle. The handle is closed before the caller removes the file, which
+/// Windows requires.
+fn fill_new_file(
+    input: &mut File,
+    mut output: File,
+    dst: &Path,
+    permissions: fs::Permissions,
+    times: Option<FileTimes>,
+) -> io::Result<u64> {
+    let copied = io::copy(input, &mut output)?;
+    // Times go on through the open handle, before a read-only permission could block them.
+    if let Some(times) = times {
+        output.set_times(times)?;
+    }
     drop(output);
     fs::set_permissions(dst, permissions)?;
     Ok(copied)
 }
 
 /// Stages the copy beside the target, then renames it over the target.
-fn copy_then_replace(src: &Path, dst: &Path, preserve_times: bool) -> io::Result<u64> {
+fn copy_then_replace(src: &Path, dst: &Path, tally: &mut CopyTally) -> io::Result<u64> {
     let name = dst.file_name().unwrap_or(dst.as_os_str());
     let staged = staging_path(dst, name);
-    let copied = match copy_file_new(src, &staged, preserve_times) {
-        Ok(bytes) => bytes,
-        Err(error) => {
-            let _ = fs::remove_file(&staged);
-            return Err(error);
-        }
-    };
+    // `copy_file_new` removes its own partial staged file on failure.
+    let copied = copy_file_new(src, &staged, tally)?;
     if let Err(error) = fs::rename(&staged, dst) {
-        let _ = fs::remove_file(&staged);
+        remove_leftover(&staged, tally);
         return Err(error);
     }
     Ok(copied)
@@ -271,6 +284,21 @@ fn open_dir_for_times(dir: &Path) -> io::Result<File> {
 #[cfg(not(windows))]
 fn open_dir_for_times(dir: &Path) -> io::Result<File> {
     File::open(dir)
+}
+
+/// Removes a temporary file this module created. A file that is already gone
+/// is fine. Any other failure is recorded in `tally`, so the report names the
+/// file still on disk.
+fn remove_leftover(path: &Path, tally: &mut CopyTally) {
+    match fs::remove_file(path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => tally.failures.push(Failure::new(
+            path,
+            FailureReason::LeftBehind,
+            error.to_string(),
+        )),
+    }
 }
 
 /// Removes everything under `path` from disk, children first. Returns one
@@ -324,4 +352,58 @@ pub(crate) fn remove_tree_on_disk(path: &Path) -> Vec<Failure> {
         }
     }
     failures
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn leftover_already_gone_is_not_a_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut tally = CopyTally::default();
+        remove_leftover(&dir.path().join("never-created.part"), &mut tally);
+        assert!(tally.failures.is_empty());
+    }
+
+    #[test]
+    fn leftover_that_cannot_be_removed_is_reported() {
+        // `remove_file` refuses a directory on both Windows and Unix, so this
+        // stands in for a staged file the OS will not let us delete.
+        let dir = tempfile::tempdir().unwrap();
+        let stuck = dir.path().join(".stuck.part");
+        fs::create_dir(&stuck).unwrap();
+        let mut tally = CopyTally::default();
+        remove_leftover(&stuck, &mut tally);
+        assert_eq!(tally.failures.len(), 1);
+        assert_eq!(tally.failures[0].reason, FailureReason::LeftBehind);
+        assert_eq!(tally.failures[0].path, stuck);
+        assert!(!tally.failures[0].detail.is_empty());
+        assert!(stuck.exists(), "the helper must not remove a directory");
+    }
+
+    #[test]
+    fn copy_into_new_file_leaves_no_partial_file_on_success() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("src.bin");
+        let dst = dir.path().join("dst.bin");
+        fs::write(&src, b"hello").unwrap();
+        let mut tally = CopyTally::default();
+        assert_eq!(copy_file_new(&src, &dst, &mut tally).unwrap(), 5);
+        assert_eq!(fs::read(&dst).unwrap(), b"hello");
+        assert!(tally.failures.is_empty());
+    }
+
+    #[test]
+    fn refused_create_never_removes_the_existing_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("src.bin");
+        let dst = dir.path().join("dst.bin");
+        fs::write(&src, b"new").unwrap();
+        fs::write(&dst, b"keep me").unwrap();
+        let mut tally = CopyTally::default();
+        assert!(copy_file_new(&src, &dst, &mut tally).is_err());
+        assert_eq!(fs::read(&dst).unwrap(), b"keep me");
+        assert!(tally.failures.is_empty());
+    }
 }

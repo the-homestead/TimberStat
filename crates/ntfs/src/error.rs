@@ -12,6 +12,8 @@ pub enum NtfsError {
     Truncated(&'static str),
     #[error("corrupt metadata: {0}")]
     Corrupt(&'static str),
+    #[error("cannot read this volume's metadata completely: {0}")]
+    Unsupported(&'static str),
     #[error("record fixup does not match the update sequence number")]
     FixupMismatch,
     #[error("internal tree error: {0}")]

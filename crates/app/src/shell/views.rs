@@ -7,7 +7,11 @@ use gpui_kit::*;
 use timberstat_core::workspace::WidgetKind;
 use timberstat_filesystem::{FileTree, NodeId};
 
-use super::{Shell, widgets::*};
+use super::{
+    Shell,
+    live::{self, LiveTween},
+    widgets::*,
+};
 use crate::{
     explore::{self, Basis},
     scan::format_bytes,
@@ -24,7 +28,8 @@ pub(super) struct Item {
     pub(super) color: Hsla,
 }
 
-/// The folder's share by item, as a pie chart with a clickable legend.
+/// The folder's share by item, as a pie chart with a clickable legend. While a walk runs, each
+/// slice moves from the size it was shown at to its new size.
 pub fn pie_card(
     files: &FileTree,
     focus: NodeId,
@@ -32,8 +37,16 @@ pub fn pie_card(
     handle: Entity<Shell>,
     basis: Basis,
     room: super::widget_bodies::Room,
+    live: Option<LiveTween<'_>>,
 ) -> Div {
     let slices = explore::slices(files, focus, PIE_SLICES, basis);
+    let shown: Vec<f32> = match live {
+        Some(live) => live::pie_values(files, &slices, live)
+            .into_iter()
+            .map(|value| value as f32)
+            .collect(),
+        None => slices.iter().map(|slice| slice.bytes as f32).collect(),
+    };
     let below = (room.h - PIE_HEADING_PX).max(0.0);
     let side = below.min(room.w * 0.5).max(60.0);
     let legend_rows = legend_rows(below);
@@ -44,22 +57,27 @@ pub fn pie_card(
             name: slice.name.clone(),
             bytes: slice.bytes,
             node: slice.node.filter(|_| slice.is_dir),
-            color: slot_color(index, slice.node.is_none(), p),
+            color: if live::is_synthetic(&slice.name) {
+                p.muted_foreground
+            } else {
+                slot_color(index, slice.node.is_none(), p)
+            },
         })
         .collect();
     let total: u64 = items.iter().map(|item| item.bytes).sum();
+    let pie_data: Vec<(Item, f32)> = items.iter().cloned().zip(shown).collect();
 
-    let chart = PieChart::new(items.clone())
-        .value(|item| item.bytes as f32)
-        .color(|item| item.color)
-        .tooltip_name(|item| SharedString::from(item.name.clone()))
-        .tooltip_value(move |item, _, _| {
+    let chart = PieChart::new(pie_data)
+        .value(|pair: &(Item, f32)| pair.1)
+        .color(|pair: &(Item, f32)| pair.0.color)
+        .tooltip_name(|pair: &(Item, f32)| SharedString::from(pair.0.name.clone()))
+        .tooltip_value(move |pair: &(Item, f32), _, _| {
             let share = if total > 0 {
-                item.bytes as f64 * 100.0 / total as f64
+                pair.0.bytes as f64 * 100.0 / total as f64
             } else {
                 0.0
             };
-            SharedString::from(format!("{}  ({share:.1}%)", format_bytes(item.bytes)))
+            SharedString::from(format!("{}  ({share:.1}%)", format_bytes(pair.0.bytes)))
         })
         .inner_radius_ratio(0.6)
         .outer_radius(side / 2.0 - 2.0);

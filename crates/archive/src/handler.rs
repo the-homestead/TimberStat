@@ -68,39 +68,6 @@ impl HandlerFamily {
         }
     }
 
-    pub fn create_formats(self) -> &'static [ArchiveFormat] {
-        match self {
-            HandlerFamily::SevenZip => &[
-                ArchiveFormat::Zip,
-                ArchiveFormat::SevenZip,
-                ArchiveFormat::Tar,
-                ArchiveFormat::Gzip,
-                ArchiveFormat::Bzip2,
-                ArchiveFormat::Xz,
-                ArchiveFormat::Zstandard,
-            ],
-            HandlerFamily::Tar => &[
-                ArchiveFormat::Tar,
-                ArchiveFormat::TarGz,
-                ArchiveFormat::TarXz,
-                ArchiveFormat::TarZst,
-            ],
-            HandlerFamily::Zip => &[ArchiveFormat::Zip],
-            _ => &[],
-        }
-    }
-
-    pub fn can_test(self) -> bool {
-        !matches!(self, HandlerFamily::Zip)
-    }
-
-    pub fn can_add(self) -> bool {
-        matches!(
-            self,
-            HandlerFamily::SevenZip | HandlerFamily::Tar | HandlerFamily::Zip
-        )
-    }
-
     pub fn can_read(self, format: ArchiveFormat) -> bool {
         self.read_formats().contains(&format)
     }
@@ -339,14 +306,5 @@ impl HandlerCatalog {
             }
         }
         None
-    }
-
-    pub fn preferred_is_missing(&self, format: ArchiveFormat) -> bool {
-        match self.preferred_id {
-            Some(preferred) => !self
-                .usable()
-                .any(|handler| handler.id() == preferred && handler.family.can_read(format)),
-            None => false,
-        }
     }
 }

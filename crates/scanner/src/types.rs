@@ -140,6 +140,15 @@ pub struct ScanProgress {
     pub directories_read: u64,
 }
 
+/// When a live snapshot of the partly built tree is taken.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cadence {
+    /// On a clock: at most one snapshot per interval, even while no folder completes.
+    Interval(std::time::Duration),
+    /// When a folder completes, but no sooner than `min_gap` after the previous snapshot.
+    OnFolder { min_gap: std::time::Duration },
+}
+
 /// One problem the scan worked around without stopping.
 #[derive(Debug)]
 pub struct ScanIssue {
@@ -158,6 +167,9 @@ pub struct ScanReport {
     pub hardlink_duplicates: u64,
     /// Directories on other filesystems that were not entered.
     pub mount_points_skipped: u64,
+    /// Why the preferred method could not run and this tree was walked instead. `None` when the
+    /// method that was asked for is the one that ran.
+    pub fallback_reason: Option<String>,
 }
 
 impl ScanReport {

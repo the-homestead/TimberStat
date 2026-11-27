@@ -14,6 +14,7 @@ use timberstat_filesystem::{EntryKind, FileTree, NodeId};
 use super::{Shell, rings, treemap};
 use crate::{
     explore::{self, Basis},
+    partition::Algorithm,
     tiles::{self, Tile},
 };
 
@@ -45,8 +46,14 @@ impl Shell {
                 sunburst_rows(files, self.focus, self.basis, self.rings_now()),
             ),
             _ => (
-                "treemap",
-                treemap_rows(files, self.focus, self.basis, self.depth_now()),
+                kind.name(),
+                treemap_rows(
+                    files,
+                    self.focus,
+                    self.basis,
+                    treemap::algorithm_for(kind),
+                    self.depth_now(),
+                ),
             ),
         };
         let stamp = SystemTime::now()
@@ -104,8 +111,14 @@ fn item_row(
 }
 
 /// Every tile the treemap draws, parents before their children.
-fn treemap_rows(files: &FileTree, focus: NodeId, basis: Basis, depth: u32) -> Vec<ViewRow> {
-    let drawn = tiles::nested(files, focus, 1.0, treemap::limits(basis, depth));
+fn treemap_rows(
+    files: &FileTree,
+    focus: NodeId,
+    basis: Basis,
+    algorithm: Algorithm,
+    depth: u32,
+) -> Vec<ViewRow> {
+    let drawn = tiles::nested(files, focus, 1.0, treemap::limits(basis, algorithm, depth));
     let mut out = Vec::new();
     push_tiles(files, &drawn, 1, &mut out);
     out

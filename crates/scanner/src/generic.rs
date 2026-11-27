@@ -5,17 +5,18 @@ use std::{
     path::Path,
     sync::{Mutex, mpsc},
     thread,
-    time::{Duration, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
-use timberstat_filesystem::{
-    EntryKind, FileIdentity, FileTree, Metadata, NewEntry, NodeId, ScanProvenance,
-};
+use timberstat_filesystem::{EntryKind, FileIdentity, FileTree, NewEntry, NodeId, ScanProvenance};
 
 use crate::{
     FileSystemScanner,
+    live::{LiveHook, LiveState, emit_if_due, note_folder},
+    platform::{device_of, metadata_of, physical_of, platform_extras},
     types::{
-        CancelToken, ScanError, ScanMethod, ScanOptions, ScanOutput, ScanProgress, ScanReport,
+        Cadence, CancelToken, ScanError, ScanMethod, ScanOptions, ScanOutput, ScanProgress,
+        ScanReport,
     },
     walk::{Item, Job, Listing, RawEntry, list_directory},
 };
@@ -50,8 +51,20 @@ impl FileSystemScanner for GenericScanner {
         cancel: &CancelToken,
         progress: &mut dyn FnMut(ScanProgress),
     ) -> Result<ScanOutput, ScanError> {
-        scan_generic(root, options, cancel, progress)
+        scan_generic(root, options, cancel, progress, None)
     }
+}
+
+/// Walks `root` with `options` and hands live snapshots to `hook` on the `cadence`.
+/// The final result is the same tree [`GenericScanner`] returns for those options.
+pub fn scan_live(
+    root: &Path,
+    options: &ScanOptions,
+    cancel: &CancelToken,
+    progress: &mut dyn FnMut(ScanProgress),
+    hook: LiveHook<'_>,
+) -> Result<ScanOutput, ScanError> {
+    scan_generic(root, options, cancel, progress, Some(hook))
 }
 
 fn scan_generic(
@@ -59,6 +72,7 @@ fn scan_generic(
     options: &ScanOptions,
     cancel: &CancelToken,
     progress: &mut dyn FnMut(ScanProgress),
+    hook: Option<LiveHook<'_>>,
 ) -> Result<ScanOutput, ScanError> {
     // The root is followed, so a link to a directory can be scanned as the root itself.
     let root_meta = fs::metadata(root).map_err(|source| ScanError::RootUnavailable {
@@ -120,6 +134,17 @@ fn scan_generic(
         });
         let mut outstanding: usize = 1;
         let mut queued: Vec<Job> = Vec::new();
+        let mut live = hook.map(|hook| LiveState {
+            hook,
+            last: Instant::now(),
+            dirty: false,
+        });
+        // A clock-driven hook wakes the loop when no folder finishes; otherwise the loop
+        // blocks until a folder completes.
+        let tick = match live.as_ref().map(|live| live.hook.cadence) {
+            Some(Cadence::Interval(gap)) => Some(gap),
+            _ => None,
+        };
         while outstanding > 0 {
             check_cancel(cancel)?;
             // Paused walks hand out no new work; listings already in flight still finish.
@@ -132,13 +157,25 @@ fn scan_generic(
                 options.pause.wait_while_paused(PAUSE_POLL);
                 continue;
             }
-            let Ok(listing) = result_rx.recv() else {
-                return Err(ScanError::WorkersStopped);
+            // A clock-driven live hook wakes the loop even when no folder finishes.
+            let received = match tick {
+                Some(gap) => match result_rx.recv_timeout(gap) {
+                    Ok(listing) => Some(listing),
+                    Err(mpsc::RecvTimeoutError::Timeout) => None,
+                    Err(mpsc::RecvTimeoutError::Disconnected) => {
+                        return Err(ScanError::WorkersStopped);
+                    }
+                },
+                None => Some(result_rx.recv().map_err(|_| ScanError::WorkersStopped)?),
             };
-            outstanding -= 1;
-            coordinator.apply(listing, cancel, progress, &mut queued)?;
-            outstanding += queued.len();
-            waiting.extend(queued.drain(..));
+            if let Some(listing) = received {
+                outstanding -= 1;
+                coordinator.apply(listing, cancel, progress, &mut queued)?;
+                outstanding += queued.len();
+                waiting.extend(queued.drain(..));
+                note_folder(&mut live);
+            }
+            emit_if_due(&mut coordinator.tree, &mut live);
         }
         progress(ScanProgress {
             entries_visited: coordinator.report.entries_visited,
@@ -285,9 +322,22 @@ impl Coordinator<'_> {
             EntryKind::Directory | EntryKind::Other => 0,
         };
 
+        #[cfg(windows)]
+        let facts = match raw.facts {
+            Some(Ok(facts)) => Some(facts),
+            Some(Err(source)) => {
+                // Physical size stays unknown for this entry; the subtree total says so.
+                self.report.push_issue(&raw.path, source);
+                None
+            }
+            None => None,
+        };
+        #[cfg(not(windows))]
+        let facts: Option<crate::walk::PathFacts> = None;
         let extras = platform_extras(
             md,
             kind,
+            facts,
             self.root_device,
             self.options,
             &mut self.seen_identities,
@@ -296,7 +346,7 @@ impl Coordinator<'_> {
         let physical = if extras.hardlink_duplicate {
             Some(0)
         } else {
-            physical_of(md)
+            extras.physical
         };
 
         let child = self.tree.add_child(
@@ -328,123 +378,6 @@ fn check_cancel(cancel: &CancelToken) -> Result<(), ScanError> {
         Err(ScanError::Cancelled)
     } else {
         Ok(())
-    }
-}
-
-/// Per-entry decisions that depend on the platform.
-struct Extras {
-    identity: Option<FileIdentity>,
-    /// This path is a later hard link to a file already charged; its physical size is zero.
-    hardlink_duplicate: bool,
-    /// Whether to enter this directory.
-    descend: bool,
-}
-
-#[cfg(unix)]
-fn platform_extras(
-    md: &fs::Metadata,
-    kind: EntryKind,
-    root_device: Option<u64>,
-    options: &ScanOptions,
-    seen: &mut HashSet<FileIdentity>,
-    report: &mut ScanReport,
-) -> Extras {
-    use std::os::unix::fs::MetadataExt;
-
-    let mut extras = Extras {
-        identity: None,
-        hardlink_duplicate: false,
-        descend: kind == EntryKind::Directory,
-    };
-    if kind == EntryKind::Directory && !options.cross_mount_points && root_device != Some(md.dev())
-    {
-        extras.descend = false;
-        report.mount_points_skipped += 1;
-    }
-    // Only multiply-linked files need an identity; single links cannot be double-counted.
-    if kind == EntryKind::File && md.nlink() > 1 {
-        let identity = FileIdentity {
-            volume: md.dev(),
-            file_id: md.ino(),
-        };
-        extras.identity = Some(identity);
-        if !seen.insert(identity) {
-            extras.hardlink_duplicate = true;
-            report.hardlink_duplicates += 1;
-        }
-    }
-    extras
-}
-
-#[cfg(not(unix))]
-fn platform_extras(
-    _md: &fs::Metadata,
-    kind: EntryKind,
-    _root_device: Option<u64>,
-    _options: &ScanOptions,
-    _seen: &mut HashSet<FileIdentity>,
-    _report: &mut ScanReport,
-) -> Extras {
-    // Windows file identity (volume serial + file id) is added with the NTFS
-    // scanner in Phase 3. Until then hard links are counted per path and physical
-    // sizes are reported as unknown.
-    Extras {
-        identity: None,
-        hardlink_duplicate: false,
-        descend: kind == EntryKind::Directory,
-    }
-}
-
-#[cfg(unix)]
-fn device_of(md: &fs::Metadata) -> Option<u64> {
-    use std::os::unix::fs::MetadataExt;
-    Some(md.dev())
-}
-
-#[cfg(not(unix))]
-fn device_of(_md: &fs::Metadata) -> Option<u64> {
-    None
-}
-
-/// Physical bytes allocated on disk, from `st_blocks` (512-byte units).
-#[cfg(unix)]
-fn physical_of(md: &fs::Metadata) -> Option<u64> {
-    use std::os::unix::fs::MetadataExt;
-    Some(md.blocks().saturating_mul(512))
-}
-
-/// Not available from `std` on Windows; reported as unknown until the NTFS path lands.
-#[cfg(not(unix))]
-fn physical_of(_md: &fs::Metadata) -> Option<u64> {
-    None
-}
-
-fn metadata_of(md: &fs::Metadata) -> Metadata {
-    let mut metadata = Metadata {
-        modified_unix_secs: md.modified().ok().and_then(unix_seconds),
-        readonly: md.permissions().readonly(),
-        unix_mode: None,
-        windows_attributes: None,
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        metadata.unix_mode = Some(md.permissions().mode());
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        metadata.windows_attributes = Some(md.file_attributes());
-    }
-    metadata
-}
-
-fn unix_seconds(time: SystemTime) -> Option<i64> {
-    match time.duration_since(UNIX_EPOCH) {
-        Ok(after) => i64::try_from(after.as_secs()).ok(),
-        Err(before) => i64::try_from(before.duration().as_secs())
-            .ok()
-            .and_then(i64::checked_neg),
     }
 }
 

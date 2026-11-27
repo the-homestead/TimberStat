@@ -19,3 +19,7 @@ tempfile.workspace = true
 
 [lints]
 workspace = true
+
+# Windows file facts (identity, link count, allocation) come from the one crate allowed to call Win32.
+[target.'cfg(windows)'.dependencies]
+timberstat-diskprobe = { path = "../diskprobe" }

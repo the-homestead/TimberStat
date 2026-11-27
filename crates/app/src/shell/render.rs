@@ -28,6 +28,11 @@ impl Render for Shell {
         let p = Palette::from_app(cx);
         super::menu::ensure_popup(self, window, cx);
         let handle = cx.entity();
+        // The treemap's layout cache and hover live across frames under one stable key.
+        let treemap_slot = window
+            .use_keyed_state("treemap-slot", cx, |_, _| super::treemap::Slot::default())
+            .read(cx)
+            .clone();
 
         let root = div().size_full().on_action(cx.listener(
             |shell: &mut Shell, _: &crate::OpenCommandPalette, window, cx| {
@@ -40,13 +45,12 @@ impl Render for Shell {
             .text_color(p.foreground)
             .child(menubar::title_bar(self, cx))
             .child(toolbar::bar(self, p, handle.clone()))
-            .child(
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .p_4()
-                    .child(workspace::area(self, p, handle.clone())),
-            )
+            .child(div().flex_1().min_h_0().p_4().child(workspace::area(
+                self,
+                p,
+                handle.clone(),
+                treemap_slot,
+            )))
             .child(status_bar(self, p, handle.clone()))
             .children(menu_overlay(self, p, handle.clone()))
             .children(fileops_ui::overlays(self, p, handle.clone()))

@@ -10,9 +10,46 @@
 /// `Some(true)` for a spinning disk, `Some(false)` for a device without seek penalty (SSD),
 /// `None` when the drive cannot be asked, or on systems without this query.
 pub mod elevate;
+pub mod file_facts;
+pub mod usn;
 
 pub fn seek_penalty(letter: char) -> Option<bool> {
     imp::seek_penalty(letter)
+}
+
+/// Capacity and free bytes of a drive, as `(total, free)`. Reads the volume's root folder,
+/// so no administrator rights are needed. `None` for a non-letter or a drive that cannot be read.
+pub fn volume_space(letter: char) -> Option<(u64, u64)> {
+    #[cfg(windows)]
+    {
+        space::volume_space(letter)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = letter;
+        None
+    }
+}
+
+#[cfg(windows)]
+mod space {
+    use std::ptr::null_mut;
+
+    use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+
+    /// `GetDiskFreeSpaceExW` on the drive root. Returns `(total, free)` bytes.
+    pub fn volume_space(letter: char) -> Option<(u64, u64)> {
+        if !letter.is_ascii_alphabetic() {
+            return None;
+        }
+        let text = format!("{}:\\", letter.to_ascii_uppercase());
+        let root: Vec<u16> = text.encode_utf16().chain(std::iter::once(0)).collect();
+        let (mut total, mut free) = (0u64, 0u64);
+        // SAFETY: `root` is a NUL-terminated wide string that outlives the call, and the two
+        // output pointers refer to live u64 locals. The available-to-caller slot is unused.
+        let ok = unsafe { GetDiskFreeSpaceExW(root.as_ptr(), null_mut(), &mut total, &mut free) };
+        (ok != 0).then_some((total, free))
+    }
 }
 
 #[cfg(windows)]

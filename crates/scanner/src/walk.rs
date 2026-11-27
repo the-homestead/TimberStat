@@ -9,9 +9,22 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use timberstat_filesystem::NodeId;
+use timberstat_filesystem::{FileIdentity, NodeId};
 
 use crate::types::{CancelToken, ScanOptions};
+
+/// Windows storage facts for one regular file, read by the worker that listed its folder so
+/// the coordinator never opens files itself.
+#[derive(Debug, Clone, Copy)]
+#[cfg_attr(not(windows), allow(dead_code))]
+pub struct PathFacts {
+    /// `(volume serial, file index)`: the same value for every hard link to one file.
+    pub identity: FileIdentity,
+    /// Hard links to the file, including this one.
+    pub links: u32,
+    /// Bytes allocated on disk for the file.
+    pub allocated: u64,
+}
 
 /// One directory to list, and the tree node its children will hang from.
 pub struct Job {
@@ -19,13 +32,47 @@ pub struct Job {
     pub path: PathBuf,
 }
 
-/// One entry from a directory listing. `path` is filled only for directories,
-/// because the coordinator needs it to queue them.
+/// One entry from a directory listing. `path` is filled for directories, and for a file whose
+/// Windows facts failed (so the coordinator can name it in an issue).
 pub struct RawEntry {
     pub name: OsString,
     pub path: PathBuf,
     /// Taken without following links, so symlinks report their own metadata.
     pub md: fs::Metadata,
+    /// Windows only, for regular files: identity, link count and allocation. Absent elsewhere,
+    /// so the unix entry stays as small as it was.
+    #[cfg(windows)]
+    pub facts: Option<io::Result<PathFacts>>,
+}
+
+/// Reads the platform facts a worker can gather without the coordinator. Only regular files
+/// are opened; directories, symlinks and special entries are never opened.
+#[cfg(windows)]
+fn windows_facts(
+    md: &fs::Metadata,
+    path: impl FnOnce() -> PathBuf,
+) -> Option<io::Result<PathFacts>> {
+    if !md.is_file() {
+        return None;
+    }
+    Some(
+        timberstat_diskprobe::file_facts::file_facts(&path()).map(|facts| PathFacts {
+            identity: FileIdentity {
+                volume: facts.volume_serial,
+                file_id: facts.file_index,
+            },
+            links: facts.links,
+            allocated: facts.allocated,
+        }),
+    )
+}
+
+#[cfg(not(windows))]
+fn windows_facts(
+    _md: &fs::Metadata,
+    _path: impl FnOnce() -> PathBuf,
+) -> Option<io::Result<PathFacts>> {
+    None
 }
 
 pub enum Item {
@@ -101,7 +148,9 @@ pub fn list_directory(job: Job, options: &ScanOptions, cancel: &CancelToken) -> 
                     skipped += 1;
                     continue;
                 }
-                let child_path = if md.is_dir() {
+                let facts = windows_facts(&md, || entry.path());
+                let facts_failed = matches!(facts, Some(Err(_)));
+                let child_path = if md.is_dir() || facts_failed {
                     entry.path()
                 } else {
                     PathBuf::new()
@@ -110,6 +159,8 @@ pub fn list_directory(job: Job, options: &ScanOptions, cancel: &CancelToken) -> 
                     name: entry.file_name(),
                     path: child_path,
                     md,
+                    #[cfg(windows)]
+                    facts,
                 }));
             }
             Err(source) => items.push(Item::Failed {

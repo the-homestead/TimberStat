@@ -34,22 +34,12 @@ impl Shell {
         }
     }
 
-    /// Show `kind` beside the current graph, or clear compare mode with `None`.
-    #[allow(dead_code)]
-    pub fn set_compare(
-        &mut self,
-        kind: Option<timberstat_core::workspace::WidgetKind>,
-        cx: &mut Context<Self>,
-    ) {
-        self.compare_with = kind;
-        cx.notify();
-    }
-
-    /// Single click selects; double-click on a folder enters it.
+    /// Single click selects; double-click on a folder enters it. Works on the tree the charts draw,
+    /// so a live snapshot's folders can be entered while a walk runs.
     pub fn click_node(&mut self, node: NodeId, click_count: usize, cx: &mut Context<Self>) {
         self.menu = None;
-        let is_dir = self
-            .tree
+        let files = self.chart_tree();
+        let is_dir = files
             .as_deref()
             .and_then(|files| files.node(node))
             .is_some_and(|entry| entry.kind() == EntryKind::Directory);
@@ -64,9 +54,9 @@ impl Shell {
     /// The sunburst arc under a window position, if any.
     fn sunburst_node_at(&self, at: Point<Pixels>) -> Option<NodeId> {
         let bounds = self.sunburst_bounds.get()?;
-        let files = self.tree.as_deref()?;
+        let files = self.chart_tree()?;
         let levels = self.rings_now();
-        let arcs = rings::sunburst_arcs(files, self.focus, self.basis, levels);
+        let arcs = rings::sunburst_arcs(&files, self.focus, self.basis, levels);
         rings::sunburst_hit(&arcs, bounds, at, levels)
     }
 

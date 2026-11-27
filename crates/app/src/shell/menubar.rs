@@ -34,6 +34,10 @@ actions!(
         ToggleCompare,
         ToggleArchive,
         ToggleDevStorage,
+        ToggleSliceDice,
+        ToggleBinaryTreemap,
+        ToggleIcicle,
+        ToggleCirclePacking,
         ResetLayout,
         ManageWorkspaces,
         ToggleDarkTheme,
@@ -98,6 +102,10 @@ fn widget_item(shell: &Shell, kind: WidgetKind) -> MenuItem {
         WidgetKind::Compare => MenuItem::action(kind.name(), ToggleCompare),
         WidgetKind::Archive => MenuItem::action(kind.name(), ToggleArchive),
         WidgetKind::DevStorage => MenuItem::action(kind.name(), ToggleDevStorage),
+        WidgetKind::SliceDice => MenuItem::action(kind.name(), ToggleSliceDice),
+        WidgetKind::BinaryTreemap => MenuItem::action(kind.name(), ToggleBinaryTreemap),
+        WidgetKind::Icicle => MenuItem::action(kind.name(), ToggleIcicle),
+        WidgetKind::CirclePacking => MenuItem::action(kind.name(), ToggleCirclePacking),
     };
     item.checked(shown)
 }
@@ -276,6 +284,18 @@ pub(super) fn bind(root: Div, cx: &mut Context<Shell>) -> Div {
         }))
         .on_action(cx.listener(|s: &mut Shell, _: &ToggleDevStorage, _, c| {
             s.toggle_widget(WidgetKind::DevStorage, c)
+        }))
+        .on_action(cx.listener(|s: &mut Shell, _: &ToggleSliceDice, _, c| {
+            s.toggle_widget(WidgetKind::SliceDice, c)
+        }))
+        .on_action(cx.listener(|s: &mut Shell, _: &ToggleBinaryTreemap, _, c| {
+            s.toggle_widget(WidgetKind::BinaryTreemap, c)
+        }))
+        .on_action(cx.listener(|s: &mut Shell, _: &ToggleIcicle, _, c| {
+            s.toggle_widget(WidgetKind::Icicle, c)
+        }))
+        .on_action(cx.listener(|s: &mut Shell, _: &ToggleCirclePacking, _, c| {
+            s.toggle_widget(WidgetKind::CirclePacking, c)
         }))
         .on_action(cx.listener(|s: &mut Shell, _: &ResetLayout, _, c| s.reset_layout(c)))
         .on_action(

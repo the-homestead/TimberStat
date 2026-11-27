@@ -287,15 +287,3 @@ pub fn parse_stream_listing(output: &str) -> ParsedListing {
     }
     finish(entries, None, warnings)
 }
-
-/// Gzip's listing puts the ratio between the two sizes; this picks the two
-/// size columns when the simple heuristic missed them.
-pub fn fallback_entry(name: &str, packed: Option<u64>, original: Option<u64>) -> ParsedEntry {
-    ParsedEntry {
-        path: name.to_owned(),
-        size: original,
-        packed,
-        directory: false,
-        encrypted: false,
-    }
-}

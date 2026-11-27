@@ -1,11 +1,18 @@
 //! One-call volume summary for the elevated Fast scan helper, and a plain-text
 //! format the unelevated app can read back.
 
-use std::{fs::File, io::Read, time::Instant};
+use std::{
+    fs::File,
+    io::{self, Read},
+    time::Instant,
+};
 
 use timberstat_filesystem::{FileTree, NodeId};
 
-use crate::{Catalog, NtfsError, parse_boot_sector, read_records_with_progress};
+use crate::{
+    Catalog, ChangeCheck, ChangeJournal, NtfsError, journal::classify, parse_boot_sector,
+    read_records_with_progress,
+};
 
 /// Totals for one NTFS volume, read from its Master File Table.
 #[derive(Debug, Clone, PartialEq)]
@@ -83,6 +90,28 @@ pub fn summarize_volume_with_progress<P: FnMut(SummaryProgress)>(
         total_secs: started.elapsed().as_secs_f64(),
     };
     Ok((summary, tree))
+}
+
+/// Same as [`summarize_volume_with_progress`], with change detection. The journal position
+/// is read before the scan, and the changes recorded since then are counted after it. If
+/// any were recorded, files may have changed while the MFT was read, so the summary is
+/// marked incomplete. Also returns the verdict.
+pub fn summarize_volume_checked<P: FnMut(SummaryProgress), J: ChangeJournal + ?Sized>(
+    volume: &str,
+    journal: &mut J,
+    progress: P,
+) -> Result<(VolumeSummary, FileTree, ChangeCheck), NtfsError> {
+    let before = journal.position();
+    let (mut summary, tree) = summarize_volume_with_progress(volume, progress)?;
+    let changes = match &before {
+        Ok(start) => journal.count_changes(*start),
+        Err(error) => Err(io::Error::new(error.kind(), error.to_string())),
+    };
+    let check = classify(before, changes);
+    if check == ChangeCheck::Changed {
+        summary.complete = false;
+    }
+    Ok((summary, tree, check))
 }
 
 impl VolumeSummary {

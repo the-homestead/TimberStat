@@ -18,11 +18,21 @@ pub fn is_spinning_hdd(drive: &Path) -> bool {
     answer
 }
 
+/// Capacity and free bytes of the drive, as `(total, free)`. `None` when the drive cannot be read.
+pub fn disk_space(drive: &Path) -> Option<(u64, u64)> {
+    crate::drive_letter(drive).and_then(timberstat_diskprobe::volume_space)
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
     use super::*;
+
+    #[test]
+    fn non_drive_paths_have_no_disk_space() {
+        assert_eq!(disk_space(Path::new("/home/user")), None);
+    }
 
     #[test]
     fn non_drive_paths_are_never_spinning_disks() {

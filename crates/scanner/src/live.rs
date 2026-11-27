@@ -1,0 +1,52 @@
+//! Live snapshots during a walk: the hook a caller passes, and the coordinator's bookkeeping
+//! that decides when the partly built tree is handed over.
+
+use std::time::{Duration, Instant};
+
+use timberstat_filesystem::FileTree;
+
+use crate::types::Cadence;
+
+/// A live-snapshot request: how often to snapshot and what to do with each snapshot.
+/// `snapshot` gets the tree with its subtree totals already rolled up. It runs on the
+/// scanning thread, so it must hand the tree off quickly (or copy only what it needs).
+pub struct LiveHook<'a> {
+    pub cadence: Cadence,
+    pub snapshot: &'a mut dyn FnMut(&mut FileTree),
+}
+
+/// Live-hook bookkeeping kept by the coordinator.
+pub(crate) struct LiveState<'a> {
+    pub(crate) hook: LiveHook<'a>,
+    pub(crate) last: Instant,
+    pub(crate) dirty: bool,
+}
+
+impl LiveState<'_> {
+    pub(crate) fn gap(&self) -> Duration {
+        match self.hook.cadence {
+            Cadence::Interval(gap) | Cadence::OnFolder { min_gap: gap } => gap,
+        }
+    }
+}
+
+/// Marks that a folder finished, so the next live snapshot has something new to show.
+pub(crate) fn note_folder(live: &mut Option<LiveState<'_>>) {
+    if let Some(live) = live.as_mut() {
+        live.dirty = true;
+    }
+}
+
+/// Takes a live snapshot when one is due: something changed and the gap has passed.
+pub(crate) fn emit_if_due(tree: &mut FileTree, live: &mut Option<LiveState<'_>>) {
+    let Some(live) = live.as_mut() else {
+        return;
+    };
+    if !live.dirty || live.last.elapsed() < live.gap() {
+        return;
+    }
+    tree.roll_up();
+    (live.hook.snapshot)(tree);
+    live.last = Instant::now();
+    live.dirty = false;
+}

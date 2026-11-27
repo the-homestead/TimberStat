@@ -433,7 +433,7 @@ All approved:
 
 1. Circle packing.
 2. Icicle chart.
-3. Radial partition.
+3. Radial partition. *Decision (this card): satisfied by the existing Sunburst (`crates/app/src/shell/rings.rs`, `layout::sunburst`). Each arc's angle is proportional to its size and its depth sets the ring, which is the radial partition layout. No separate widget.*
 4. Squarified treemap.
 5. Slice-and-dice treemap.
 6. Binary treemap.

@@ -295,16 +295,39 @@ fn hard_link_is_charged_physically_once() {
 
 #[cfg(windows)]
 #[test]
-fn hard_link_is_counted_logically_per_path_and_physical_unknown() {
+fn hard_link_is_charged_physically_once() {
     let dir = tempfile::tempdir().unwrap();
     write_bytes(&dir.path().join("a.bin"), 10_000);
     fs::hard_link(dir.path().join("a.bin"), dir.path().join("b.bin")).unwrap();
     let out = scan(dir.path());
-    let totals = out.tree.node(NodeId::ROOT).unwrap().totals();
-    assert_eq!(totals.logical, 20_000);
+    let a = child_named(&out.tree, NodeId::ROOT, "a.bin").unwrap();
+    let b = child_named(&out.tree, NodeId::ROOT, "b.bin").unwrap();
+    let (node_a, node_b) = (out.tree.node(a).unwrap(), out.tree.node(b).unwrap());
+
+    let root = out.tree.node(NodeId::ROOT).unwrap();
+    assert_eq!(root.totals().logical, 20_000);
     assert!(
-        !totals.physical_known,
-        "Windows file identity is Phase 3; physical must not be claimed"
+        root.totals().physical_known,
+        "Windows allocation is now read"
+    );
+    let charged = [node_a, node_b]
+        .iter()
+        .filter(|node| !node.is_hardlink_duplicate())
+        .count();
+    assert_eq!(charged, 1, "exactly one path carries the physical charge");
+    let duplicate = if node_b.is_hardlink_duplicate() {
+        node_b
+    } else {
+        node_a
+    };
+    assert_eq!(duplicate.physical_size(), Some(0));
+    assert_eq!(out.report.hardlink_duplicates, 1);
+    let file_allocated = node_a.physical_size().unwrap();
+    assert!(file_allocated > 0, "a 10 000-byte file occupies disk space");
+    assert_eq!(
+        root.totals().physical,
+        root.physical_size().unwrap() + file_allocated,
+        "shared file must be counted once"
     );
 }
 
