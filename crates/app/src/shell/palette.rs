@@ -12,6 +12,7 @@ use timberstat_core::{
     },
     workspace::WidgetKind,
 };
+use timberstat_export::ExportFormat;
 
 use super::{Phase, Shell, widgets::Palette};
 
@@ -165,6 +166,8 @@ impl Shell {
             search_ready: self.search_input.is_some(),
             duplicates_ready: self.tree.is_some() && self.scan_root.is_some(),
             duplicates_running: self.dup.is_running(),
+            scan_loaded: self.tree.is_some(),
+            imported_snapshot: self.scan_io.imported,
         }
     }
 
@@ -258,6 +261,9 @@ impl Shell {
             CommandId::OpenSettings => {
                 self.open_settings(window, cx);
             }
+            CommandId::ExportScanJson => self.export_scan(ExportFormat::Json, cx),
+            CommandId::ExportScanCsv => self.export_scan(ExportFormat::Csv, cx),
+            CommandId::ImportScan => self.open_import_dialog(window, cx),
         }
     }
 }

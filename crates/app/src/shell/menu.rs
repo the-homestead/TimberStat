@@ -27,6 +27,8 @@ pub(super) fn ensure_popup(shell: &mut Shell, window: &mut Window, cx: &mut Cont
     let name = entry.name().to_string_lossy().into_owned();
     // A folder opens itself. A file opens the folder that holds it.
     let open_target = if is_dir { Some(node) } else { entry.parent() };
+    // An imported snapshot's paths are not a live read of the disk: no reveal, no file operations.
+    let imported = shell.scan_io.imported;
     let shell_ref = cx.entity().downgrade();
 
     let popup = PopupMenu::build(window, cx, move |mut popup, _, _| {
@@ -47,12 +49,14 @@ pub(super) fn ensure_popup(shell: &mut Shell, window: &mut Window, cx: &mut Cont
             }));
         }
         popup = popup
-            .item(PopupMenuItem::new("Copy path").on_click(act(|s, n, cx| s.copy_path(n, cx))))
-            .item(
+            .item(PopupMenuItem::new("Copy path").on_click(act(|s, n, cx| s.copy_path(n, cx))));
+        if !imported {
+            popup = popup.item(
                 PopupMenuItem::new(platform::REVEAL_LABEL)
                     .on_click(act(|s, n, cx| s.show_in_explorer(n, cx))),
             );
-        if node != NodeId::ROOT {
+        }
+        if node != NodeId::ROOT && !imported {
             popup = popup
                 .separator()
                 .item(PopupMenuItem::new("Copy to…").on_click(act(|s, n, cx| {

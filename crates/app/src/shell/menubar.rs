@@ -9,6 +9,7 @@ use timberstat_core::workspace::{
     WidgetKind,
     saved::{WORKSPACE_PRESETS, WorkspacePreset},
 };
+use timberstat_export::ExportFormat;
 
 use super::{Shell, widgets::*};
 
@@ -39,6 +40,9 @@ actions!(
         SaveScan,
         OpenScanHistory,
         FindFiles,
+        ExportScanJson,
+        ExportScanCsv,
+        ImportScan,
         Quit
     ]
 );
@@ -50,12 +54,14 @@ fn signature(shell: &Shell, dark: bool) -> String {
         .map(|kind| shell.layout.is_shown(kind))
         .collect();
     format!(
-        "{}|{:?}|{}|{}|{}",
+        "{}|{:?}|{}|{}|{}|{}|{}",
         shell.workspaces.document().active,
         shown,
         shell.is_busy(),
         dark,
-        shell.scan_root.is_some()
+        shell.scan_root.is_some(),
+        shell.tree.is_some(),
+        shell.scan_io.imported
     )
 }
 
@@ -93,11 +99,16 @@ fn widget_item(shell: &Shell, kind: WidgetKind) -> MenuItem {
 fn menus(shell: &Shell, dark: bool) -> Vec<OwnedMenu> {
     let busy = shell.is_busy();
     let no_root = shell.scan_root.is_none();
+    let loaded = shell.tree.is_some();
     let file = Menu {
         name: "File".into(),
         items: vec![
             MenuItem::action("Find duplicates", StartDuplicates).disabled(busy),
             MenuItem::action("Stop scan", StopScan).disabled(!busy),
+            MenuItem::separator(),
+            MenuItem::action("Export scan as JSON", ExportScanJson).disabled(busy || !loaded),
+            MenuItem::action("Export scan as CSV", ExportScanCsv).disabled(busy || !loaded),
+            MenuItem::action("Import scan…", ImportScan).disabled(busy),
             MenuItem::separator(),
             MenuItem::action("Open scanned folder", OpenScanFolder).disabled(no_root),
             MenuItem::action("Save scan", SaveScan).disabled(busy || no_root),
@@ -278,5 +289,16 @@ pub(super) fn bind(root: Div, cx: &mut Context<Shell>) -> Div {
             }),
         )
         .on_action(cx.listener(|s: &mut Shell, _: &FindFiles, window, c| s.focus_search(window, c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &ExportScanJson, _, c| {
+            s.export_scan(ExportFormat::Json, c)
+        }))
+        .on_action(
+            cx.listener(|s: &mut Shell, _: &ExportScanCsv, _, c| {
+                s.export_scan(ExportFormat::Csv, c)
+            }),
+        )
+        .on_action(
+            cx.listener(|s: &mut Shell, _: &ImportScan, window, c| s.open_import_dialog(window, c)),
+        )
         .on_action(cx.listener(|_: &mut Shell, _: &Quit, _, c| c.quit()))
 }

@@ -147,7 +147,7 @@ fn ensure_input(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>)
 impl Shell {
     /// Starts a memory-only plan on a worker. No file operation can start before the preview.
     pub(super) fn begin_delete(&mut self, node: NodeId, mode: DeleteMode, cx: &mut Context<Self>) {
-        if !self.delete.is_closed() || self.is_scanning() {
+        if !self.delete.is_closed() || self.is_scanning() || self.scan_io.imported {
             return;
         }
         let (Some(files), Some(scan_root)) = (self.tree.clone(), self.scan_root.clone()) else {

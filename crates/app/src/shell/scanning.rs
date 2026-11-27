@@ -14,8 +14,9 @@ use timberstat_engine::{ScanKind, ScanModeChoice};
 use gpui_kit::*;
 use timberstat_scanner::ScanProgress;
 
-use super::{PROGRESS_REFRESH, Phase, Shell};
+use super::{PROGRESS_REFRESH, Phase, Shell, scan_io};
 use crate::{history, platform, scan::summarize};
+
 use timberstat_engine::fast;
 
 /// The drive letter of a path, uppercase. `?` when there is none.
@@ -27,7 +28,10 @@ impl Shell {
     pub fn is_busy(&self) -> bool {
         matches!(
             self.phase,
-            Phase::Checking { .. } | Phase::Walking { .. } | Phase::Elevated { .. }
+            Phase::Checking { .. }
+                | Phase::Walking { .. }
+                | Phase::Elevated { .. }
+                | Phase::Busy { .. }
         ) || !self.delete.is_closed()
             || !self.transfer.is_closed()
             || !self.rename.is_closed()
@@ -158,7 +162,9 @@ impl Shell {
                             ),
                             &root,
                         );
-                        shell.install_tree(output.tree, root.clone(), provenance, cx);
+                        shell.install_tree(output.tree, root.clone(), provenance.clone(), cx);
+                        shell.scan_io.record_scan(provenance);
+
                         Phase::Walked(summary)
                     }
                     Err(timberstat_engine::EngineError::Cancelled) => Phase::Cancelled(root),
@@ -263,7 +269,8 @@ impl Shell {
                             timberstat_scan_history::ScanMethod::NtfsMft,
                             &drive,
                         );
-                        shell.install_tree(tree, drive.clone(), provenance, cx);
+                        shell.install_tree(tree, drive.clone(), provenance.clone(), cx);
+                        shell.scan_io.record_scan(provenance);
                         Phase::FastDone(summary)
                     }
                     Err(message) => {
