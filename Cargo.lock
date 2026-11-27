@@ -6963,6 +6963,7 @@ dependencies = [
  "timberstat-core",
  "timberstat-duplicates",
  "timberstat-engine",
+ "timberstat-export",
  "timberstat-fileops",
  "timberstat-filesystem",
  "timberstat-ntfs",

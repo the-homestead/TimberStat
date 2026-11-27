@@ -213,7 +213,7 @@ impl Shell {
     ) {
         self.clear_tree();
         self.fast_mode = provenance.method == HistoryMethod::NtfsMft;
-        self.install_tree(tree, provenance.root.clone(), cx);
+        self.install_tree(tree, provenance.root.clone(), provenance.clone(), cx);
         self.scan_io.imported = true;
         self.scan_io.record_scan(provenance);
         self.phase = Phase::Imported(summary);
