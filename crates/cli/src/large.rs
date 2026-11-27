@@ -3,6 +3,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use crate::{
+    args::Filters,
     cancel::Cancellation,
     engine::{self, Scanned},
     error::CliResult,
@@ -26,8 +27,8 @@ struct LargeFile {
     allocated_size: Option<u64>,
 }
 
-pub fn run(root: &Path, top: usize, cancel: &Cancellation) -> CliResult<u8> {
-    let scanned = engine::scan(root, cancel)?;
+pub fn run(root: &Path, filters: &Filters, top: usize, cancel: &Cancellation) -> CliResult<u8> {
+    let scanned = engine::scan(&[root.to_path_buf()], filters, cancel)?;
     let contents = render(&scanned, top, cancel)?;
     let status = scanned.exit_code();
     cancel.check()?;

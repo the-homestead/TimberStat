@@ -101,3 +101,79 @@ fn failed_scan_never_creates_requested_output_file() {
     assert!(!destination.exists());
     assert!(stderr(&output).contains("unavailable"));
 }
+
+#[test]
+fn scan_leaves_out_excluded_types_and_folders() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = fixture_root(temp.path());
+    fs::write(root.join("keep.txt"), "keep").unwrap();
+    fs::write(root.join("drop.ISO"), "image").unwrap();
+    fs::create_dir(root.join("skipme")).unwrap();
+    fs::write(root.join("skipme/inner.txt"), "inner").unwrap();
+
+    let output = run([
+        OsStr::new("scan"),
+        root.as_os_str(),
+        OsStr::new("--exclude-ext"),
+        OsStr::new(".iso"),
+        OsStr::new("--exclude"),
+        root.join("skipme").as_os_str(),
+    ]);
+
+    assert_code(&output, 0);
+    let json = stdout_json(&output);
+    let names: Vec<String> = json["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["path"].as_str().unwrap_or_default().to_string())
+        .collect();
+    assert!(
+        names.iter().any(|path| path.ends_with("keep.txt")),
+        "{names:?}"
+    );
+    assert!(
+        !names.iter().any(|path| path.ends_with("drop.ISO")),
+        "{names:?}"
+    );
+    assert!(
+        !names.iter().any(|path| path.contains("skipme")),
+        "{names:?}"
+    );
+    assert!(stderr(&output).contains("leaving out 1 folder(s) and 1 file type(s)"));
+}
+
+#[test]
+fn scan_walks_several_folders_as_one_tree() {
+    let temp = tempfile::tempdir().unwrap();
+    let first = temp.path().join("first");
+    let second = temp.path().join("second");
+    fs::create_dir(&first).unwrap();
+    fs::create_dir(&second).unwrap();
+    fs::write(first.join("a.txt"), "a").unwrap();
+    fs::write(second.join("b.txt"), "bb").unwrap();
+
+    let output = run([OsStr::new("scan"), first.as_os_str(), second.as_os_str()]);
+
+    assert_code(&output, 0);
+    assert!(stderr(&output).contains("scanning 2 folders as one tree"));
+    let json = stdout_json(&output);
+    let paths = json["entries"].to_string();
+    assert!(
+        paths.contains("a.txt") && paths.contains("b.txt"),
+        "{paths}"
+    );
+}
+
+#[test]
+fn dupes_and_large_still_take_one_path() {
+    let temp = tempfile::tempdir().unwrap();
+    let output = run([
+        OsStr::new("large"),
+        temp.path().as_os_str(),
+        temp.path().as_os_str(),
+        OsStr::new("--top"),
+        OsStr::new("1"),
+    ]);
+    assert_code(&output, 2);
+}

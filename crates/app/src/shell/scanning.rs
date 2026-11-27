@@ -134,17 +134,19 @@ impl Shell {
         }
     }
 
-    fn start_walk(&mut self, root: PathBuf, cx: &mut Context<Self>) {
+    pub(super) fn start_walk(&mut self, root: PathBuf, cx: &mut Context<Self>) {
         if self.is_busy() {
             return;
         }
         let entries = Arc::new(AtomicU64::new(0));
         let cancel = timberstat_scanner::CancelToken::new();
+        let options = self.scan_options();
         self.clear_tree();
         self.phase = Phase::Walking {
             root: root.clone(),
             entries: entries.clone(),
             cancel: cancel.clone(),
+            pause: options.pause.clone(),
         };
 
         let started = Instant::now();
@@ -163,7 +165,12 @@ impl Shell {
             let mut on_progress =
                 |progress: ScanProgress| entries.store(progress.entries_visited, Ordering::Relaxed);
             let (Some(cadence), Some(slot)) = (cadence, slot) else {
-                return timberstat_engine::scan_walk(&scan_root, &cancel, &mut on_progress);
+                return timberstat_engine::scan_walk(
+                    &scan_root,
+                    &options,
+                    &cancel,
+                    &mut on_progress,
+                );
             };
             // The free and not-yet-scanned slices need the drive's size, read once before the walk.
             let split = timberstat_engine::probe::disk_space(&scan_root)
@@ -176,7 +183,7 @@ impl Shell {
             };
             timberstat_engine::scan_walk_live(
                 &scan_root,
-                &timberstat_scanner::ScanOptions::default(),
+                &options,
                 &cancel,
                 &mut on_progress,
                 cadence,
@@ -256,14 +263,6 @@ impl Shell {
         if self.is_busy() {
             return;
         }
-        let Some(volume) = fast::raw_volume_name(&drive) else {
-            self.phase = Phase::Failed {
-                drive: drive.display().to_string(),
-                message: "Fast mode needs a drive letter.".to_string(),
-            };
-            cx.notify();
-            return;
-        };
         self.phase = Phase::Elevated {
             drive: drive.clone(),
             granted: false,
@@ -273,9 +272,11 @@ impl Shell {
 
         let paths = fast::FastPaths::for_this_run();
         let job_paths = paths.clone();
-        let job = cx
-            .background_executor()
-            .spawn(async move { fast::run_elevated(&volume, &job_paths) });
+        let options = self.scan_options();
+        let job_drive = drive.clone();
+        let job = cx.background_executor().spawn(async move {
+            timberstat_engine::scan_mft_with_summary(&job_drive, &job_paths, &options)
+        });
 
         let started = paths.started.clone();
         let progress_file = paths.progress.clone();
@@ -313,26 +314,30 @@ impl Shell {
         self.task = Some(cx.spawn(async move |this, cx| {
             let outcome = job.await;
             let _ = this.update(cx, |shell, cx| {
-                let phase = match outcome {
-                    Ok((summary, tree)) => {
+                match outcome {
+                    Ok((summary, output)) => {
                         tracing::info!(volume = %summary.volume, files = summary.files, "fast scan finished");
                         let provenance = history::new_provenance(
                             timberstat_scan_history::ScanMethod::NtfsMft,
                             &drive,
                         );
-                        shell.install_tree(tree, drive.clone(), provenance.clone(), cx);
+                        shell.install_tree(output.tree, drive.clone(), provenance.clone(), cx);
                         shell.scan_io.record_scan(provenance);
-                        Phase::FastDone(summary)
+                        shell.phase = Phase::FastDone(summary);
                     }
-                    Err(message) => {
-                        tracing::error!(%message, "fast scan failed");
-                        Phase::Failed {
-                            drive: drive.display().to_string(),
-                            message,
-                        }
+                    Err(timberstat_engine::EngineError::Cancelled) => {
+                        shell.phase = Phase::Cancelled(drive.clone());
                     }
-                };
-                shell.phase = phase;
+                    Err(timberstat_engine::EngineError::Failed(message)) => {
+                        // The same rule as the CLI: a file table that cannot be read (consent
+                        // declined, helper failed) falls back to a folder walk, which says why.
+                        let reason = timberstat_engine::fallback_reason(&message);
+                        tracing::warn!(%reason, drive = %drive.display(), "walking the drive instead");
+                        shell.phase = Phase::Idle;
+                        shell.start_walk(drive.clone(), cx);
+                        shell.view_note = Some(format!("{reason}; folder walk used instead"));
+                    }
+                }
                 cx.notify();
             });
         }));

@@ -7,13 +7,15 @@ use crate::{
 
 pub const HELP: &str = "TimberStat headless CLI\n\n\
 Usage:\n\
-  timberstat-cli scan <path> [--format json|csv] [--out <file>] [--overwrite]\n\
+  timberstat-cli scan <path> [<path>...] [--format json|csv] [--out <file>] [--overwrite]\n\
   timberstat-cli large <path> --top <N>\n\
   timberstat-cli hash <file> [--algorithm blake3]\n\
   timberstat-cli dupes <path> [--format json|csv] [--out <file>] [--overwrite]\n\
   timberstat-cli compare <scanA.json|scanA.tscan> <scanB.json|scanB.tscan>\n\
   timberstat-cli profile run <inventory|large-files|duplicates> <path>\n\
   timberstat-cli archive handlers|list|test|extract ... (run 'archive --help')\n\n\
+scan, large and dupes also take --exclude-ext <ext,ext> and --exclude <folder> (repeatable).\n\
+They add to the exclusions saved in Settings. Several scan paths are walked as one tree.\n\
 Only BLAKE3 hashing is implemented. Other hash algorithms report not implemented.\n\
 Progress and diagnostics go to stderr; data goes to stdout or --out.\n\
 Exit codes: 0 success, 1 failure, 2 usage, 3 partial result, 130 cancelled.\n";
@@ -41,14 +43,25 @@ impl ExportOptions {
     }
 }
 
+/// Exclusions given on the command line. They add to the ones saved in Settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Filters {
+    /// File types to leave out, as written (`iso`, `.tmp`, `log,bak`).
+    pub exclude_extensions: Vec<String>,
+    /// Folders to leave out, with everything beneath them.
+    pub exclude: Vec<PathBuf>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     Scan {
-        root: PathBuf,
+        roots: Vec<PathBuf>,
+        filters: Filters,
         export: ExportOptions,
     },
     Large {
         root: PathBuf,
+        filters: Filters,
         top: usize,
     },
     Hash {
@@ -56,6 +69,7 @@ pub enum Command {
     },
     Dupes {
         root: PathBuf,
+        filters: Filters,
         export: ExportOptions,
     },
     Compare {
@@ -96,16 +110,46 @@ fn parse_export_command(args: &[OsString], scan: bool) -> CliResult<Command> {
     if help_only(args) {
         return Ok(Command::Help);
     }
-    let (root, export) = parse_path_and_export(args)?;
+    let (mut roots, filters, export) = parse_path_and_export(args, scan)?;
     if scan {
-        Ok(Command::Scan { root, export })
+        Ok(Command::Scan {
+            roots,
+            filters,
+            export,
+        })
     } else {
-        Ok(Command::Dupes { root, export })
+        Ok(Command::Dupes {
+            root: roots.remove(0),
+            filters,
+            export,
+        })
     }
 }
 
-fn parse_path_and_export(args: &[OsString]) -> CliResult<(PathBuf, ExportOptions)> {
-    let mut root = None;
+/// Reads `--exclude-ext` or `--exclude` at `index` into `filters`. Returns false for any other
+/// argument.
+fn take_filter(args: &[OsString], index: &mut usize, filters: &mut Filters) -> CliResult<bool> {
+    let arg = &args[*index];
+    if arg == "--exclude-ext" {
+        let value = unicode(take_value(args, index, "--exclude-ext")?, "--exclude-ext")?;
+        filters.exclude_extensions.push(value);
+        Ok(true)
+    } else if arg == "--exclude" {
+        filters
+            .exclude
+            .push(PathBuf::from(take_value(args, index, "--exclude")?));
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+fn parse_path_and_export(
+    args: &[OsString],
+    many: bool,
+) -> CliResult<(Vec<PathBuf>, Filters, ExportOptions)> {
+    let mut roots = Vec::new();
+    let mut filters = Filters::default();
     let mut format = Format::Json;
     let mut out = None;
     let mut overwrite = false;
@@ -126,22 +170,29 @@ fn parse_path_and_export(args: &[OsString]) -> CliResult<(PathBuf, ExportOptions
             out = Some(PathBuf::from(take_value(args, &mut index, "--out")?));
         } else if options && arg == "--overwrite" {
             overwrite = true;
+        } else if options && take_filter(args, &mut index, &mut filters)? {
         } else if options && arg.to_string_lossy().starts_with('-') {
             return Err(CliError::usage(format!(
                 "unknown option '{}'",
                 arg.to_string_lossy()
             )));
-        } else if root.replace(PathBuf::from(arg)).is_some() {
-            return Err(CliError::usage("only one input path is accepted"));
+        } else {
+            if !many && !roots.is_empty() {
+                return Err(CliError::usage("only one input path is accepted"));
+            }
+            roots.push(PathBuf::from(arg));
         }
         index += 1;
     }
-    let root = root.ok_or_else(|| CliError::usage("missing input path"))?;
+    if roots.is_empty() {
+        return Err(CliError::usage("missing input path"));
+    }
     if overwrite && out.is_none() {
         return Err(CliError::usage("--overwrite requires --out"));
     }
     Ok((
-        root,
+        roots,
+        filters,
         ExportOptions {
             format,
             out,
@@ -156,10 +207,12 @@ fn parse_large(args: &[OsString]) -> CliResult<Command> {
     }
     let mut root = None;
     let mut top = None;
+    let mut filters = Filters::default();
     let mut index = 0;
     while index < args.len() {
         let arg = &args[index];
-        if arg == "--top" {
+        if take_filter(args, &mut index, &mut filters)? {
+        } else if arg == "--top" {
             let value = take_value(args, &mut index, "--top")?;
             let value = unicode(value, "--top")?;
             top = Some(
@@ -182,7 +235,7 @@ fn parse_large(args: &[OsString]) -> CliResult<Command> {
     if top == 0 {
         return Err(CliError::usage("--top must be greater than zero"));
     }
-    Ok(Command::Large { root, top })
+    Ok(Command::Large { root, filters, top })
 }
 
 fn parse_hash(args: &[OsString]) -> CliResult<Command> {

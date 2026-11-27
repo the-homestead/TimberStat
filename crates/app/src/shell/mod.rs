@@ -25,6 +25,7 @@ mod palette;
 mod render;
 mod results;
 mod rings;
+mod scan_actions;
 mod scan_io;
 mod scanning;
 mod settings;
@@ -81,6 +82,8 @@ pub enum Phase {
         root: PathBuf,
         entries: Arc<AtomicU64>,
         cancel: CancelToken,
+        /// Pauses and resumes this walk. Shared with the walk's options.
+        pause: timberstat_scanner::PauseToken,
     },
     Elevated {
         drive: PathBuf,
@@ -161,6 +164,13 @@ pub struct Shell {
     extensions_task: Option<Task<()>>,
     /// Builds `dev_storage` off the UI thread. `Some` while the analysis runs.
     dev_storage_task: Option<Task<()>>,
+    /// The shell's own focus. Menu-bar and popup actions are sent to whatever holds focus when
+    /// the menu opens; with nothing focused they never reached the shell's action listeners.
+    key_focus: FocusHandle,
+    /// File types every walk leaves out, without the dot. Saved in config.json.
+    exclude_extensions: Vec<String>,
+    /// Folders every walk leaves out. Saved in config.json.
+    exclude_paths: Vec<PathBuf>,
     ui_scale: f32,
     layout: WorkspaceLayout,
     workspaces: workspace_manager::WorkspaceUi,
@@ -208,6 +218,22 @@ fn stepped(base: u32, zoom: i32) -> u32 {
     (base as i32 + zoom).max(1) as u32
 }
 
+/// The scan settings read from config.json when the window opens.
+#[derive(Clone, Default)]
+pub struct ScanSettings {
+    /// File types every walk leaves out, without the dot.
+    pub exclude_extensions: Vec<String>,
+    /// Folders every walk leaves out, with everything beneath them.
+    pub exclude_paths: Vec<PathBuf>,
+}
+
+/// What a new window's shell starts from besides its layout.
+pub struct ShellStart {
+    pub scan: ScanSettings,
+    /// The shell's keyboard focus, so menu actions always reach it.
+    pub key_focus: FocusHandle,
+}
+
 /// The chart settings read from config.json when the window opens.
 #[derive(Clone, Copy)]
 pub struct ChartConfig {
@@ -227,6 +253,7 @@ impl Shell {
         ui_scale: f32,
         drive_modes: std::collections::BTreeMap<String, timberstat_core::scan_mode::ScanModeChoice>,
         charts: ChartConfig,
+        start: ShellStart,
     ) -> Self {
         let (workspaces, layout) = workspace_manager::WorkspaceUi::restore(layout);
         Self {
@@ -257,6 +284,9 @@ impl Shell {
             dev_storage: None,
             extensions_task: None,
             dev_storage_task: None,
+            key_focus: start.key_focus,
+            exclude_extensions: start.scan.exclude_extensions,
+            exclude_paths: start.scan.exclude_paths,
             ui_scale: timberstat_core::config::clamp_ui_scale(ui_scale),
             layout,
             workspaces,

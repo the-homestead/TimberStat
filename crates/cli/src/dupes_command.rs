@@ -5,16 +5,21 @@ use timberstat_duplicates::{DuplicateReport, RunStatus};
 use timberstat_export::{duplicates_to_csv, duplicates_to_json};
 
 use crate::{
-    args::{ExportOptions, Format},
+    args::{ExportOptions, Filters, Format},
     cancel::Cancellation,
     engine::{self, Scanned},
     error::{CliError, CliResult, EXIT_PARTIAL},
     output,
 };
 
-pub fn run(root: &Path, export: &ExportOptions, cancel: &Cancellation) -> CliResult<u8> {
+pub fn run(
+    root: &Path,
+    filters: &Filters,
+    export: &ExportOptions,
+    cancel: &Cancellation,
+) -> CliResult<u8> {
     let started = Instant::now();
-    let scanned = engine::scan(root, cancel)?;
+    let scanned = engine::scan(&[root.to_path_buf()], filters, cancel)?;
     eprintln!(
         "{}",
         timberstat_core::timing::line("scan", started.elapsed())

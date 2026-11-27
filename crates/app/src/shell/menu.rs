@@ -59,6 +59,12 @@ pub(super) fn ensure_popup(shell: &mut Shell, window: &mut Window, cx: &mut Cont
                 PopupMenuItem::new(platform::REVEAL_LABEL)
                     .on_click(act(|s, n, cx| s.show_in_explorer(n, cx))),
             );
+            if is_dir {
+                popup = popup.item(
+                    PopupMenuItem::new("Rescan folder")
+                        .on_click(act(|s, n, cx| s.rescan_folder(n, cx))),
+                );
+            }
         }
         popup = popup
             .separator()

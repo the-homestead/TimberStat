@@ -55,10 +55,18 @@ fn run() -> CliResult<u8> {
     // Whole-command timer: starts before the work and is reported after it, success or failure.
     let started = Instant::now();
     let result = match command {
-        Command::Scan { root, export } => scan_command::run(&root, &export, &cancellation),
-        Command::Large { root, top } => large::run(&root, top, &cancellation),
+        Command::Scan {
+            roots,
+            filters,
+            export,
+        } => scan_command::run(&roots, &filters, &export, &cancellation),
+        Command::Large { root, filters, top } => large::run(&root, &filters, top, &cancellation),
         Command::Hash { file } => hash_command::run(&file, &cancellation),
-        Command::Dupes { root, export } => dupes_command::run(&root, &export, &cancellation),
+        Command::Dupes {
+            root,
+            filters,
+            export,
+        } => dupes_command::run(&root, &filters, &export, &cancellation),
         Command::Compare { before, after } => compare_command::run(&before, &after, &cancellation),
         Command::Profile { name, root } => profile::run(&name, &root, &cancellation),
         Command::Archive(command) => archive_command::run(&command, &cancellation),

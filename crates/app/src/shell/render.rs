@@ -34,11 +34,19 @@ impl Render for Shell {
             .read(cx)
             .clone();
 
-        let root = div().size_full().on_action(cx.listener(
-            |shell: &mut Shell, _: &crate::OpenCommandPalette, window, cx| {
-                shell.open_command_palette(window, cx);
-            },
-        ));
+        // Keep focus inside the shell so menu and palette actions reach its listeners. Inputs
+        // and dialogs that take focus keep it; this only fills the gap when nothing has it.
+        if window.focused(cx).is_none() {
+            self.key_focus.focus(window, cx);
+        }
+        let root = div()
+            .size_full()
+            .track_focus(&self.key_focus)
+            .on_action(cx.listener(
+                |shell: &mut Shell, _: &crate::OpenCommandPalette, window, cx| {
+                    shell.open_command_palette(window, cx);
+                },
+            ));
         menubar::bind(root, cx)
             .v_flex()
             .bg(p.background)
@@ -77,7 +85,20 @@ pub(super) fn summary_content(phase: &Phase, p: Palette, handle: Entity<Shell>) 
             ),
             p,
         ),
-        Phase::Walking { root, entries, .. } => {
+        Phase::Walking {
+            root,
+            entries,
+            pause,
+            ..
+        } => {
+            let paused = pause.is_paused();
+            let pause_handle = handle.clone();
+            let pause_button = Button::new("pause-walk")
+                .outline()
+                .label(if paused { "Resume" } else { "Pause" })
+                .on_click(move |_, _, cx| {
+                    pause_handle.update(cx, |shell, cx| shell.toggle_pause(cx));
+                });
             let cancel = Button::new("cancel-walk")
                 .outline()
                 .label("Cancel scan")
@@ -93,12 +114,13 @@ pub(super) fn summary_content(phase: &Phase, p: Palette, handle: Entity<Shell>) 
                         .gap_2()
                         .items_center()
                         .child(Spinner::new())
-                        .child(
-                            div()
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(format!("Walking {}", root.display())),
-                        ),
+                        .child(div().text_sm().font_weight(FontWeight::SEMIBOLD).child(
+                            if paused {
+                                format!("Paused: {}", root.display())
+                            } else {
+                                format!("Walking {}", root.display())
+                            },
+                        )),
                 )
                 .child(
                     Progress::new("walk-progress")
@@ -113,7 +135,7 @@ pub(super) fn summary_content(phase: &Phase, p: Palette, handle: Entity<Shell>) 
                             entries.load(std::sync::atomic::Ordering::Relaxed),
                         )),
                 )
-                .child(cancel)
+                .child(div().h_flex().gap_2().child(pause_button).child(cancel))
         }
         Phase::Elevated {
             drive,

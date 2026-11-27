@@ -23,7 +23,6 @@ use anyhow::{Context as _, Result};
 use gpui_kit::component::TitleBar;
 use gpui_kit::*;
 use timberstat_core::config::{self, AppConfig};
-use timberstat_scanner::{SystemVolumes, VolumeEnumerator};
 
 use shell::Shell;
 use theme::apply_theme;
@@ -66,7 +65,7 @@ fn main() -> Result<()> {
     tracing::info!(path = %config_path.display(), theme = ?app_config.theme, "starting TimberStat");
     let layout = app_config.workspace.clone().unwrap_or_default();
 
-    let volumes = SystemVolumes.volumes().unwrap_or_else(|error| {
+    let volumes = timberstat_engine::volumes().unwrap_or_else(|error| {
         tracing::error!(%error, "could not list volumes");
         Vec::new()
     });
@@ -81,6 +80,10 @@ fn main() -> Result<()> {
             theme::log_mode_changes(cx);
             let ui_scale = app_config.ui_scale;
             let drive_modes = app_config.drive_modes.clone();
+            let scan = shell::ScanSettings {
+                exclude_extensions: app_config.exclude_extensions.clone(),
+                exclude_paths: app_config.exclude_paths.clone(),
+            };
             let charts = shell::ChartConfig {
                 sunburst_rings: app_config.sunburst_rings,
                 treemap_depth: app_config.treemap_depth,
@@ -98,7 +101,7 @@ fn main() -> Result<()> {
                 },
                 cx,
                 |_, cx| {
-                    cx.new(|_| {
+                    cx.new(|cx| {
                         Shell::new(
                             volumes,
                             log_dir.clone(),
@@ -106,6 +109,10 @@ fn main() -> Result<()> {
                             ui_scale,
                             drive_modes.clone(),
                             charts,
+                            shell::ShellStart {
+                                scan: scan.clone(),
+                                key_focus: cx.focus_handle(),
+                            },
                         )
                     })
                 },

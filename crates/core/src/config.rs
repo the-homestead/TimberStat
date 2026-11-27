@@ -98,6 +98,12 @@ pub struct AppConfig {
     /// `HMSTD_RELAYOUT` (`per_folder` or `per_snapshot`).
     #[serde(default)]
     pub relayout: RelayoutMode,
+    /// File types every walk leaves out, without the dot (`iso`, `tmp`). Empty by default.
+    #[serde(default)]
+    pub exclude_extensions: Vec<String>,
+    /// Folders every walk leaves out, with everything beneath them. Empty by default.
+    #[serde(default)]
+    pub exclude_paths: Vec<PathBuf>,
 }
 
 impl Default for AppConfig {
@@ -112,6 +118,8 @@ impl Default for AppConfig {
             sunburst_rings: DEFAULT_VIEW_DEPTH,
             treemap_depth: DEFAULT_VIEW_DEPTH,
             relayout: RelayoutMode::default(),
+            exclude_extensions: Vec::new(),
+            exclude_paths: Vec::new(),
         }
     }
 }
@@ -272,6 +280,18 @@ pub fn store_drive_mode(
 pub fn store_relayout(path: &Path, mode: RelayoutMode) -> Result<(), ConfigError> {
     let mut config = layered_load(path, None)?;
     config.relayout = mode;
+    save_to(path, &config)
+}
+
+/// Saves the scan exclusions: file types (without the dot) and folders.
+pub fn store_exclusions(
+    path: &Path,
+    extensions: Vec<String>,
+    folders: Vec<PathBuf>,
+) -> Result<(), ConfigError> {
+    let mut config = layered_load(path, None)?;
+    config.exclude_extensions = extensions;
+    config.exclude_paths = folders;
     save_to(path, &config)
 }
 

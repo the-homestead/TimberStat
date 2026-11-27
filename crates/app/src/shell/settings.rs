@@ -56,6 +56,66 @@ impl Shell {
                             ),
                         ),
                     ]),
+                    SettingGroup::new().title("Scanning").items(vec![
+                        SettingItem::new(
+                            "Leave out file types",
+                            SettingField::input(
+                                {
+                                    let shell = shell.clone();
+                                    move |app: &App| shell.read(app).exclude_extensions.join(", ").into()
+                                },
+                                {
+                                    let shell = shell.clone();
+                                    move |value: SharedString, cx: &mut App| {
+                                        shell.update(cx, |shell, cx| {
+                                            let folders = shell.exclude_paths.clone();
+                                            shell.set_exclusions(vec![value.to_string()], folders, cx);
+                                        });
+                                    }
+                                },
+                            ),
+                        )
+                        .description(
+                            "Comma-separated, without dots: iso, tmp, log. Every walk and Fast \
+                             scan leaves these files out. Applies from the next scan.",
+                        ),
+                        SettingItem::new(
+                            "Leave out folders",
+                            SettingField::input(
+                                {
+                                    let shell = shell.clone();
+                                    move |app: &App| {
+                                        let folders: Vec<String> = shell
+                                            .read(app)
+                                            .exclude_paths
+                                            .iter()
+                                            .map(|path| path.display().to_string())
+                                            .collect();
+                                        folders.join("; ").into()
+                                    }
+                                },
+                                {
+                                    let shell = shell.clone();
+                                    move |value: SharedString, cx: &mut App| {
+                                        let folders: Vec<std::path::PathBuf> = value
+                                            .split(';')
+                                            .map(str::trim)
+                                            .filter(|part| !part.is_empty())
+                                            .map(std::path::PathBuf::from)
+                                            .collect();
+                                        shell.update(cx, |shell, cx| {
+                                            let types = shell.exclude_extensions.clone();
+                                            shell.set_exclusions(types, folders, cx);
+                                        });
+                                    }
+                                },
+                            ),
+                        )
+                        .description(
+                            "Full paths separated by semicolons: D:\\Games; C:\\Temp. Everything \
+                             beneath them is left out. Applies from the next scan.",
+                        ),
+                    ]),
                     SettingGroup::new().title("Live charts").item(
                         SettingItem::new(
                             "Update while scanning",

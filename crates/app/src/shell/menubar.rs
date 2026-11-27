@@ -44,6 +44,7 @@ actions!(
         OpenSettings,
         OpenScanFolder,
         SaveScan,
+        ScanFolders,
         OpenScanHistory,
         FindFiles,
         ExportScanJson,
@@ -122,6 +123,7 @@ fn menus(shell: &Shell, dark: bool) -> Vec<OwnedMenu> {
             MenuItem::separator(),
             MenuItem::action("Export scan as JSON", ExportScanJson).disabled(busy || !loaded),
             MenuItem::action("Export scan as CSV", ExportScanCsv).disabled(busy || !loaded),
+            MenuItem::action("Scan folders…", ScanFolders).disabled(busy),
             MenuItem::action("Import scan…", ImportScan).disabled(busy),
             MenuItem::separator(),
             MenuItem::action("Open scanned folder", OpenScanFolder).disabled(no_root),
@@ -317,6 +319,7 @@ pub(super) fn bind(root: Div, cx: &mut Context<Shell>) -> Div {
             }
         }))
         .on_action(cx.listener(|s: &mut Shell, _: &SaveScan, _, c| s.save_scan(c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &ScanFolders, _, c| s.scan_folders(c)))
         .on_action(
             cx.listener(|s: &mut Shell, _: &OpenScanHistory, window, c| {
                 s.open_scan_history(window, c)

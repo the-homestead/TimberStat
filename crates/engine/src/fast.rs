@@ -283,36 +283,16 @@ fn read_result(paths: &FastPaths) -> Result<(VolumeSummary, FileTree), String> {
         );
         "the helper summary was incomplete".to_string()
     })?;
-    let mut tree = timberstat_ntfs::read_tree(reader).map_err(|error| {
+    let tree = timberstat_ntfs::read_tree(reader).map_err(|error| {
         tracing::error!(%error, output = %paths.output.display(), "fast scan: tree did not parse");
         format!("could not read the folder tree: {error}")
     })?;
-    prune_skipped(&mut tree);
     tracing::debug!(
         volume = %summary.volume,
         files = summary.files,
         "fast scan: answer parsed"
     );
     Ok((summary, tree))
-}
-
-/// Removes the folders the normal scan skips, so the Fast result matches a walk. Totals are
-/// rolled up again after the removal.
-fn prune_skipped(tree: &mut FileTree) {
-    let skip = timberstat_scanner::ScanOptions::default().skip_names;
-    let doomed: Vec<timberstat_filesystem::NodeId> = tree
-        .attached_ids()
-        .filter(|id| {
-            tree.node(*id)
-                .is_some_and(|node| timberstat_scanner::is_skipped_name(node.name(), &skip))
-        })
-        .collect();
-    for id in &doomed {
-        let _ = tree.detach(*id);
-    }
-    if !doomed.is_empty() {
-        tree.roll_up();
-    }
 }
 
 /// Entry point for the elevated helper: runs the requests in its folder until the window stops

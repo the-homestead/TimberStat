@@ -73,6 +73,8 @@ fn save_then_load_round_trips_every_theme() {
             sunburst_rings: DEFAULT_VIEW_DEPTH,
             treemap_depth: DEFAULT_VIEW_DEPTH,
             relayout: Default::default(),
+            exclude_extensions: Vec::new(),
+            exclude_paths: Vec::new(),
         };
         save_to(&path, &config).unwrap();
         assert_eq!(layered_load(&path, no_env()).unwrap(), config);
@@ -107,6 +109,8 @@ fn save_replaces_existing_file_and_leaves_no_temporary_file() {
         sunburst_rings: DEFAULT_VIEW_DEPTH,
         treemap_depth: DEFAULT_VIEW_DEPTH,
         relayout: Default::default(),
+        exclude_extensions: Vec::new(),
+        exclude_paths: Vec::new(),
     };
     save_to(&path, &dark).unwrap();
     assert_eq!(layered_load(&path, no_env()).unwrap(), dark);

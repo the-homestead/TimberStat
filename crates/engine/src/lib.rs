@@ -4,6 +4,7 @@
 
 pub mod fast;
 pub mod large;
+pub mod options;
 pub mod probe;
 
 use std::collections::BTreeMap;
@@ -16,6 +17,7 @@ use timberstat_duplicates::{
 };
 use timberstat_fileops::tree_base;
 use timberstat_filesystem::{FileTree, NodeId, ScanMethod, ScanProvenance};
+pub use timberstat_ntfs::VolumeSummary;
 use timberstat_scanner::{
     CancelToken, FileSystemScanner, GenericScanner, ScanError, ScanOptions, ScanOutput,
     ScanProgress, ScanReport, rescan_subtree, scan_roots,
@@ -96,19 +98,15 @@ pub struct Scanned {
     pub root: PathBuf,
 }
 
-/// Walks a folder tree with the shared skip rules. `progress` gets a snapshot as the walk runs.
-/// Uses default options; see [`scan_walk_with`] for exclusions and pause.
-pub fn scan_walk(
-    root: &Path,
-    cancel: &CancelToken,
-    progress: &mut dyn FnMut(ScanProgress),
-) -> Result<ScanOutput, EngineError> {
-    Ok(GenericScanner.scan(root, &ScanOptions::default(), cancel, progress)?)
+/// The drive and volume roots this machine can scan.
+pub fn volumes() -> std::io::Result<Vec<PathBuf>> {
+    use timberstat_scanner::VolumeEnumerator as _;
+    timberstat_scanner::SystemVolumes.volumes()
 }
 
-/// Walks one folder with caller options (extension and path exclusions, pause).
-/// Pause applies to this walker only. The NTFS file-table path does not support pause.
-pub fn scan_walk_with(
+/// Walks a folder tree. `options` carries the exclusions (see [`options::scan_options`]) and
+/// the pause control; `progress` gets a snapshot as the walk runs.
+pub fn scan_walk(
     root: &Path,
     options: &ScanOptions,
     cancel: &CancelToken,
@@ -155,7 +153,7 @@ pub fn refresh_subtree(
     )?)
 }
 
-/// Walks a folder tree like [`scan_walk_with`], and hands the partly built tree to `snapshot` on
+/// Walks a folder tree like [`scan_walk`], and hands the partly built tree to `snapshot` on
 /// the `cadence`. Each snapshot arrives with its totals rolled up.
 pub fn scan_walk_live(
     root: &Path,
@@ -172,15 +170,31 @@ pub fn scan_walk_live(
 }
 
 /// Reads a drive's file table through the elevated helper and returns it as a scan. `root`
-/// must be a drive root (see [`is_drive_root`]). Blocks until the helper exits.
-pub fn scan_mft(root: &Path, paths: &fast::FastPaths) -> Result<ScanOutput, EngineError> {
+/// must be a drive root (see [`is_drive_root`]). Blocks until the helper exits. The result is
+/// pruned with `options`, so it leaves out what a walk with the same options would.
+pub fn scan_mft(
+    root: &Path,
+    paths: &fast::FastPaths,
+    options: &ScanOptions,
+) -> Result<ScanOutput, EngineError> {
+    scan_mft_with_summary(root, paths, options).map(|(_, output)| output)
+}
+
+/// [`scan_mft`], also returning the volume summary the file-table read produced (record counts
+/// and timings), for a front end that shows it.
+pub fn scan_mft_with_summary(
+    root: &Path,
+    paths: &fast::FastPaths,
+    options: &ScanOptions,
+) -> Result<(VolumeSummary, ScanOutput), EngineError> {
     let volume = fast::raw_volume_name(root)
         .ok_or_else(|| EngineError::Failed("the file table needs a drive letter".to_string()))?;
-    let (_summary, mut tree) = fast::run_elevated(&volume, paths).map_err(EngineError::Failed)?;
+    let (summary, mut tree) = fast::run_elevated(&volume, paths).map_err(EngineError::Failed)?;
+    options::prune_excluded(&mut tree, root, options);
     tree.set_provenance(ScanProvenance::now(ScanMethod::NtfsMft, root));
     let mut report = ScanReport::new();
     report.entries_visited = u64::try_from(tree.attached_ids().count()).unwrap_or(u64::MAX);
-    Ok(ScanOutput { tree, report })
+    Ok((summary, ScanOutput { tree, report }))
 }
 
 /// The reason text kept with a walk that replaced a failed file-table read. `message` is the
@@ -195,10 +209,17 @@ pub fn fallback_reason(message: &str) -> String {
 pub fn scan_mft_or_walk(
     root: &Path,
     paths: &fast::FastPaths,
+    options: &ScanOptions,
     cancel: &CancelToken,
     progress: &mut dyn FnMut(ScanProgress),
 ) -> Result<ScanOutput, EngineError> {
-    scan_or_walk(|| scan_mft(root, paths), root, cancel, progress)
+    scan_or_walk(
+        || scan_mft(root, paths, options),
+        root,
+        options,
+        cancel,
+        progress,
+    )
 }
 
 /// The fallback rule behind [`scan_mft_or_walk`], with the file-table read passed in so the rule
@@ -206,6 +227,7 @@ pub fn scan_mft_or_walk(
 fn scan_or_walk(
     fast: impl FnOnce() -> Result<ScanOutput, EngineError>,
     root: &Path,
+    options: &ScanOptions,
     cancel: &CancelToken,
     progress: &mut dyn FnMut(ScanProgress),
 ) -> Result<ScanOutput, EngineError> {
@@ -215,7 +237,7 @@ fn scan_or_walk(
         Err(EngineError::Failed(message)) => {
             let reason = fallback_reason(&message);
             tracing::warn!(%reason, root = %root.display(), "walking the folder instead");
-            let mut output = scan_walk(root, cancel, progress)?;
+            let mut output = scan_walk(root, options, cancel, progress)?;
             output.report.fallback_reason = Some(reason);
             Ok(output)
         }
@@ -319,6 +341,7 @@ mod tests {
                 ))
             },
             &dir,
+            &ScanOptions::default(),
             &cancel,
             &mut progress,
         )
@@ -343,6 +366,7 @@ mod tests {
         let output = scan_or_walk(
             || Ok(fast_output()),
             Path::new("unused"),
+            &ScanOptions::default(),
             &cancel,
             &mut progress,
         )
@@ -358,6 +382,7 @@ mod tests {
         let result = scan_or_walk(
             || Err(EngineError::Cancelled),
             Path::new("unused"),
+            &ScanOptions::default(),
             &cancel,
             &mut progress,
         );

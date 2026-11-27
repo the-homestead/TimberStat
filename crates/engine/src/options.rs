@@ -1,0 +1,151 @@
+//! Scan settings every front end applies the same way. Options are built once from the user's
+//! config here, and the same exclusions are applied to a file-table read, so a walk and a Fast
+//! scan of one drive report the same tree.
+
+use std::path::{Path, PathBuf};
+
+use timberstat_filesystem::{EntryKind, FileTree, NodeId};
+use timberstat_scanner::{ScanOptions, is_excluded_extension, is_skipped_name};
+
+/// Walk options for the folders and file types to leave out (as saved in Settings, see
+/// `timberstat_core::config::AppConfig`'s `exclude_paths` and `exclude_extensions`). Pause, thread count and
+/// the built-in skipped folders keep their defaults.
+pub fn scan_options(extensions: &[String], folders: &[PathBuf]) -> ScanOptions {
+    ScanOptions {
+        exclude: folders.to_vec(),
+        exclude_extensions: normalise_extensions(extensions),
+        ..ScanOptions::default()
+    }
+}
+
+/// Extensions as the walk compares them: trimmed, without a leading dot, lowercase, no empty
+/// entries and no repeats. `".TMP, log ,"` becomes `["tmp", "log"]`.
+pub fn normalise_extensions<S: AsRef<str>>(list: &[S]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for item in list {
+        for part in item.as_ref().split(',') {
+            let extension = part.trim().trim_start_matches('.').to_ascii_lowercase();
+            if !extension.is_empty() && !out.contains(&extension) {
+                out.push(extension);
+            }
+        }
+    }
+    out
+}
+
+/// Removes from `tree` everything `options` would have kept a walk from reading: skipped folder
+/// names, excluded paths and excluded file types. For trees read another way (the file table).
+/// Totals are rolled up again when anything was removed. A path is built per folder only when
+/// path exclusions are set.
+pub fn prune_excluded(tree: &mut FileTree, root: &Path, options: &ScanOptions) {
+    let paths = !options.exclude.is_empty();
+    let mut doomed: Vec<NodeId> = Vec::new();
+    let mut pending: Vec<(NodeId, PathBuf)> = vec![(tree.root(), root.to_path_buf())];
+    while let Some((dir, dir_path)) = pending.pop() {
+        for child in tree.children(dir) {
+            let Some(node) = tree.node(child) else {
+                continue;
+            };
+            let name = node.name();
+            let child_path = if paths {
+                dir_path.join(name)
+            } else {
+                PathBuf::new()
+            };
+            let excluded = is_skipped_name(name, &options.skip_names)
+                || (node.kind() == EntryKind::File
+                    && is_excluded_extension(name, &options.exclude_extensions))
+                || (paths && options.exclude.iter().any(|x| child_path.starts_with(x)));
+            if excluded {
+                doomed.push(child);
+            } else if node.kind() == EntryKind::Directory {
+                pending.push((child, child_path));
+            }
+        }
+    }
+    for id in &doomed {
+        let _ = tree.detach(*id);
+    }
+    if !doomed.is_empty() {
+        tree.roll_up();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsString;
+
+    use timberstat_core::config::AppConfig;
+    use timberstat_filesystem::{Metadata, NewEntry};
+
+    use super::*;
+
+    fn entry(name: &str, kind: EntryKind, size: u64) -> NewEntry {
+        NewEntry {
+            name: OsString::from(name),
+            kind,
+            logical_size: size,
+            physical_size: Some(size),
+            identity: None,
+            hardlink_duplicate: false,
+            unreadable: false,
+            metadata: Metadata::default(),
+        }
+    }
+
+    #[test]
+    fn extensions_are_trimmed_undotted_lowercase_and_unique() {
+        assert_eq!(
+            normalise_extensions(&[".TMP, log ,", "tmp", " .Bak"]),
+            ["tmp", "log", "bak"]
+        );
+    }
+
+    #[test]
+    fn settings_become_walk_options() {
+        let config = AppConfig {
+            exclude_extensions: vec![".ISO".to_string()],
+            exclude_paths: vec![PathBuf::from("C:\\skip")],
+            ..AppConfig::default()
+        };
+        let options = scan_options(&config.exclude_extensions, &config.exclude_paths);
+        assert_eq!(options.exclude_extensions, ["iso"]);
+        assert_eq!(options.exclude, [PathBuf::from("C:\\skip")]);
+        assert!(!options.skip_names.is_empty(), "built-in skips stay");
+    }
+
+    #[test]
+    fn prune_drops_types_paths_and_skipped_names_then_rolls_up() {
+        let mut tree = FileTree::with_root(entry("root", EntryKind::Directory, 0));
+        let keep = tree
+            .add_child(NodeId::ROOT, entry("keep", EntryKind::Directory, 0))
+            .unwrap();
+        tree.add_child(keep, entry("a.txt", EntryKind::File, 10))
+            .unwrap();
+        tree.add_child(keep, entry("b.iso", EntryKind::File, 1000))
+            .unwrap();
+        let gone = tree
+            .add_child(NodeId::ROOT, entry("gone", EntryKind::Directory, 0))
+            .unwrap();
+        tree.add_child(gone, entry("c.txt", EntryKind::File, 500))
+            .unwrap();
+        let svi = tree
+            .add_child(
+                NodeId::ROOT,
+                entry("System Volume Information", EntryKind::Directory, 0),
+            )
+            .unwrap();
+        tree.add_child(svi, entry("d.bin", EntryKind::File, 7))
+            .unwrap();
+        tree.roll_up();
+
+        let options = ScanOptions {
+            exclude: vec![PathBuf::from("R:\\gone")],
+            exclude_extensions: vec!["iso".to_string()],
+            ..ScanOptions::default()
+        };
+        prune_excluded(&mut tree, Path::new("R:\\"), &options);
+        let total = tree.node(NodeId::ROOT).unwrap().totals().logical;
+        assert_eq!(total, 10, "only a.txt is left");
+    }
+}

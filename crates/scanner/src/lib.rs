@@ -41,4 +41,4 @@ pub trait FileSystemScanner {
     ) -> Result<ScanOutput, ScanError>;
 }
 
-pub use walk::is_skipped_name;
+pub use walk::{is_excluded_extension, is_skipped_name};
