@@ -6,8 +6,8 @@ use gpui_kit::*;
 use timberstat_core::workspace::WidgetKind;
 
 use super::{
-    Phase, Shell, compare_view, duplicates_view, empty_state, extensions_view, files_tree,
-    Phase, Shell, archive_view, duplicates_view, empty_state, extensions_view, files_tree,
+    Phase, Shell, archive_view, compare_view, duplicates_view, empty_state, extensions_view,
+    files_tree,
     render::summary_content, rings, treemap, views, widgets::*,
 };
 use crate::{explore, scan::format_count};
