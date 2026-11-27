@@ -20,6 +20,7 @@ mod link;
 mod model;
 mod preview;
 mod rename;
+mod restore;
 mod shortcut;
 mod sync;
 mod transfer;
@@ -37,6 +38,9 @@ pub use link::{LinkOutcome, create_symlink};
 pub use model::{Control, Failure, FailureReason, PlanError, Preview, WorkItem, classify_io};
 pub use preview::{DEFAULT_PREVIEW_CAP, tree_base};
 pub use rename::{RenameOutcome, rename_path, validate_name};
+pub use restore::{
+    BinItem, RestoreReport, execute_restore, execute_restore_with, list_recycle_bin,
+};
 pub use shortcut::{
     MAX_DESCRIPTION_CHARS, ShortcutOutcome, ShortcutSpec, create_shortcut, encode_lnk,
 };
