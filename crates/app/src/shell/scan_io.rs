@@ -23,7 +23,6 @@ use timberstat_export::{
 };
 use timberstat_filesystem::FileTree;
 use timberstat_scan_history::{ScanMethod as HistoryMethod, ScanProvenance};
-use timberstat_scanner::ScanMethod;
 
 use super::{Phase, Shell, results::result_page, widgets::*};
 use crate::scan::{ScanSummary, format_bytes, format_count, summarize_import};
@@ -57,18 +56,6 @@ pub fn export_folder() -> Option<PathBuf> {
     config::default_config_path()
         .ok()
         .and_then(|path| path.parent().map(|dir| dir.join("exports")))
-}
-
-/// The history record for a scan the window just finished.
-pub(super) fn provenance(method: ScanMethod, root: PathBuf) -> ScanProvenance {
-    ScanProvenance {
-        method: match method {
-            ScanMethod::GenericTraversal => HistoryMethod::GenericTraversal,
-            ScanMethod::NtfsMft => HistoryMethod::NtfsMft,
-        },
-        timestamp_unix_secs: unix_now(),
-        root,
-    }
 }
 
 fn unix_now() -> i64 {
@@ -354,19 +341,10 @@ fn import_list(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
 mod tests {
     // Named imports only: a glob `use super::*` would pull gpui's `test` macro into scope and
     // shadow `#[test]` (recursion limit error).
-    use super::{ScanIoUi, export_folder, provenance};
-    use std::path::PathBuf;
+    use super::{ScanIoUi, export_folder};
+    use crate::history::new_provenance;
+    use std::path::Path;
     use timberstat_scan_history::ScanMethod as HistoryMethod;
-    use timberstat_scanner::ScanMethod;
-
-    #[test]
-    fn history_method_follows_the_scanner_method() {
-        let generic = provenance(ScanMethod::GenericTraversal, PathBuf::from("C:\\"));
-        assert_eq!(generic.method, HistoryMethod::GenericTraversal);
-        let mft = provenance(ScanMethod::NtfsMft, PathBuf::from("C:\\"));
-        assert_eq!(mft.method, HistoryMethod::NtfsMft);
-        assert_eq!(mft.root, PathBuf::from("C:\\"));
-    }
 
     #[test]
     fn exports_live_beside_the_settings_file() {
@@ -383,7 +361,7 @@ mod tests {
             imported: true,
             ..ScanIoUi::default()
         };
-        io.record_scan(provenance(ScanMethod::NtfsMft, PathBuf::from("D:\\")));
+        io.record_scan(new_provenance(HistoryMethod::NtfsMft, Path::new("D:\\")));
         io.clear();
         assert!(!io.imported);
         assert!(io.provenance.is_none());

@@ -30,7 +30,6 @@ const QUEUE_PER_WORKER: usize = 2;
 /// How long a paused walk sleeps before it checks for cancellation again.
 const PAUSE_POLL: Duration = Duration::from_millis(50);
 
-
 /// Portable `std::fs` traversal. Metadata only; never opens file contents.
 ///
 /// Directories are listed on worker threads (see [`ScanOptions::threads`]). A

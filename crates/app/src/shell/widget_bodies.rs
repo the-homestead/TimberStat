@@ -7,9 +7,7 @@ use timberstat_core::workspace::WidgetKind;
 
 use super::{
     Phase, Shell, archive_view, compare_view, dev_storage_view, duplicates_view, empty_state,
-    extensions_view, files_tree,
-
-    render::summary_content, rings, treemap, views, widgets::*,
+    extensions_view, files_tree, render::summary_content, rings, treemap, views, widgets::*,
 };
 use crate::{explore, scan::format_count};
 

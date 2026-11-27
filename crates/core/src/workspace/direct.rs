@@ -151,6 +151,10 @@ mod tests {
         );
         assert_eq!(
             next_preset_after("File type analysis"),
+            WorkspacePreset::DeveloperStorageAnalysis
+        );
+        assert_eq!(
+            next_preset_after("Developer storage analysis"),
             WorkspacePreset::DiskOverview
         );
     }

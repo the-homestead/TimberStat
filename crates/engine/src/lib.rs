@@ -18,7 +18,6 @@ use timberstat_filesystem::{FileTree, NodeId, ScanMethod, ScanProvenance};
 use timberstat_scanner::{
     CancelToken, FileSystemScanner, GenericScanner, ScanError, ScanOptions, ScanOutput,
     ScanProgress, ScanReport, rescan_subtree, scan_roots,
-
 };
 
 /// True where the NTFS file table can be read at all (Windows only).

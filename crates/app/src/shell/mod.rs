@@ -1,10 +1,10 @@
 //! Main window state. Rendering and interaction live in focused sibling modules.
 
 mod actions;
-mod compare_ui;
-mod compare_view;
 mod archive_state;
 mod archive_view;
+mod compare_ui;
+mod compare_view;
 mod dev_storage_view;
 mod duplicates;
 mod duplicates_view;

@@ -14,7 +14,7 @@ use timberstat_engine::{ScanKind, ScanModeChoice};
 use gpui_kit::*;
 use timberstat_scanner::ScanProgress;
 
-use super::{PROGRESS_REFRESH, Phase, Shell, scan_io};
+use super::{PROGRESS_REFRESH, Phase, Shell};
 use crate::{history, platform, scan::summarize};
 
 use timberstat_engine::fast;

@@ -14,9 +14,8 @@ mod walk;
 pub use generic::GenericScanner;
 pub use multi::{MERGED_ROOT_NAME, rescan_subtree, scan_roots};
 pub use types::{
-    CancelToken, PauseToken, ScanError, ScanIssue, ScanMethod, ScanOptions, ScanOutput, ScanProgress,
-    ScanProvenance, ScanReport,
-
+    CancelToken, PauseToken, ScanError, ScanIssue, ScanMethod, ScanOptions, ScanOutput,
+    ScanProgress, ScanProvenance, ScanReport,
 };
 pub use volumes::{SystemVolumes, VolumeEnumerator};
 

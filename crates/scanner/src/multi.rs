@@ -59,7 +59,10 @@ pub fn scan_roots(
     }
     tree.roll_up();
     // The provenance names the first root; the whole scan is one method.
-    tree.set_provenance(timberstat_filesystem::ScanProvenance::now(scanner.method(), roots[0].as_path()));
+    tree.set_provenance(timberstat_filesystem::ScanProvenance::now(
+        scanner.method(),
+        roots[0].as_path(),
+    ));
     Ok(ScanOutput { tree, report })
 }
 

@@ -417,7 +417,7 @@ mod tests {
         );
         // Duplicates, Compare, Archive and developer storage start hidden, so the default
         // layout holds four entries fewer than ALL.
-        assert_eq!(layout.widgets.len(), WidgetKind::ALL.len() - 2);
+        assert_eq!(layout.widgets.len(), WidgetKind::ALL.len() - 4);
     }
 
     #[test]
