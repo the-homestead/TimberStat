@@ -8,9 +8,11 @@
 //! No `unsafe`. The Recycle Bin call goes through the `trash` crate.
 
 mod copy;
+mod create;
 mod delete;
 mod delete_plan;
 mod disk;
+mod duplicate;
 mod model;
 mod preview;
 mod rename;
@@ -18,7 +20,9 @@ mod sync;
 mod transfer;
 mod transfer_plan;
 
+pub use create::{create_file, create_folder, first_free_name};
 pub use delete::{DeleteReport, execute_delete, execute_delete_with};
+pub use duplicate::duplicate_path;
 pub use delete_plan::{
     ConfirmedDelete, DeleteMode, DeletePlan, build_delete_plan, build_delete_plan_capped,
 };

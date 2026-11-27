@@ -5,9 +5,14 @@
 //! Overwrite writes a staged file first and replaces the target only after the
 //! copy finished.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, FileTimes, Metadata, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
+
+#[cfg(windows)]
+use std::os::windows::fs::FileTimesExt;
+#[cfg(target_os = "macos")]
+use std::os::macos::fs::FileTimesExt;
 
 use crate::disk::{is_dir_entry, is_link_like, staging_path};
 use crate::model::{Control, Failure, FailureReason};
@@ -20,6 +25,9 @@ pub(crate) struct CopyTally {
     pub bytes: u64,
     pub skipped: Vec<Skipped>,
     pub failures: Vec<Failure>,
+    /// Give each copied file and folder the source's modified and access times
+    /// (and creation time where the platform sets it). Off unless the caller asks.
+    pub preserve_times: bool,
 }
 
 /// Copies `src` to `dst`. Returns true only when every entry under `src` was copied.
@@ -119,6 +127,13 @@ fn copy_folder(
             }
         }
     }
+    // Folder times are set last: writing the children changes the folder's own time.
+    if complete && tally.preserve_times
+        && let Err(error) = copy_dir_times(src, dst)
+    {
+        tally.failures.push(Failure::from_io(dst, &error));
+        complete = false;
+    }
     complete
 }
 
@@ -157,10 +172,11 @@ fn copy_file(
         Some(_) => true,
     };
 
+    let preserve = tally.preserve_times;
     let result = if replacing {
-        copy_then_replace(src, dst)
+        copy_then_replace(src, dst, preserve)
     } else {
-        copy_file_new(src, dst)
+        copy_file_new(src, dst, preserve)
     };
     match result {
         Ok(bytes) => {
@@ -177,11 +193,17 @@ fn copy_file(
 }
 
 /// Copies into a new file. Fails if the destination already exists.
-fn copy_file_new(src: &Path, dst: &Path) -> io::Result<u64> {
+fn copy_file_new(src: &Path, dst: &Path, preserve_times: bool) -> io::Result<u64> {
     let mut input = File::open(src)?;
-    let permissions = input.metadata()?.permissions();
+    let meta = input.metadata()?;
+    let permissions = meta.permissions();
     let mut output = OpenOptions::new().write(true).create_new(true).open(dst)?;
-    let copied = io::copy(&mut input, &mut output);
+    let copied = io::copy(&mut input, &mut output).and_then(|bytes| {
+        if preserve_times {
+            output.set_times(file_times(&meta)?)?;
+        }
+        Ok(bytes)
+    });
     let copied = match copied {
         Ok(bytes) => bytes,
         Err(error) => {
@@ -196,10 +218,10 @@ fn copy_file_new(src: &Path, dst: &Path) -> io::Result<u64> {
 }
 
 /// Stages the copy beside the target, then renames it over the target.
-fn copy_then_replace(src: &Path, dst: &Path) -> io::Result<u64> {
+fn copy_then_replace(src: &Path, dst: &Path, preserve_times: bool) -> io::Result<u64> {
     let name = dst.file_name().unwrap_or(dst.as_os_str());
     let staged = staging_path(dst, name);
-    let copied = match copy_file_new(src, &staged) {
+    let copied = match copy_file_new(src, &staged, preserve_times) {
         Ok(bytes) => bytes,
         Err(error) => {
             let _ = fs::remove_file(&staged);
@@ -211,6 +233,43 @@ fn copy_then_replace(src: &Path, dst: &Path) -> io::Result<u64> {
         return Err(error);
     }
     Ok(copied)
+}
+
+/// The times a copy takes from its source. Modified time is required; access and
+/// creation time are copied when the source reports them, since some filesystems
+/// do not record access time at all.
+fn file_times(meta: &Metadata) -> io::Result<FileTimes> {
+    let mut times = FileTimes::new().set_modified(meta.modified()?);
+    if let Ok(accessed) = meta.accessed() {
+        times = times.set_accessed(accessed);
+    }
+    #[cfg(any(windows, target_os = "macos"))]
+    if let Ok(created) = meta.created() {
+        times = times.set_created(created);
+    }
+    Ok(times)
+}
+
+/// Sets `dst`'s times to `src`'s. Folder times cannot be set through a plain file
+/// handle on Windows: the handle needs backup semantics.
+fn copy_dir_times(src: &Path, dst: &Path) -> io::Result<()> {
+    let times = file_times(&fs::metadata(src)?)?;
+    open_dir_for_times(dst)?.set_times(times)
+}
+
+#[cfg(windows)]
+fn open_dir_for_times(dir: &Path) -> io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    OpenOptions::new()
+        .write(true)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(dir)
+}
+
+#[cfg(not(windows))]
+fn open_dir_for_times(dir: &Path) -> io::Result<File> {
+    File::open(dir)
 }
 
 /// Removes everything under `path` from disk, children first. Returns one

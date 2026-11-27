@@ -97,7 +97,11 @@ pub fn execute_transfer(
     collision: Collision,
     control: &Control,
 ) -> TransferReport {
-    let (kind, dest_dir, items, names) = plan.into_parts();
+    let (kind, dest_dir, items, names, preserve_times) = plan.into_parts();
+    let policy = Policy {
+        collision,
+        preserve_times,
+    };
     let mut report = TransferReport {
         kind: Some(kind),
         top_level_total: items.len() as u64,
@@ -126,7 +130,7 @@ pub fn execute_transfer(
             item,
             &dest_dir,
             &name,
-            collision,
+            policy,
             control,
             &mut report,
         );
@@ -135,12 +139,19 @@ pub fn execute_transfer(
     report
 }
 
+/// How a transfer treats name clashes and timestamps, fixed for the whole run.
+#[derive(Debug, Clone, Copy)]
+struct Policy {
+    collision: Collision,
+    preserve_times: bool,
+}
+
 fn transfer_one(
     kind: TransferKind,
     item: &WorkItem,
     dest_dir: &Path,
     name: &OsString,
-    collision: Collision,
+    policy: Policy,
     control: &Control,
     report: &mut TransferReport,
 ) {
@@ -158,7 +169,7 @@ fn transfer_one(
                 return;
             }
             let existing_is_dir = is_dir_entry(&existing);
-            match collision {
+            match policy.collision {
                 Collision::Skip => {
                     report.skipped.push(Skipped {
                         path: target,
@@ -223,7 +234,10 @@ fn transfer_one(
         }
     }
 
-    let mut tally = CopyTally::default();
+    let mut tally = CopyTally {
+        preserve_times: policy.preserve_times,
+        ..CopyTally::default()
+    };
     let complete = copy_entry(&item.path, &target, overwrite, control, &mut tally);
     merge_tally(report, tally);
     if !complete {
