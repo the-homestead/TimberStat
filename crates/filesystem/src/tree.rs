@@ -5,6 +5,8 @@ use crate::{
     provenance::ScanProvenance,
 };
 
+mod graft;
+
 /// Errors from structural tree edits.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum TreeError {

@@ -14,10 +14,11 @@ use timberstat_duplicates::{
     DuplicateReport, Options, Progress, file_items, find_duplicates, folder_items,
 };
 use timberstat_fileops::tree_base;
-use timberstat_filesystem::{FileTree, ScanMethod, ScanProvenance};
+use timberstat_filesystem::{FileTree, NodeId, ScanMethod, ScanProvenance};
 use timberstat_scanner::{
     CancelToken, FileSystemScanner, GenericScanner, ScanError, ScanOptions, ScanOutput,
-    ScanProgress, ScanReport,
+    ScanProgress, ScanReport, rescan_subtree, scan_roots,
+
 };
 
 /// True where the NTFS file table can be read at all (Windows only).
@@ -96,12 +97,62 @@ pub struct Scanned {
 }
 
 /// Walks a folder tree with the shared skip rules. `progress` gets a snapshot as the walk runs.
+/// Uses default options; see [`scan_walk_with`] for exclusions and pause.
 pub fn scan_walk(
     root: &Path,
     cancel: &CancelToken,
     progress: &mut dyn FnMut(ScanProgress),
 ) -> Result<ScanOutput, EngineError> {
     Ok(GenericScanner.scan(root, &ScanOptions::default(), cancel, progress)?)
+}
+
+/// Walks one folder with caller options (extension and path exclusions, pause).
+/// Pause applies to this walker only. The NTFS file-table path does not support pause.
+pub fn scan_walk_with(
+    root: &Path,
+    options: &ScanOptions,
+    cancel: &CancelToken,
+    progress: &mut dyn FnMut(ScanProgress),
+) -> Result<ScanOutput, EngineError> {
+    Ok(GenericScanner.scan(root, options, cancel, progress)?)
+}
+
+/// Walks several folders as one tree under a synthetic root. Roots must not overlap.
+/// Pause applies to this walker only. See [`timberstat_scanner::scan_roots`].
+pub fn scan_walk_roots(
+    roots: &[PathBuf],
+    options: &ScanOptions,
+    cancel: &CancelToken,
+    progress: &mut dyn FnMut(ScanProgress),
+) -> Result<ScanOutput, EngineError> {
+    Ok(scan_roots(
+        &GenericScanner,
+        roots,
+        options,
+        cancel,
+        progress,
+    )?)
+}
+
+/// Re-walks one directory of a tree from a folder scan and replaces its contents in place.
+/// On failure the tree is unchanged. See [`timberstat_scanner::rescan_subtree`].
+pub fn refresh_subtree(
+    tree: &mut FileTree,
+    node: NodeId,
+    scan_root: &Path,
+    options: &ScanOptions,
+    cancel: &CancelToken,
+    progress: &mut dyn FnMut(ScanProgress),
+) -> Result<ScanReport, EngineError> {
+    Ok(rescan_subtree(
+        &GenericScanner,
+        tree,
+        node,
+        scan_root,
+        options,
+        cancel,
+        progress,
+    )?)
 }
 
 /// Reads a drive's file table through the elevated helper and returns it as a scan. `root`

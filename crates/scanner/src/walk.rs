@@ -95,6 +95,12 @@ pub fn list_directory(job: Job, options: &ScanOptions, cancel: &CancelToken) -> 
         }
         match entry.metadata() {
             Ok(md) => {
+                if md.is_file()
+                    && is_excluded_extension(&entry.file_name(), &options.exclude_extensions)
+                {
+                    skipped += 1;
+                    continue;
+                }
                 let child_path = if md.is_dir() {
                     entry.path()
                 } else {
@@ -129,6 +135,38 @@ pub fn is_skipped_name(name: &OsStr, skip: &[OsString]) -> bool {
 
 fn is_excluded(path: &Path, exclude: &[PathBuf]) -> bool {
     exclude.iter().any(|prefix| path.starts_with(prefix))
+}
+
+/// True when the file's extension is in `extensions`. Extensions are compared
+/// without their leading dot and ignoring ASCII case. A name with no extension,
+/// such as `.bashrc`, never matches.
+pub fn is_excluded_extension(name: &OsStr, extensions: &[String]) -> bool {
+    if extensions.is_empty() {
+        return false;
+    }
+    let Some(ext) = Path::new(name).extension().and_then(|ext| ext.to_str()) else {
+        return false;
+    };
+    extensions
+        .iter()
+        .any(|wanted| wanted.trim_start_matches('.').eq_ignore_ascii_case(ext))
+}
+
+#[cfg(test)]
+mod extension_tests {
+    use super::*;
+
+    #[test]
+    fn extension_match_ignores_case_and_leading_dot() {
+        let list = vec!["tmp".to_string(), ".LOG".to_string()];
+        assert!(is_excluded_extension(OsStr::new("a.TMP"), &list));
+        assert!(is_excluded_extension(OsStr::new("run.log"), &list));
+        assert!(!is_excluded_extension(OsStr::new("a.txt"), &list));
+        // Only the last extension counts: `x.tmp.bak` is a `.bak` file.
+        assert!(!is_excluded_extension(OsStr::new("x.tmp.bak"), &list));
+        assert!(!is_excluded_extension(OsStr::new(".tmp"), &list));
+        assert!(!is_excluded_extension(OsStr::new("a.tmp"), &[]));
+    }
 }
 
 #[cfg(test)]

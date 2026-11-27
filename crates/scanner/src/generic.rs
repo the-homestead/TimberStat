@@ -5,7 +5,7 @@ use std::{
     path::Path,
     sync::{Mutex, mpsc},
     thread,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use timberstat_filesystem::{
@@ -27,6 +27,9 @@ const PROGRESS_INTERVAL: u64 = 4096;
 /// many jobs and listings can be buffered, so memory in flight stays flat while the
 /// coordinator is busy.
 const QUEUE_PER_WORKER: usize = 2;
+/// How long a paused walk sleeps before it checks for cancellation again.
+const PAUSE_POLL: Duration = Duration::from_millis(50);
+
 
 /// Portable `std::fs` traversal. Metadata only; never opens file contents.
 ///
@@ -115,14 +118,20 @@ fn scan_generic(
         waiting.push_back(Job {
             dir_id: NodeId::ROOT,
             path: root.to_path_buf(),
-        });
-        let mut outstanding: usize = 1;
-        let mut queued: Vec<Job> = Vec::new();
-        while outstanding > 0 {
+        }];
+        let mut outstanding: usize = 0;
+        loop {
             check_cancel(cancel)?;
-            // Runs before every wait: a listing finished since the last pass may have
-            // freed room in the job queue.
-            dispatch(&job_tx, &mut waiting)?;
+            // Paused walks hand out no new work; listings already in flight still finish.
+            if !options.pause.is_paused() {
+                dispatch(&job_tx, &mut waiting)?;
+            }
+            // Nothing in flight: either paused with work waiting, so sleep until resume or
+            // cancel, or nothing left at all.
+            if outstanding == waiting.len() {
+                options.pause.wait_while_paused(PAUSE_POLL);
+                continue;
+            }
             let Ok(listing) = result_rx.recv() else {
                 return Err(ScanError::WorkersStopped);
             };
