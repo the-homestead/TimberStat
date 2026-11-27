@@ -168,6 +168,13 @@ impl Shell {
         }
     }
 
+    /// Saves a layout change made by a palette command, as the View menu does.
+    fn layout_changed_by_palette(&mut self, cx: &mut Context<Self>) {
+        self.layout_dirty = true;
+        self.save_layout(cx);
+        cx.notify();
+    }
+
     pub fn open_command_palette(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.ensure_search(window, cx);
         self.menu = None;
@@ -213,10 +220,21 @@ impl Shell {
                     self.choose_volume(target, cx);
                 }
             }
-            CommandId::ChangeVisualization
-            | CommandId::SwitchWorkspace
-            | CommandId::TogglePanels => {
-                self.open_manage_workspaces(window, cx);
+            CommandId::ChangeVisualization => {
+                let shown = self.layout.cycle_visualization();
+                tracing::info!(?shown, "palette: visualization changed");
+                self.layout_changed_by_palette(cx);
+            }
+            CommandId::SwitchWorkspace => {
+                let next = timberstat_core::workspace::direct::next_preset_after(
+                    &self.workspaces.document().active,
+                );
+                self.switch_workspace(next.name(), cx);
+            }
+            CommandId::TogglePanels => {
+                let shown = self.layout.toggle_info_panels();
+                tracing::info!(shown, "palette: information panels toggled");
+                self.layout_changed_by_palette(cx);
             }
             CommandId::OpenDirectory => {
                 if let Some(root) = self.scan_root.as_ref()

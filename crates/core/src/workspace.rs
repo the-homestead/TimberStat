@@ -8,6 +8,7 @@
 //! Widgets tile the workspace: together they cover it with no gaps and no overlaps (see
 //! `layout_resize`). Nothing here depends on GPUI.
 
+pub mod direct;
 pub mod saved;
 
 use serde::{Deserialize, Serialize};
