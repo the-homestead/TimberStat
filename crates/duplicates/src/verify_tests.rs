@@ -17,6 +17,7 @@ fn member(dir: &Path, name: &str, bytes: &[u8], id: usize) -> DuplicateMember {
     DuplicateMember {
         id: NodeId::from_index(id).expect("node id"),
         path,
+        physical: None,
     }
 }
 
@@ -80,6 +81,7 @@ fn a_member_that_cannot_be_compared_is_dropped_and_reported() {
     let missing = DuplicateMember {
         id: NodeId::from_index(3).expect("node id"),
         path: dir.path().join("gone.bin"),
+        physical: None,
     };
     let class = Class {
         size: 4,

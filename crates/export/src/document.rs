@@ -5,7 +5,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use timberstat_duplicates::DuplicateReport;
+use timberstat_duplicates::{DuplicateReport, PhysicalReclaim};
 use timberstat_filesystem::{FileIdentity, FileTree};
 use timberstat_scan_history::{Scan, ScanEntry, ScanMethod, ScanProvenance};
 use timberstat_search::Evaluation;
@@ -113,6 +113,7 @@ struct DuplicatesDocument {
     schema_version: u32,
     provenance: Provenance,
     groups: Vec<DuplicateGroupDocument>,
+    folders: Vec<DuplicateFolderDocument>,
 }
 
 #[derive(Debug, Serialize)]
@@ -121,7 +122,27 @@ struct DuplicateGroupDocument {
     size: u64,
     digest: String,
     reclaimable_size: u64,
+    /// On-disk bytes freed by keeping one copy. A lower bound when
+    /// `physical_reclaimable_complete` is false.
+    physical_reclaimable_size: u64,
+    physical_reclaimable_complete: bool,
     members: Vec<ExportRow>,
+}
+
+#[derive(Debug, Serialize)]
+struct DuplicateFolderDocument {
+    id: u64,
+    size: u64,
+    file_count: u64,
+    digest: String,
+    reclaimable_size: u64,
+    physical_reclaimable_size: u64,
+    physical_reclaimable_complete: bool,
+    members: Vec<ExportRow>,
+}
+
+fn physical_fields(reclaim: PhysicalReclaim) -> (u64, bool) {
+    (reclaim.bytes, reclaim.complete)
 }
 
 /// Converts a live scan model to the scan-history record and exports it as JSON.
@@ -170,6 +191,7 @@ pub fn duplicates_to_json(
         for member in &group.members {
             members.push(row_from_tree(tree, member.id, &hard_links)?);
         }
+        let (physical, complete) = physical_fields(group.physical_reclaim());
         groups.push(DuplicateGroupDocument {
             id: u64::try_from(group_index)
                 .unwrap_or(u64::MAX)
@@ -177,6 +199,28 @@ pub fn duplicates_to_json(
             size: group.size,
             digest: group.digest_hex(),
             reclaimable_size: group.reclaimable(),
+            physical_reclaimable_size: physical,
+            physical_reclaimable_complete: complete,
+            members,
+        });
+    }
+    let mut folders = Vec::with_capacity(report.folders.len());
+    for (folder_index, folder) in report.folders.iter().enumerate() {
+        let mut members = Vec::with_capacity(folder.members.len());
+        for member in &folder.members {
+            members.push(row_from_tree(tree, member.id, &hard_links)?);
+        }
+        let (physical, complete) = physical_fields(folder.physical_reclaim());
+        folders.push(DuplicateFolderDocument {
+            id: u64::try_from(folder_index)
+                .unwrap_or(u64::MAX)
+                .saturating_add(1),
+            size: folder.size,
+            file_count: folder.file_count,
+            digest: folder.digest_hex(),
+            reclaimable_size: folder.reclaimable(),
+            physical_reclaimable_size: physical,
+            physical_reclaimable_complete: complete,
             members,
         });
     }
@@ -184,6 +228,7 @@ pub fn duplicates_to_json(
         schema_version: SCHEMA_VERSION,
         provenance: Provenance::from_history(provenance)?,
         groups,
+        folders,
     })
 }
 

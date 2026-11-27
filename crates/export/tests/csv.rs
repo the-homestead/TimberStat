@@ -99,10 +99,12 @@ fn duplicate_csv_preserves_group_and_digest() {
                 DuplicateMember {
                     id: first,
                     path: tree.path_of(first).unwrap(),
+                    physical: None,
                 },
                 DuplicateMember {
                     id: second,
                     path: tree.path_of(second).unwrap(),
+                    physical: None,
                 },
             ],
         }],

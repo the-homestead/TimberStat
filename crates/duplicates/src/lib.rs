@@ -11,6 +11,7 @@
 //! itself, never the global pool. Output is a report: nothing here removes or
 //! modifies a file, and no member is marked as the keeper.
 
+mod folders;
 mod hash;
 mod identity;
 mod items;
@@ -22,10 +23,11 @@ mod sample;
 #[cfg(test)]
 mod verify_tests;
 
-pub use hash::{Digest, digest_hex, hash_file};
+pub use folders::{DuplicateFolderGroup, DuplicateFolderMember};
+pub use hash::{Compared, Digest, compare_files, digest_hex, hash_file};
 pub use identity::file_key;
-pub use items::file_items;
+pub use items::{file_items, folder_items};
 pub use pipeline::{Options, find_duplicates};
 pub use progress::{Progress, Stage};
-pub use report::{DuplicateGroup, DuplicateMember, DuplicateReport, RunStatus};
+pub use report::{DuplicateGroup, DuplicateMember, DuplicateReport, PhysicalReclaim, RunStatus};
 pub use sample::SAMPLE_BYTES;

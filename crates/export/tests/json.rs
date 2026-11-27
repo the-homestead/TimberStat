@@ -88,10 +88,12 @@ fn search_and_duplicate_json_have_provenance_and_results() {
                 DuplicateMember {
                     id: first,
                     path: tree.path_of(first).unwrap(),
+                    physical: None,
                 },
                 DuplicateMember {
                     id: second,
                     path: tree.path_of(second).unwrap(),
+                    physical: None,
                 },
             ],
         }],
