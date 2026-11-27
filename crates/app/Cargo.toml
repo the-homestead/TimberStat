@@ -20,6 +20,8 @@ timberstat-scanner = { path = "../scanner" }
 timberstat-engine = { path = "../engine" }
 timberstat-ntfs = { path = "../ntfs" }
 timberstat-search = { path = "../search" }
+timberstat-scan-history = { path = "../scan-history" }
+timberstat-scan-comparison = { path = "../scan-comparison" }
 gpui-kit.workspace = true
 anyhow.workspace = true
 tracing.workspace = true

@@ -2,6 +2,7 @@
 //! Application entry point: logging, configuration, volumes, then the window.
 
 mod assets;
+mod compare_model;
 mod explore;
 mod extensions;
 mod layout;

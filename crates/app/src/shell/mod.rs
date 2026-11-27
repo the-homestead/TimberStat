@@ -1,6 +1,8 @@
 //! Main window state. Rendering and interaction live in focused sibling modules.
 
 mod actions;
+mod compare_ui;
+mod compare_view;
 mod duplicates;
 mod duplicates_view;
 mod empty_state;
@@ -126,6 +128,8 @@ pub struct Shell {
     transfer: fileops_ui::TransferUi,
     rename: fileops_ui::RenameUi,
     dup: duplicates::DupUi,
+    /// Scan comparison: the snapshot list, the picked pair, and the diff and trend results.
+    compare: compare_ui::CompareUi,
 }
 
 impl Shell {
@@ -173,6 +177,7 @@ impl Shell {
             transfer: fileops_ui::TransferUi::default(),
             rename: fileops_ui::RenameUi::default(),
             dup: duplicates::DupUi::default(),
+            compare: compare_ui::CompareUi::default(),
         }
     }
 

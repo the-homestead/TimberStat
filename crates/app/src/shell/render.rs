@@ -21,6 +21,7 @@ impl Render for Shell {
         fileops_ui::ensure_inputs(self, window, cx);
         super::workspace_manager::ensure_input(self, window, cx);
         palette::refresh(self);
+        self.ensure_compare_loaded(cx);
         // GPUI's rem is 16px. Scaling it scales every rem-based size: text and most spacing.
         window.set_rem_size(px(16.0 * self.ui_scale));
         let p = Palette::from_app(cx);
