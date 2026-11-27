@@ -242,6 +242,22 @@ mod tests {
         );
     }
 
+    /// Test helper: `depth` levels under `parent`, at most `limit` children per folder.
+    fn level(tree: &FileTree, parent: NodeId, depth: u32, limit: usize) -> Level {
+        let all = children(tree, parent, Basis::Logical);
+        let hidden = all.len().saturating_sub(limit);
+        let rows = all
+            .into_iter()
+            .take(limit)
+            .map(|child| {
+                let below =
+                    (depth > 1 && child.is_dir).then(|| level(tree, child.node, depth - 1, limit));
+                Row { child, below }
+            })
+            .collect();
+        Level { rows, hidden }
+    }
+
     #[test]
     fn level_limits_rows_and_counts_the_hidden_ones() {
         let (_dir, tree) = sample();

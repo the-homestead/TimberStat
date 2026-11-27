@@ -88,7 +88,11 @@ fn build(plan: &RunPlan<'_>, output: &ScanOutput, wall_ms: f64, peak: u64) -> Ru
         run: plan.run,
         cache_label: plan.cache_label.to_owned(),
         threads: plan.options.worker_count(),
-        method: format!("{:?}", output.report.method),
+        method: output
+            .tree
+            .provenance()
+            .map(|p| format!("{:?}", p.method))
+            .unwrap_or_else(|| "unknown".to_string()),
         wall_ms,
         entries,
         files: totals.files,
