@@ -1,7 +1,8 @@
-//! Read-only path and marker lookups over the scanner's in-memory tree.
+//! Read-only marker lookups over the scanner's in-memory tree. Paths are not stored: the
+//! analysis carries each folder's path down its own walk, and builds a path for any other
+//! node only when a report item or issue needs one.
 
 use std::{
-    collections::HashMap,
     ffi::OsStr,
     path::{Path, PathBuf},
 };
@@ -12,42 +13,44 @@ use crate::patterns;
 
 pub(crate) struct TreeIndex<'a> {
     tree: &'a FileTree,
-    paths: HashMap<NodeId, PathBuf>,
+    scan_root: &'a Path,
 }
 
 impl<'a> TreeIndex<'a> {
-    pub fn build(tree: &'a FileTree, scan_root: &Path) -> Self {
-        let mut paths = HashMap::with_capacity(tree.len());
-        for id in tree.attached_ids() {
-            let node = tree.node(id).expect("attached node must exist");
-            let path = if id == tree.root() {
-                scan_root.to_path_buf()
-            } else {
-                let parent = node.parent().and_then(|parent| paths.get(&parent));
-                parent
-                    .cloned()
-                    .unwrap_or_else(|| scan_root.to_path_buf())
-                    .join(node.name())
-            };
-            paths.insert(id, path);
-        }
-        Self { tree, paths }
+    pub fn new(tree: &'a FileTree, scan_root: &'a Path) -> Self {
+        Self { tree, scan_root }
+    }
+
+    pub fn root(&self) -> NodeId {
+        self.tree.root()
+    }
+
+    pub fn scan_root(&self) -> &Path {
+        self.scan_root
     }
 
     pub fn node(&self, id: NodeId) -> &Node {
         self.tree.node(id).expect("indexed node must exist")
     }
 
-    pub fn path(&self, id: NodeId) -> &Path {
-        self.paths.get(&id).expect("indexed node must have a path")
+    /// The node's path under the scan root, built by walking up to the root. For the rare nodes
+    /// a walk did not already hold a path for (unreadable entries inside a claimed folder).
+    pub fn path_of(&self, id: NodeId) -> PathBuf {
+        let mut names: Vec<&OsStr> = Vec::new();
+        let mut current = id;
+        while current != self.tree.root() {
+            let node = self.node(current);
+            names.push(node.name());
+            let Some(parent) = node.parent() else { break };
+            current = parent;
+        }
+        let mut path = self.scan_root.to_path_buf();
+        path.extend(names.iter().rev());
+        path
     }
 
     pub fn children(&self, id: NodeId) -> impl Iterator<Item = NodeId> + '_ {
         self.tree.children(id)
-    }
-
-    pub fn subtree(&self, id: NodeId) -> Vec<NodeId> {
-        self.tree.subtree_bottom_up(id)
     }
 
     pub fn has_marker(&self, id: NodeId, marker: &str) -> bool {
@@ -70,7 +73,7 @@ impl<'a> TreeIndex<'a> {
     }
 
     pub fn has_visual_studio_context(&self, id: NodeId) -> bool {
-        if lower(self.node(id).name()) == ".vs" {
+        if patterns::name_is(self.node(id).name(), ".vs") {
             return true;
         }
         let Some(parent) = self.node(id).parent() else {
@@ -84,25 +87,52 @@ impl<'a> TreeIndex<'a> {
             .is_some_and(|grandparent| self.has_visual_studio_project(grandparent))
     }
 
+    /// True when any file under `id` is a Rust artifact. Stops at the first one found.
     pub fn contains_rust_artifact(&self, id: NodeId) -> bool {
-        self.subtree(id).into_iter().any(|member| {
-            let node = self.node(member);
-            node.kind() == EntryKind::File && patterns::is_rust_artifact(node.name())
-        })
+        let mut pending = vec![id];
+        while let Some(parent) = pending.pop() {
+            for child in self.children(parent) {
+                let node = self.node(child);
+                match node.kind() {
+                    EntryKind::File if patterns::is_rust_artifact(node.name()) => return true,
+                    EntryKind::Directory => pending.push(child),
+                    _ => {}
+                }
+            }
+        }
+        false
+    }
+
+    /// Every unreadable node strictly below `id`, for a folder whose contents are not walked.
+    pub fn unreadable_below(&self, id: NodeId) -> Vec<NodeId> {
+        let mut found = Vec::new();
+        let mut pending = vec![id];
+        while let Some(parent) = pending.pop() {
+            for child in self.children(parent) {
+                let node = self.node(child);
+                if node.is_unreadable() {
+                    found.push(child);
+                }
+                if node.kind() == EntryKind::Directory {
+                    pending.push(child);
+                }
+            }
+        }
+        found
     }
 }
 
 #[cfg(windows)]
 fn name_eq(left: &OsStr, right: &OsStr) -> bool {
-    left.to_string_lossy()
-        .eq_ignore_ascii_case(&right.to_string_lossy())
+    match (left.to_str(), right.to_str()) {
+        (Some(left), Some(right)) => left.eq_ignore_ascii_case(right),
+        _ => left
+            .to_string_lossy()
+            .eq_ignore_ascii_case(&right.to_string_lossy()),
+    }
 }
 
 #[cfg(not(windows))]
 fn name_eq(left: &OsStr, right: &OsStr) -> bool {
     left == right
-}
-
-fn lower(name: &OsStr) -> String {
-    patterns::lower(name)
 }

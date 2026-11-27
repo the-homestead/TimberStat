@@ -1,6 +1,7 @@
 //! Main window state. Rendering and interaction live in focused sibling modules.
 
 mod actions;
+mod analysis;
 mod archive_state;
 mod archive_view;
 mod circles;
@@ -156,6 +157,10 @@ pub struct Shell {
     extension_totals: Arc<Vec<crate::extensions::ExtensionTotal>>,
     /// The developer storage report for the installed tree. Built once per tree, never per frame.
     dev_storage: Option<Arc<timberstat_dev_storage::DevStorageReport>>,
+    /// Computes `extension_totals` off the UI thread. Dropping it cancels the computation.
+    extensions_task: Option<Task<()>>,
+    /// Builds `dev_storage` off the UI thread. `Some` while the analysis runs.
+    dev_storage_task: Option<Task<()>>,
     ui_scale: f32,
     layout: WorkspaceLayout,
     workspaces: workspace_manager::WorkspaceUi,
@@ -250,6 +255,8 @@ impl Shell {
             basis: Basis::Logical,
             extension_totals: Arc::new(Vec::new()),
             dev_storage: None,
+            extensions_task: None,
+            dev_storage_task: None,
             ui_scale: timberstat_core::config::clamp_ui_scale(ui_scale),
             layout,
             workspaces,
@@ -334,14 +341,13 @@ impl Shell {
         self.tree = None;
         self.provenance = None;
         self.scan_root = None;
-        self.dev_storage = None;
         self.query = Query::new(self.query.text(), None);
         self.tree_state = None;
         self.tree_sub = None;
         self.tree_expanded.clear();
         self.tree_restore_select = None;
         self.focus = NodeId::ROOT;
-        self.refresh_extensions();
+        self.clear_analyses();
         self.sunburst_hover = None;
     }
 
@@ -352,6 +358,7 @@ impl Shell {
         provenance: ScanProvenance,
         cx: &mut Context<Self>,
     ) {
+        let started = std::time::Instant::now();
         self.query = Query::new(self.query.text(), Some(&files));
         self.tree_expanded = crate::tree_model::initial_expanded(
             &files,
@@ -368,31 +375,17 @@ impl Shell {
         self.rebuild_tree(cx);
         self.provenance = Some(provenance);
         self.focus = NodeId::ROOT;
-        self.refresh_extensions();
-        self.refresh_dev_storage();
-    }
-
-    pub fn refresh_extensions(&mut self) {
-        self.extension_totals = Arc::new(match &self.tree {
-            Some(files) => crate::extensions::totals(files, self.focus, self.basis),
-            None => Vec::new(),
-        });
-    }
-
-    /// Builds the developer storage report from the installed tree. It reads only the tree in
-    /// memory; no disk is touched. Called once per tree, not per frame.
-    pub fn refresh_dev_storage(&mut self) {
-        self.dev_storage = match (&self.tree, &self.scan_root) {
-            (Some(files), Some(root)) => {
-                Some(Arc::new(timberstat_dev_storage::analyse(files, root)))
-            }
-            _ => None,
-        };
+        self.refresh_extensions(cx);
+        self.refresh_dev_storage(cx);
+        tracing::info!(
+            "{}",
+            timberstat_core::timing::line("install tree", started.elapsed())
+        );
     }
 
     pub fn focus_on(&mut self, node: NodeId, cx: &mut Context<Self>) {
         self.focus = node;
-        self.refresh_extensions();
+        self.refresh_extensions(cx);
         self.selected = None;
         self.menu = None;
         self.sunburst_hover = None;
@@ -433,7 +426,7 @@ impl Shell {
         let text = self.query.text().to_string();
         self.query = Query::new(&text, Some(files.as_ref()));
         self.refresh_tree_state(cx);
-        self.refresh_extensions();
+        self.refresh_extensions(cx);
         self.sunburst_hover = None;
         self.view_note = Some("views refreshed from the scan in memory".to_string());
         cx.notify();
@@ -468,7 +461,7 @@ impl Shell {
             .and_then(|files| files.node(self.focus).and_then(|node| node.parent()));
         if let Some(parent) = parent {
             self.focus = parent;
-            self.refresh_extensions();
+            self.refresh_extensions(cx);
             self.sunburst_hover = None;
             cx.notify();
         }

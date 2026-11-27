@@ -313,7 +313,7 @@ impl Shell {
         }
         self.query = self.requery(self.query.text());
         self.refresh_tree_state(cx);
-        self.refresh_extensions();
+        self.refresh_extensions(cx);
         self.sunburst_hover = None;
         self.account_for_delete(&report);
         self.delete.detached = detached;

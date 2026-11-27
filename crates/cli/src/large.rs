@@ -1,7 +1,6 @@
 use std::path::Path;
 
 use serde::Serialize;
-use timberstat_filesystem::EntryKind;
 
 use crate::{
     cancel::Cancellation,
@@ -38,34 +37,23 @@ pub fn run(root: &Path, top: usize, cancel: &Cancellation) -> CliResult<u8> {
 
 pub fn render(scanned: &Scanned, top: usize, cancel: &Cancellation) -> CliResult<String> {
     cancel.check()?;
-    let mut files = Vec::new();
-    for (visited, id) in scanned.tree.attached_ids().enumerate() {
-        if visited.is_multiple_of(65_536) {
-            cancel.check()?;
-        }
-        let Some(node) = scanned.tree.node(id) else {
-            continue;
-        };
-        if node.kind() != EntryKind::File {
-            continue;
-        }
-        let path = scanned
-            .tree
-            .path_of(id)
-            .ok_or_else(|| crate::error::CliError::failure("could not resolve a scanned path"))?;
+    let started = std::time::Instant::now();
+    let largest = timberstat_engine::large::largest_files(&scanned.tree, top);
+    eprintln!(
+        "{}",
+        timberstat_core::timing::line("largest files", started.elapsed())
+    );
+    let mut files = Vec::with_capacity(largest.len());
+    for file in largest {
         files.push(LargeFile {
-            path: output::unicode_path(&path)?,
-            logical_size: node.logical_size(),
-            allocated_size: node.physical_size(),
+            path: output::unicode_path(&file.path)?,
+            logical_size: file.logical_size,
+            allocated_size: scanned
+                .tree
+                .node(file.node)
+                .and_then(|node| node.physical_size()),
         });
     }
-    files.sort_by(|left, right| {
-        right
-            .logical_size
-            .cmp(&left.logical_size)
-            .then_with(|| left.path.cmp(&right.path))
-    });
-    files.truncate(top);
     cancel.check()?;
     output::json(&LargeDocument {
         schema_version: 1,

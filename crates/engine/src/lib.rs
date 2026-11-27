@@ -3,6 +3,7 @@
 //! what they return; neither keeps its own copy of the rules.
 
 pub mod fast;
+pub mod large;
 pub mod probe;
 
 use std::collections::BTreeMap;

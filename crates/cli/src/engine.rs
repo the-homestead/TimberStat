@@ -42,16 +42,27 @@ impl Scanned {
 
 /// Scans `root` the way the GUI would: the drive's saved mode decides between the file table and
 /// a folder walk, through the shared engine.
+/// Shortest gap between two progress lines on stderr.
+const PROGRESS_LINE_GAP: std::time::Duration = std::time::Duration::from_millis(250);
+
 pub fn scan(root: &Path, cancel: &Cancellation) -> CliResult<Scanned> {
     cancel.check()?;
     let kind = shared::plan(root, drive_choice(root), None);
     eprintln!("scan: scanning {} ({})", root.display(), kind.label());
+    // Progress runs on the scan's coordinator thread; writing a line for every update slows
+    // the walk itself, so at most one line goes out per PROGRESS_LINE_GAP.
+    let mut last_line: Option<std::time::Instant> = None;
     let mut on_progress = |progress: ScanProgress| {
+        if last_line.is_some_and(|at| at.elapsed() < PROGRESS_LINE_GAP) {
+            return;
+        }
+        last_line = Some(std::time::Instant::now());
         eprintln!(
             "scan: {} entries, {} directories",
             progress.entries_visited, progress.directories_read
         );
     };
+    let scan_started = std::time::Instant::now();
     let output = match kind {
         ScanKind::Walk => shared::scan_walk(root, cancel.scan_token(), &mut on_progress),
         ScanKind::Fast => shared::scan_mft_or_walk(
@@ -65,6 +76,10 @@ pub fn scan(root: &Path, cancel: &Cancellation) -> CliResult<Scanned> {
         EngineError::Cancelled => CliError::cancelled(),
         EngineError::Failed(message) => CliError::failure(message),
     })?;
+    eprintln!(
+        "{}",
+        timberstat_core::timing::line("scan", scan_started.elapsed())
+    );
     if let Some(reason) = &output.report.fallback_reason {
         eprintln!("scan: {reason}; folder walk used instead");
     }

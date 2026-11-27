@@ -13,7 +13,7 @@ use timberstat_filesystem::{EntryKind, FileIdentity, FileTree, NewEntry, NodeId,
 use crate::{
     FileSystemScanner,
     live::{LiveHook, LiveState, emit_if_due, note_folder},
-    platform::{device_of, metadata_of, physical_of, platform_extras},
+    platform::{device_of, metadata_of, physical_of},
     types::{
         Cadence, CancelToken, ScanError, ScanMethod, ScanOptions, ScanOutput, ScanProgress,
         ScanReport,
@@ -91,7 +91,7 @@ fn scan_generic(
         name: root_name,
         kind: EntryKind::Directory,
         logical_size: 0,
-        physical_size: physical_of(&root_meta),
+        physical_size: physical_of(&root_meta, EntryKind::Directory),
         identity: None,
         hardlink_duplicate: false,
         unreadable: false,
@@ -103,6 +103,7 @@ fn scan_generic(
         seen_identities: HashSet::new(),
         directories_read: 0,
         root_device: device_of(&root_meta),
+        root_volume: root_volume(root, &root_meta),
         options,
     };
 
@@ -241,6 +242,8 @@ struct Coordinator<'a> {
     seen_identities: HashSet<FileIdentity>,
     directories_read: u64,
     root_device: Option<u64>,
+    /// Names the volume in each file's identity. Unix entries carry their own device.
+    root_volume: u64,
     options: &'a ScanOptions,
 }
 
@@ -304,72 +307,67 @@ impl Coordinator<'_> {
         raw: RawEntry,
         queued: &mut Vec<Job>,
     ) -> Result<(), ScanError> {
-        let md = &raw.md;
-        let file_type = md.file_type();
-        let kind = if file_type.is_symlink() {
-            EntryKind::Symlink
-        } else if file_type.is_dir() {
-            EntryKind::Directory
-        } else if file_type.is_file() {
-            EntryKind::File
-        } else {
-            EntryKind::Other
-        };
-        let logical_size = match kind {
-            EntryKind::File => md.len(),
-            // A symlink's own length is its target path, not file data, so it adds nothing.
-            EntryKind::Symlink => 0,
-            EntryKind::Directory | EntryKind::Other => 0,
-        };
-
-        #[cfg(windows)]
-        let facts = match raw.facts {
-            Some(Ok(facts)) => Some(facts),
-            Some(Err(source)) => {
-                // Physical size stays unknown for this entry; the subtree total says so.
-                self.report.push_issue(&raw.path, source);
-                None
+        let mut physical = raw.physical;
+        let mut identity = None;
+        let mut hardlink_duplicate = false;
+        if let Some(file_id) = raw.file_id {
+            let id = FileIdentity {
+                volume: raw.device.unwrap_or(self.root_volume),
+                file_id,
+            };
+            identity = Some(id);
+            // A later link to a file already charged takes no space of its own.
+            if !self.seen_identities.insert(id) {
+                hardlink_duplicate = true;
+                physical = Some(0);
+                self.report.hardlink_duplicates += 1;
             }
-            None => None,
-        };
-        #[cfg(not(windows))]
-        let facts: Option<crate::walk::PathFacts> = None;
-        let extras = platform_extras(
-            md,
-            kind,
-            facts,
-            self.root_device,
-            self.options,
-            &mut self.seen_identities,
-            &mut self.report,
-        );
-        let physical = if extras.hardlink_duplicate {
-            Some(0)
-        } else {
-            extras.physical
-        };
+        }
+        let mut descend = raw.kind == EntryKind::Directory;
+        if descend
+            && !self.options.cross_mount_points
+            && raw.device.is_some()
+            && raw.device != self.root_device
+        {
+            descend = false;
+            self.report.mount_points_skipped += 1;
+        }
 
         let child = self.tree.add_child(
             dir_id,
             NewEntry {
                 name: raw.name,
-                kind,
-                logical_size,
+                kind: raw.kind,
+                logical_size: raw.logical,
                 physical_size: physical,
-                identity: extras.identity,
-                hardlink_duplicate: extras.hardlink_duplicate,
+                identity,
+                hardlink_duplicate,
                 unreadable: false,
-                metadata: metadata_of(md),
+                metadata: raw.metadata,
             },
         )?;
 
-        if extras.descend {
+        if descend {
             queued.push(Job {
                 dir_id: child,
                 path: raw.path,
             });
         }
         Ok(())
+    }
+}
+
+/// The volume serial on Windows, read once per scan; the root's device on Unix.
+fn root_volume(root: &Path, root_meta: &fs::Metadata) -> u64 {
+    #[cfg(windows)]
+    {
+        let _ = root_meta;
+        timberstat_diskprobe::dir_list::volume_serial(root).unwrap_or(0)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = root;
+        device_of(root_meta).unwrap_or(0)
     }
 }
 

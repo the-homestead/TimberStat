@@ -1,8 +1,8 @@
 //! Convert a scanned tree into a review-only developer storage report.
 
 use std::{
-    collections::{BTreeMap, BTreeSet, HashSet},
-    path::Path,
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
 };
 
 use timberstat_filesystem::{EntryKind, FileTree, NodeId};
@@ -24,47 +24,49 @@ pub fn analyse(tree: &FileTree, scan_root: &Path) -> DevStorageReport {
 
 /// Analyse with explicit locations for deterministic synthetic-tree use.
 /// The tree must already be rolled up by the scanner. No disk traversal occurs.
+///
+/// One depth-first pass: each folder carries its own path, so a path is built once per folder
+/// and only for the few files a rule could match. A claimed folder (a build output, cache or
+/// known location) is one report item; its contents are only checked for unreadable entries.
 pub fn analyse_with_locations(
     tree: &FileTree,
     scan_root: &Path,
     locations: &DevLocationSet,
 ) -> DevStorageReport {
-    let index = TreeIndex::build(tree, scan_root);
-    let mut items = Vec::new();
-    let mut issues = Vec::new();
-    let mut claimed_nodes = HashSet::new();
-    let mut covered_locations = BTreeSet::new();
-
-    for id in tree.attached_ids() {
-        let node = index.node(id);
-        if node.is_unreadable() {
-            issues.push(ReportIssue {
-                kind: IssueKind::Unreadable,
-                path: index.path(id).to_path_buf(),
-                message: "the scanner could not completely read this location; its size may be incomplete".to_string(),
-            });
+    let index = TreeIndex::new(tree, scan_root);
+    let mut found = Found::default();
+    let mut pending: Vec<(NodeId, PathBuf)> = vec![(index.root(), scan_root.to_path_buf())];
+    while let Some((id, path)) = pending.pop() {
+        if index.node(id).is_unreadable() {
+            found.unreadable(path.clone());
         }
-        if claimed_nodes.contains(&id) {
+        if classify_directory(&index, id, &path, locations, &mut found) {
+            for below in index.unreadable_below(id) {
+                found.unreadable(index.path_of(below));
+            }
             continue;
         }
-        match node.kind() {
-            EntryKind::Directory => classify_directory(
-                &index,
-                id,
-                locations,
-                &mut items,
-                &mut claimed_nodes,
-                &mut covered_locations,
-            ),
-            EntryKind::File => {
-                if let Some(item) = classify_file(&index, id, locations, &mut covered_locations) {
-                    items.push(item);
+        for child in index.children(id) {
+            let node = index.node(child);
+            match node.kind() {
+                EntryKind::Directory => pending.push((child, path.join(node.name()))),
+                kind => {
+                    if node.is_unreadable() {
+                        found.unreadable(path.join(node.name()));
+                    }
+                    if kind == EntryKind::File {
+                        classify_file(&index, child, &path, locations, &mut found);
+                    }
                 }
             }
-            EntryKind::Symlink | EntryKind::Other => {}
         }
     }
 
+    let Found {
+        mut items,
+        mut issues,
+        covered_locations,
+    } = found;
     for (position, location) in locations.locations().iter().enumerate() {
         if !covered_locations.contains(&position) {
             issues.push(ReportIssue {
@@ -89,7 +91,7 @@ pub fn analyse_with_locations(
             .then_with(|| left.kind.cmp(&right.kind))
     });
     let category_totals = category_totals(&items);
-    let directory_distribution = directory_distribution(&index, tree.root());
+    let directory_distribution = directory_distribution(&index);
     DevStorageReport {
         scan_root: scan_root.to_path_buf(),
         items,
@@ -100,19 +102,40 @@ pub fn analyse_with_locations(
     }
 }
 
+/// What the pass has found so far.
+#[derive(Default)]
+struct Found {
+    items: Vec<InsightItem>,
+    issues: Vec<ReportIssue>,
+    covered_locations: BTreeSet<usize>,
+}
+
+impl Found {
+    fn unreadable(&mut self, path: PathBuf) {
+        self.issues.push(ReportIssue {
+            kind: IssueKind::Unreadable,
+            path,
+            message:
+                "the scanner could not completely read this location; its size may be incomplete"
+                    .to_string(),
+        });
+    }
+}
+
+/// Classifies one folder. Returns true when the folder is claimed as a single item, so the
+/// pass does not look inside it again.
 fn classify_directory(
     index: &TreeIndex<'_>,
     id: NodeId,
+    path: &Path,
     locations: &DevLocationSet,
-    items: &mut Vec<InsightItem>,
-    claimed_nodes: &mut HashSet<NodeId>,
-    covered_locations: &mut BTreeSet<usize>,
-) {
-    let path = index.path(id);
+    found: &mut Found,
+) -> bool {
     if index.has_marker(id, ".git") {
-        items.push(directory_item(
+        found.items.push(directory_item(
             index,
             id,
+            path,
             Category::GitRepositories,
             "directory contains a .git directory or worktree file; repository size is informational".to_string(),
             true,
@@ -120,37 +143,39 @@ fn classify_directory(
     }
 
     if let Some((position, location)) = locations.directory_match(path) {
-        covered_locations.insert(position);
-        items.push(directory_item(
+        found.covered_locations.insert(position);
+        found.items.push(directory_item(
             index,
             id,
+            path,
             location.role.category(),
             format!("inside or at {}", location.label),
             false,
         ));
-        claimed_nodes.extend(index.subtree(id));
-        return;
+        return true;
     }
 
-    let Some((category, reason)) = directory_match(index, id) else {
-        return;
+    let Some((category, reason)) = directory_match(index, id, path) else {
+        return false;
     };
-    items.push(directory_item(index, id, category, reason, false));
     // A detected build/cache root is one atomic report item. Nested output is
     // sized by that root rather than emitted again as duplicate candidates.
-    claimed_nodes.extend(index.subtree(id));
+    found
+        .items
+        .push(directory_item(index, id, path, category, reason, false));
+    true
 }
 
-fn directory_match(index: &TreeIndex<'_>, id: NodeId) -> Option<(Category, String)> {
+fn directory_match(index: &TreeIndex<'_>, id: NodeId, path: &Path) -> Option<(Category, String)> {
     let node = index.node(id);
-    let name = patterns::lower(node.name());
-    if name == "node_modules" {
+    let name = node.name();
+    if patterns::name_is(name, "node_modules") {
         return Some((
             Category::NodeModules,
             "directory is named node_modules".to_string(),
         ));
     }
-    if name == "target"
+    if patterns::name_is(name, "target")
         && index.has_file_marker(id, "CACHEDIR.TAG")
         && node
             .parent()
@@ -173,19 +198,19 @@ fn directory_match(index: &TreeIndex<'_>, id: NodeId) -> Option<(Category, Strin
             "directory contains CMakeCache.txt".to_string(),
         ));
     }
-    if patterns::is_yarn_project_cache(index.path(id)) {
+    if patterns::is_yarn_project_cache(path) {
         return Some((
             Category::YarnCaches,
             "directory is the cache inside a .yarn directory".to_string(),
         ));
     }
-    if patterns::is_visual_studio_directory(node.name()) && index.has_visual_studio_context(id) {
+    if patterns::is_visual_studio_directory(name) && index.has_visual_studio_context(id) {
         return Some((
             Category::VisualStudioBuildArtifacts,
             "Visual Studio output directory with a solution or project marker in its parent or grandparent".to_string(),
         ));
     }
-    if patterns::is_rust_artifact_directory(node.name()) && index.contains_rust_artifact(id) {
+    if patterns::is_rust_artifact_directory(name) && index.contains_rust_artifact(id) {
         return Some((
             Category::RustBuildArtifacts,
             "Rust build-output directory contains .rlib or .rmeta artifacts and is outside a recognized Cargo target".to_string(),
@@ -194,54 +219,62 @@ fn directory_match(index: &TreeIndex<'_>, id: NodeId) -> Option<(Category, Strin
     None
 }
 
+/// Classifies one file in `dir`. The file's path is built only when a rule matched or a
+/// path rule could: known file locations and Docker/WSL disks are checked by name first.
 fn classify_file(
     index: &TreeIndex<'_>,
     id: NodeId,
+    dir: &Path,
     locations: &DevLocationSet,
-    covered_locations: &mut BTreeSet<usize>,
-) -> Option<InsightItem> {
-    let node = index.node(id);
-    let path = index.path(id);
-    if let Some((position, location)) = locations.file_match(path) {
-        covered_locations.insert(position);
-        return Some(file_item(
-            index,
-            id,
-            location.role.category(),
-            format!("exactly matches {}", location.label),
-        ));
+    found: &mut Found,
+) {
+    let name = index.node(id).name();
+    if locations.may_name_file(name) || patterns::extension_in(name, &["vhdx"]) {
+        let path = dir.join(name);
+        if let Some((position, location)) = locations.file_match(&path) {
+            found.covered_locations.insert(position);
+            let reason = format!("exactly matches {}", location.label);
+            let category = location.role.category();
+            found
+                .items
+                .push(file_item(index, id, path, category, reason));
+            return;
+        }
+        if patterns::is_docker_or_wsl_disk(&path) {
+            found.items.push(file_item(
+                index,
+                id,
+                path,
+                Category::DockerStorage,
+                "VHDX path has Docker Desktop or WSL package markers; size is read from the scan only"
+                    .to_string(),
+            ));
+            return;
+        }
     }
-    if patterns::is_docker_or_wsl_disk(path) {
-        return Some(file_item(
+    if patterns::is_vm_image(name) {
+        found.items.push(file_item(
             index,
             id,
-            Category::DockerStorage,
-            "VHDX path has Docker Desktop or WSL package markers; size is read from the scan only"
-                .to_string(),
-        ));
-    }
-    if patterns::is_vm_image(node.name()) {
-        return Some(file_item(
-            index,
-            id,
+            dir.join(name),
             Category::VmImages,
             "file has a virtual-machine disk extension".to_string(),
         ));
-    }
-    if patterns::is_rust_artifact(node.name()) {
-        return Some(file_item(
+    } else if patterns::is_rust_artifact(name) {
+        found.items.push(file_item(
             index,
             id,
+            dir.join(name),
             Category::RustBuildArtifacts,
             "standalone .rlib or .rmeta Rust build artifact".to_string(),
         ));
     }
-    None
 }
 
 fn directory_item(
     index: &TreeIndex<'_>,
     id: NodeId,
+    path: &Path,
     category: Category,
     reason: String,
     informational: bool,
@@ -250,7 +283,7 @@ fn directory_item(
     let allocated = totals.physical_known.then_some(totals.physical);
     make_item(
         id,
-        index,
+        path.to_path_buf(),
         category,
         reason,
         totals.logical,
@@ -259,11 +292,17 @@ fn directory_item(
     )
 }
 
-fn file_item(index: &TreeIndex<'_>, id: NodeId, category: Category, reason: String) -> InsightItem {
+fn file_item(
+    index: &TreeIndex<'_>,
+    id: NodeId,
+    path: PathBuf,
+    category: Category,
+    reason: String,
+) -> InsightItem {
     let node = index.node(id);
     make_item(
         id,
-        index,
+        path,
         category,
         reason,
         node.logical_size(),
@@ -274,7 +313,7 @@ fn file_item(index: &TreeIndex<'_>, id: NodeId, category: Category, reason: Stri
 
 fn make_item(
     id: NodeId,
-    index: &TreeIndex<'_>,
+    path: PathBuf,
     category: Category,
     reason: String,
     logical: u64,
@@ -291,7 +330,7 @@ fn make_item(
     };
     InsightItem {
         category,
-        path: index.path(id).to_path_buf(),
+        path,
         node_id: id,
         reason,
         logical_size: logical,
@@ -317,14 +356,15 @@ fn category_totals(items: &[InsightItem]) -> BTreeMap<Category, CategoryTotal> {
     totals
 }
 
-fn directory_distribution(index: &TreeIndex<'_>, root: NodeId) -> Vec<DirectoryDistribution> {
+fn directory_distribution(index: &TreeIndex<'_>) -> Vec<DirectoryDistribution> {
     let mut distribution: Vec<_> = index
-        .children(root)
+        .children(index.root())
         .filter(|id| index.node(*id).kind() == EntryKind::Directory)
         .map(|id| {
-            let totals = index.node(id).totals();
+            let node = index.node(id);
+            let totals = node.totals();
             DirectoryDistribution {
-                path: index.path(id).to_path_buf(),
+                path: index.scan_root().join(node.name()),
                 logical_size: totals.logical,
                 allocated_size: totals.physical_known.then_some(totals.physical),
                 complete: totals.complete,

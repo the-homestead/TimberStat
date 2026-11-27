@@ -3,7 +3,7 @@
 //! and the folders that hold the most developer data. It is read only. Nothing here deletes,
 //! moves or marks a file, and the review queue is a list to check, not a list to remove.
 
-use gpui_kit::component::*;
+use gpui_kit::component::{tooltip::Tooltip, *};
 use gpui_kit::*;
 use timberstat_core::workspace::WidgetKind;
 use timberstat_dev_storage::{
@@ -19,6 +19,18 @@ const MAX_ROWS: usize = 6;
 /// The widget body for the scanned tree, from the report cached when the tree was installed.
 pub(super) fn body(shell: &Shell, p: Palette) -> Div {
     let Some(report) = shell.dev_storage.as_deref() else {
+        if shell.dev_storage_task.is_some() {
+            return div()
+                .size_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(message_block(
+                    "Analysing developer storage",
+                    "Reading the scanned tree for repositories, build output and caches. Nothing on disk is opened.",
+                    p,
+                ));
+        }
         return empty_state::no_tree(WidgetKind::DevStorage, shell.is_scanning());
     };
     if report.items.is_empty() {
@@ -41,11 +53,13 @@ pub(super) fn body(shell: &Shell, p: Palette) -> Div {
         .child(categories(report, p))
         .child(item_list(
             "Largest repositories",
+            "dev-repo",
             &report.largest_repositories(MAX_ROWS),
             p,
         ))
         .child(item_list(
             "Largest build artifacts",
+            "dev-build",
             &report.largest_build_artifacts(MAX_ROWS),
             p,
         ))
@@ -121,8 +135,8 @@ fn categories(report: &DevStorageReport, p: Palette) -> Div {
     section
 }
 
-/// A titled list of inventory items, each with its size and reason. Empty lists say so.
-fn item_list(title: &str, items: &[&InsightItem], p: Palette) -> Div {
+/// A titled list of inventory items, each with its name, size and path. Empty lists say so.
+fn item_list(title: &str, key: &'static str, items: &[&InsightItem], p: Palette) -> Div {
     let mut section = div()
         .v_flex()
         .gap_1()
@@ -132,7 +146,7 @@ fn item_list(title: &str, items: &[&InsightItem], p: Palette) -> Div {
         return section.child(caption("None found.".to_string(), p));
     }
     for item in items {
-        section = section.child(item_row(item, item.logical_size, p));
+        section = section.child(item_row(key, item, item.logical_size, p));
     }
     section
 }
@@ -154,15 +168,17 @@ fn candidates(report: &DevStorageReport, p: Palette) -> Div {
         return section.child(caption("No candidates found.".to_string(), p));
     }
     for item in queue.iter().take(MAX_ROWS) {
-        section = section.child(item_row(item, item.reclaimable_size, p).child(caption(
-            format!(
-                "{} · risk: {} · {}",
-                item.category.label(),
-                item.risk.text,
-                item.action.label()
-            ),
-            p,
-        )));
+        section = section.child(
+            item_row("dev-candidate", item, item.reclaimable_size, p).child(caption(
+                format!(
+                    "{} · risk: {} · {}",
+                    item.category.label(),
+                    item.risk.text,
+                    item.action.label()
+                ),
+                p,
+            )),
+        );
     }
     if queue.len() > MAX_ROWS {
         section = section.child(caption(
@@ -205,15 +221,22 @@ fn directories(report: &DevStorageReport, p: Palette) -> Div {
     section
 }
 
-/// One item: its path with the size on the right, and its reason beneath.
-fn item_row(item: &InsightItem, bytes: u64, p: Palette) -> Div {
-    row(
-        item.path.display().to_string(),
-        format_bytes(bytes),
-        None,
-        p,
-    )
-    .child(caption(item.reason.clone(), p))
+/// One item: its folder or file name with the size on the right, its full path beneath, and
+/// the rule that matched it on hover. `key` keeps element ids apart between lists, since one
+/// folder can show in several.
+fn item_row(key: &'static str, item: &InsightItem, bytes: u64, p: Palette) -> Stateful<Div> {
+    let name = item.path.file_name().map_or_else(
+        || item.path.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    );
+    let reason = SharedString::from(item.reason.clone());
+    div()
+        .id((key, item.node_id.index()))
+        .v_flex()
+        .w_full()
+        .child(row(name, format_bytes(bytes), None, p))
+        .child(caption(item.path.display().to_string(), p))
+        .tooltip(move |window, cx| Tooltip::new(reason.clone()).build(window, cx))
 }
 
 /// A label that truncates, a value on the right, and an optional muted detail after it.

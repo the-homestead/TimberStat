@@ -9,8 +9,8 @@
 
 /// `Some(true)` for a spinning disk, `Some(false)` for a device without seek penalty (SSD),
 /// `None` when the drive cannot be asked, or on systems without this query.
+pub mod dir_list;
 pub mod elevate;
-pub mod file_facts;
 pub mod usn;
 
 pub fn seek_penalty(letter: char) -> Option<bool> {

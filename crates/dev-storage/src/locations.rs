@@ -107,6 +107,14 @@ impl DevLocationSet {
     /// Longest known directory prefix. This also classifies a scan root inside
     /// a known cache, without probing the cache outside the scanned tree.
     pub(crate) fn directory_match(&self, path: &Path) -> Option<(usize, &KnownLocation)> {
+        // Most folders sit on a drive no known location is on; rule those out before building
+        // the normalised path, which costs an allocation per folder.
+        let on_a_known_root = self.locations.iter().any(|location| {
+            location.kind == LocationKind::Directory && same_root(path, &location.match_path)
+        });
+        if !on_a_known_root {
+            return None;
+        }
         let needle = normalise_for_match(path);
         self.locations
             .iter()
@@ -114,6 +122,21 @@ impl DevLocationSet {
             .filter(|(_, location)| location.kind == LocationKind::Directory)
             .filter(|(_, location)| starts_with_components(&needle, &location.match_path))
             .max_by_key(|(_, location)| location.match_path.components().count())
+    }
+
+    /// True when a known file location has this file name, so the caller builds the full
+    /// path only for files that could match.
+    pub(crate) fn may_name_file(&self, name: &std::ffi::OsStr) -> bool {
+        self.locations.iter().any(|location| {
+            location.kind == LocationKind::File
+                && location.display_path.file_name().is_some_and(|known| {
+                    known == name
+                        || known
+                            .to_str()
+                            .zip(name.to_str())
+                            .is_some_and(|(known, name)| known.eq_ignore_ascii_case(name))
+                })
+        })
     }
 
     pub(crate) fn file_match(&self, path: &Path) -> Option<(usize, &KnownLocation)> {
@@ -283,6 +306,21 @@ impl DevLocationSet {
 
 #[cfg(target_os = "linux")]
 use std::env;
+
+/// True when both paths start with the same root (drive or share), ignoring ASCII case.
+fn same_root(left: &Path, right: &Path) -> bool {
+    match (left.components().next(), right.components().next()) {
+        (Some(left), Some(right)) => {
+            let (left, right) = (left.as_os_str(), right.as_os_str());
+            left == right
+                || left
+                    .to_str()
+                    .zip(right.to_str())
+                    .is_some_and(|(left, right)| left.eq_ignore_ascii_case(right))
+        }
+        _ => false,
+    }
+}
 
 fn starts_with_components(path: &Path, prefix: &Path) -> bool {
     let mut path_components = path.components();

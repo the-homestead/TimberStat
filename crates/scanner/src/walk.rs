@@ -1,6 +1,10 @@
 //! Worker-side directory listing. Workers read directories and hand back plain
 //! data; the coordinator in `generic.rs` owns the tree, the hard-link set and the
 //! report, so nothing here needs locks.
+//!
+//! On Windows a folder is read in bulk (`diskprobe::dir_list`): one handle, batches of
+//! entries that already carry on-disk size and file ID, and no file is ever opened. File
+//! systems that cannot answer that listing, and every other platform, use `std::fs`.
 
 use std::ffi::OsStr;
 use std::{
@@ -9,22 +13,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use timberstat_filesystem::{FileIdentity, NodeId};
+use timberstat_filesystem::{EntryKind, Metadata, NodeId};
 
-use crate::types::{CancelToken, ScanOptions};
-
-/// Windows storage facts for one regular file, read by the worker that listed its folder so
-/// the coordinator never opens files itself.
-#[derive(Debug, Clone, Copy)]
-#[cfg_attr(not(windows), allow(dead_code))]
-pub struct PathFacts {
-    /// `(volume serial, file index)`: the same value for every hard link to one file.
-    pub identity: FileIdentity,
-    /// Hard links to the file, including this one.
-    pub links: u32,
-    /// Bytes allocated on disk for the file.
-    pub allocated: u64,
-}
+use crate::{
+    platform::{device_of, file_id_of, metadata_of, physical_of},
+    types::{CancelToken, ScanOptions},
+};
 
 /// One directory to list, and the tree node its children will hang from.
 pub struct Job {
@@ -32,47 +26,21 @@ pub struct Job {
     pub path: PathBuf,
 }
 
-/// One entry from a directory listing. `path` is filled for directories, and for a file whose
-/// Windows facts failed (so the coordinator can name it in an issue).
+/// One entry from a directory listing, already reduced to what the tree stores.
 pub struct RawEntry {
     pub name: OsString,
+    /// Filled only for directories, which the coordinator queues.
     pub path: PathBuf,
-    /// Taken without following links, so symlinks report their own metadata.
-    pub md: fs::Metadata,
-    /// Windows only, for regular files: identity, link count and allocation. Absent elsewhere,
-    /// so the unix entry stays as small as it was.
-    #[cfg(windows)]
-    pub facts: Option<io::Result<PathFacts>>,
-}
-
-/// Reads the platform facts a worker can gather without the coordinator. Only regular files
-/// are opened; directories, symlinks and special entries are never opened.
-#[cfg(windows)]
-fn windows_facts(
-    md: &fs::Metadata,
-    path: impl FnOnce() -> PathBuf,
-) -> Option<io::Result<PathFacts>> {
-    if !md.is_file() {
-        return None;
-    }
-    Some(
-        timberstat_diskprobe::file_facts::file_facts(&path()).map(|facts| PathFacts {
-            identity: FileIdentity {
-                volume: facts.volume_serial,
-                file_id: facts.file_index,
-            },
-            links: facts.links,
-            allocated: facts.allocated,
-        }),
-    )
-}
-
-#[cfg(not(windows))]
-fn windows_facts(
-    _md: &fs::Metadata,
-    _path: impl FnOnce() -> PathBuf,
-) -> Option<io::Result<PathFacts>> {
-    None
+    pub kind: EntryKind,
+    pub logical: u64,
+    /// Bytes on disk. `None` when the listing could not measure them.
+    pub physical: Option<u64>,
+    pub metadata: Metadata,
+    /// The ID every hard link to this file shares. Set on Windows for every file (the bulk
+    /// listing carries no link count), and on Unix for files with more than one link.
+    pub file_id: Option<u64>,
+    /// The file system this entry lives on (Unix), so the walk can stay on one.
+    pub device: Option<u64>,
 }
 
 pub enum Item {
@@ -98,83 +66,150 @@ pub struct Listing {
 /// coordinator never waits on a result that will not come.
 pub fn list_directory(job: Job, options: &ScanOptions, cancel: &CancelToken) -> Listing {
     let Job { dir_id, path } = job;
-    if cancel.is_cancelled() {
-        return Listing {
-            dir_id,
-            dir_path: path,
-            skipped: 0,
-            items: Ok(Vec::new()),
-        };
-    }
-    let listing = match fs::read_dir(&path) {
-        Ok(listing) => listing,
-        Err(source) => {
-            return Listing {
-                dir_id,
-                dir_path: path,
-                skipped: 0,
-                items: Err(source),
-            };
-        }
-    };
-
     let mut items = Vec::new();
     let mut skipped = 0;
-    for item in listing {
+    let result = if cancel.is_cancelled() {
+        Ok(())
+    } else {
+        list_into(&path, options, &mut items, &mut skipped)
+    };
+    Listing {
+        dir_id,
+        dir_path: path,
+        skipped,
+        items: result.map(|()| items),
+    }
+}
+
+/// True when an exclusion drops this entry. `path` is built only when a path exclusion needs it.
+fn excluded(dir: &Path, name: &OsStr, is_file: bool, options: &ScanOptions) -> bool {
+    (!options.exclude.is_empty() && is_excluded(&dir.join(name), &options.exclude))
+        || is_skipped_name(name, &options.skip_names)
+        || (is_file && is_excluded_extension(name, &options.exclude_extensions))
+}
+
+#[cfg(windows)]
+fn list_into(
+    dir: &Path,
+    options: &ScanOptions,
+    items: &mut Vec<Item>,
+    skipped: &mut u64,
+) -> io::Result<()> {
+    use timberstat_diskprobe::dir_list::{self, ATTRIBUTE_READONLY};
+
+    let bulk = dir_list::read_dir(dir, |entry| {
+        let kind = if entry.is_link() {
+            EntryKind::Symlink
+        } else if entry.is_dir() {
+            EntryKind::Directory
+        } else {
+            EntryKind::File
+        };
+        if excluded(dir, &entry.name, kind == EntryKind::File, options) {
+            *skipped += 1;
+            return;
+        }
+        let is_file = kind == EntryKind::File;
+        items.push(Item::Entry(RawEntry {
+            path: if kind == EntryKind::Directory {
+                dir.join(&entry.name)
+            } else {
+                PathBuf::new()
+            },
+            kind,
+            logical: if is_file { entry.size } else { 0 },
+            // Folders and links hold no file data of their own.
+            physical: Some(if is_file { entry.allocated } else { 0 }),
+            metadata: Metadata {
+                modified_unix_secs: entry.modified_unix_secs,
+                readonly: entry.attributes & ATTRIBUTE_READONLY != 0,
+                unix_mode: None,
+                windows_attributes: Some(entry.attributes),
+            },
+            file_id: is_file.then_some(entry.file_id),
+            device: None,
+            name: entry.name,
+        }));
+    });
+    match bulk {
+        Err(error) if error.kind() == io::ErrorKind::Unsupported => {
+            list_std(dir, options, items, skipped)
+        }
+        other => other,
+    }
+}
+
+#[cfg(not(windows))]
+fn list_into(
+    dir: &Path,
+    options: &ScanOptions,
+    items: &mut Vec<Item>,
+    skipped: &mut u64,
+) -> io::Result<()> {
+    list_std(dir, options, items, skipped)
+}
+
+/// Lists `dir` through `std::fs`: every entry on Unix, and on Windows the file systems the
+/// bulk listing does not support.
+fn list_std(
+    dir: &Path,
+    options: &ScanOptions,
+    items: &mut Vec<Item>,
+    skipped: &mut u64,
+) -> io::Result<()> {
+    for item in fs::read_dir(dir)? {
         let entry = match item {
             Ok(entry) => entry,
             Err(source) => {
                 items.push(Item::Failed {
-                    path: path.clone(),
+                    path: dir.to_path_buf(),
                     source,
                 });
                 continue;
             }
         };
-        // Only build the path when an exclusion needs it; most entries never need one.
-        if !options.exclude.is_empty() && is_excluded(&entry.path(), &options.exclude) {
-            skipped += 1;
-            continue;
-        }
-        if is_skipped_name(&entry.file_name(), &options.skip_names) {
-            skipped += 1;
-            continue;
-        }
-        match entry.metadata() {
-            Ok(md) => {
-                if md.is_file()
-                    && is_excluded_extension(&entry.file_name(), &options.exclude_extensions)
-                {
-                    skipped += 1;
-                    continue;
-                }
-                let facts = windows_facts(&md, || entry.path());
-                let facts_failed = matches!(facts, Some(Err(_)));
-                let child_path = if md.is_dir() || facts_failed {
-                    entry.path()
-                } else {
-                    PathBuf::new()
-                };
-                items.push(Item::Entry(RawEntry {
-                    name: entry.file_name(),
-                    path: child_path,
-                    md,
-                    #[cfg(windows)]
-                    facts,
-                }));
+        let name = entry.file_name();
+        let md = match entry.metadata() {
+            Ok(md) => md,
+            Err(source) => {
+                items.push(Item::Failed {
+                    path: entry.path(),
+                    source,
+                });
+                continue;
             }
-            Err(source) => items.push(Item::Failed {
-                path: entry.path(),
-                source,
-            }),
+        };
+        let file_type = md.file_type();
+        let kind = if file_type.is_symlink() {
+            EntryKind::Symlink
+        } else if file_type.is_dir() {
+            EntryKind::Directory
+        } else if file_type.is_file() {
+            EntryKind::File
+        } else {
+            EntryKind::Other
+        };
+        if excluded(dir, &name, kind == EntryKind::File, options) {
+            *skipped += 1;
+            continue;
         }
+        items.push(Item::Entry(RawEntry {
+            path: if kind == EntryKind::Directory {
+                entry.path()
+            } else {
+                PathBuf::new()
+            },
+            kind,
+            // A symlink's own length is its target path, not file data, so it adds nothing.
+            logical: if kind == EntryKind::File { md.len() } else { 0 },
+            physical: physical_of(&md, kind),
+            metadata: metadata_of(&md),
+            file_id: file_id_of(&md, kind),
+            device: device_of(&md),
+            name,
+        }));
     }
-    Listing {
-        dir_id,
-        dir_path: path,
-        skipped,
-        items: Ok(items),
-    }
+    Ok(())
 }
 
 /// True when `name` is one of the skipped folder names. NTFS names ignore ASCII case.
