@@ -4,6 +4,7 @@ mod actions;
 mod duplicates;
 mod duplicates_view;
 mod empty_state;
+mod export_view;
 mod extensions_view;
 #[path = "../fileops_ui/mod.rs"]
 mod fileops_ui;
@@ -41,7 +42,7 @@ use gpui_kit::Subscription;
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::tree::TreeState;
 use gpui_kit::*;
-use timberstat_core::workspace::WorkspaceLayout;
+use timberstat_core::{view_depth::clamp_view_depth, workspace::WorkspaceLayout};
 use timberstat_filesystem::{FileTree, NodeId};
 use timberstat_ntfs::{SummaryProgress, VolumeSummary};
 use timberstat_scanner::CancelToken;
@@ -50,6 +51,8 @@ use crate::{explore::Basis, scan::ScanSummary, search::Query};
 use workspace::DragStart;
 
 const PROGRESS_REFRESH: Duration = Duration::from_millis(200);
+/// How many zoom steps either way the graph header can move the detail level.
+const ZOOM_STEPS: i32 = 3;
 
 /// What the window is showing.
 pub enum Phase {
@@ -102,6 +105,13 @@ pub struct Shell {
     sunburst_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     sunburst_hover: Option<(NodeId, Point<Pixels>)>,
     basis: Basis,
+    /// Sunburst rings and treemap depth from the config, before zoom is applied.
+    rings_base: u32,
+    depth_base: u32,
+    /// Detail steps the zoom control has moved from the configured depth.
+    zoom: i32,
+    /// Result of the last export or refresh, shown on the tree status line.
+    view_note: Option<String>,
     /// Recomputed only when the focus, basis or tree changes, never per frame.
     extension_totals: Arc<Vec<crate::extensions::ExtensionTotal>>,
     ui_scale: f32,
@@ -128,6 +138,11 @@ pub struct Shell {
     dup: duplicates::DupUi,
 }
 
+/// A base count moved by `zoom` steps, never below one level.
+fn stepped(base: u32, zoom: i32) -> u32 {
+    (base as i32 + zoom).max(1) as u32
+}
+
 impl Shell {
     pub fn new(
         volumes: Vec<PathBuf>,
@@ -135,6 +150,8 @@ impl Shell {
         layout: WorkspaceLayout,
         ui_scale: f32,
         drive_modes: std::collections::BTreeMap<String, timberstat_core::scan_mode::ScanModeChoice>,
+        sunburst_rings: u32,
+        treemap_depth: u32,
     ) -> Self {
         let (workspaces, layout) = workspace_manager::WorkspaceUi::restore(layout);
         Self {
@@ -142,6 +159,10 @@ impl Shell {
             phase: Phase::Idle,
             fast_mode: false,
             drive_modes,
+            rings_base: clamp_view_depth(sunburst_rings),
+            depth_base: clamp_view_depth(treemap_depth),
+            zoom: 0,
+            view_note: None,
             hdd_cache: Default::default(),
             log_dir,
             tree: None,
@@ -243,11 +264,52 @@ impl Shell {
         cx.notify();
     }
 
+    /// Rings the sunburst draws now: the configured count moved by the zoom step.
+    pub fn rings_now(&self) -> u32 {
+        clamp_view_depth(stepped(self.rings_base, self.zoom))
+    }
+
+    /// Levels of folders the treemap nests now: the configured depth moved by the zoom step.
+    pub fn depth_now(&self) -> u32 {
+        clamp_view_depth(stepped(self.depth_base, self.zoom))
+    }
+
+    /// Moves the detail level by `step`, never past `ZOOM_STEPS` either way.
+    pub fn zoom_by(&mut self, step: i32, cx: &mut Context<Self>) {
+        let next = (self.zoom + step).clamp(-ZOOM_STEPS, ZOOM_STEPS);
+        if next != self.zoom {
+            self.zoom = next;
+            self.sunburst_hover = None;
+            cx.notify();
+        }
+    }
+
+    /// Rebuilds every view from the tree already in memory. Nothing is scanned: the focus
+    /// returns to the root if its folder is gone, the search re-runs, and the Files tree and
+    /// extension totals are rebuilt.
+    pub fn refresh_view(&mut self, cx: &mut Context<Self>) {
+        let Some(files) = self.tree.clone() else {
+            return;
+        };
+        if files.node(self.focus).is_none() {
+            self.focus = NodeId::ROOT;
+        }
+        self.selected = self.selected.filter(|node| files.node(*node).is_some());
+        let text = self.query.text().to_string();
+        self.query = Query::new(&text, Some(files.as_ref()));
+        self.refresh_tree_state(cx);
+        self.refresh_extensions();
+        self.sunburst_hover = None;
+        self.view_note = Some("views refreshed from the scan in memory".to_string());
+        cx.notify();
+    }
+
     pub fn sunburst_pointer(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let hover = match (self.sunburst_bounds.get(), self.tree.as_deref()) {
             (Some(bounds), Some(files)) => {
-                let arcs = rings::sunburst_arcs(files, self.focus, self.basis);
-                rings::sunburst_hit(&arcs, bounds, position)
+                let levels = self.rings_now();
+                let arcs = rings::sunburst_arcs(files, self.focus, self.basis, levels);
+                rings::sunburst_hit(&arcs, bounds, position, levels)
                     .map(|node| (node, position - bounds.origin))
             }
             _ => None,

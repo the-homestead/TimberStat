@@ -53,8 +53,9 @@ impl Shell {
     fn sunburst_node_at(&self, at: Point<Pixels>) -> Option<NodeId> {
         let bounds = self.sunburst_bounds.get()?;
         let files = self.tree.as_deref()?;
-        let arcs = rings::sunburst_arcs(files, self.focus, self.basis);
-        rings::sunburst_hit(&arcs, bounds, at)
+        let levels = self.rings_now();
+        let arcs = rings::sunburst_arcs(files, self.focus, self.basis, levels);
+        rings::sunburst_hit(&arcs, bounds, at, levels)
     }
 
     pub fn sunburst_click(

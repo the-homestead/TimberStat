@@ -75,6 +75,8 @@ fn main() -> Result<()> {
             theme::log_mode_changes(cx);
             let ui_scale = app_config.ui_scale;
             let drive_modes = app_config.drive_modes.clone();
+            let sunburst_rings = app_config.sunburst_rings;
+            let treemap_depth = app_config.treemap_depth;
 
             if let Err(error) = gpui_kit::open_window(
                 WindowOptions {
@@ -94,6 +96,8 @@ fn main() -> Result<()> {
                             layout.clone(),
                             ui_scale,
                             drive_modes.clone(),
+                            sunburst_rings,
+                            treemap_depth,
                         )
                     })
                 },

@@ -4,9 +4,10 @@
 
 use gpui_kit::component::{tooltip::Tooltip, *};
 use gpui_kit::*;
+use timberstat_core::workspace::WidgetKind;
 use timberstat_filesystem::{FileTree, NodeId};
 
-use super::{Shell, views::breadcrumb, widgets::*};
+use super::{Shell, views::graph_header, widgets::*};
 use crate::{
     explore::Basis,
     scan::format_bytes,
@@ -30,14 +31,21 @@ pub struct Look<'a> {
     pub query: &'a Query,
     pub selected: Option<NodeId>,
     pub tooltips: bool,
+    /// Rings the sunburst draws, from the config and the zoom step.
+    pub rings: u32,
+    /// Levels of folders the treemap nests, from the config and the zoom step.
+    pub depth: u32,
+    /// The zoom step the user is at, shown in the graph header.
+    pub zoom: i32,
     /// The room inside the widget body; the graph sizes itself to fit it.
     pub room: super::widget_bodies::Room,
 }
 
-fn limits(basis: Basis) -> Limits {
+/// How far the treemap nests and how much it draws for `basis` at `depth` levels.
+pub(super) fn limits(basis: Basis, depth: u32) -> Limits {
     Limits {
         basis,
-        depth: 3,
+        depth,
         children: 40,
         min_share: 0.0008,
     }
@@ -54,7 +62,7 @@ pub fn treemap_page(
     // The breadcrumb and gap take the top; the board gets the rest of the widget.
     let board_h = (room.h - CRUMB_PX).max(40.0);
     let aspect = (room.w.max(40.0) / board_h).clamp(0.25, 8.0);
-    let tiles = tiles::nested(files, focus, aspect as _, limits(look.basis));
+    let tiles = tiles::nested(files, focus, aspect as _, limits(look.basis, look.depth));
     let board = div()
         .relative()
         .w_full()
@@ -68,7 +76,14 @@ pub fn treemap_page(
     div()
         .v_flex()
         .gap_3()
-        .child(breadcrumb(files, focus, handle.clone(), p))
+        .child(graph_header(
+            files,
+            focus,
+            handle.clone(),
+            p,
+            WidgetKind::Treemap,
+            look.zoom,
+        ))
         .child(board)
 }
 

@@ -10,6 +10,7 @@ pub mod layout_resize;
 pub mod logging;
 pub mod scan_mode;
 pub mod timing;
+pub mod view_depth;
 pub mod workspace;
 
 pub use config::{AppConfig, ThemePreference};

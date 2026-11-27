@@ -157,6 +157,11 @@ fn tree_status(shell: &Shell, p: Palette, count: Option<usize>) -> Div {
     if !available && !status.is_empty() {
         status.push_str(" · on-disk sizes need a Fast scan");
     }
+    // The last export or refresh reports here, on the line the user already reads.
+    if let Some(note) = &shell.view_note {
+        status.push_str(" · ");
+        status.push_str(note);
+    }
     // One line. The scan text gives way first and ends in an ellipsis; the partial flag and
     // the match count keep their width.
     let mut row = div()
@@ -263,5 +268,8 @@ pub(super) fn look(shell: &Shell, kind: WidgetKind) -> treemap::Look<'_> {
         query: &shell.query,
         selected: shell.selected,
         tooltips: shell.menu.is_none() && shell.delete.is_closed(),
+        rings: shell.rings_now(),
+        depth: shell.depth_now(),
+        zoom: shell.zoom,
     }
 }
