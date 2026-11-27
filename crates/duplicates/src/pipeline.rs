@@ -11,7 +11,8 @@ use same_file::Handle;
 use timberstat_fileops::{Failure, WorkItem, classify_io};
 use timberstat_filesystem::EntryKind;
 
-use crate::hash::{Compared, Digest, compare_bytes, full_digest};
+use crate::folders::find_folder_duplicates;
+use crate::hash::{Compared, Digest, compare_files, full_digest};
 use crate::identity::file_key;
 use crate::progress::{Progress, Stage};
 use crate::report::{DuplicateGroup, DuplicateMember, DuplicateReport, RunStatus, sort_groups};
@@ -56,11 +57,14 @@ pub(crate) struct Class {
     pub(crate) members: Vec<DuplicateMember>,
 }
 
-/// Finds duplicate files among `items` (the entries of a tree or selection).
+/// Finds duplicates among `items` (the entries of a tree or selection).
+///
+/// File groups come from regular files. Duplicate folders are found only when
+/// `items` also holds the folders and other entries (see `folder_items`).
 ///
 /// Blocking: call it from a worker thread. Cancel through `progress`. A run
-/// that was cancelled returns no groups, so a partial result is never shown
-/// as complete. Only regular files are considered.
+/// that was cancelled returns no groups or folders, so a partial result is
+/// never shown as complete.
 pub fn find_duplicates(
     items: &[WorkItem],
     options: &Options,
@@ -127,6 +131,7 @@ fn run(items: &[WorkItem], options: &Options, progress: &Progress, report: &mut 
     }
     sort_groups(&mut verified);
     report.groups = verified;
+    report.folders = find_folder_duplicates(items, &report.groups);
 }
 
 /// Stage 1: group by logical size. Singletons are dropped.
@@ -142,6 +147,7 @@ fn group_by_size(items: &[WorkItem], min_size: u64) -> Vec<SizeGroup> {
             .push(DuplicateMember {
                 id: item.id,
                 path: item.path.clone(),
+                physical: item.physical,
             });
     }
     by_size
@@ -279,7 +285,7 @@ pub(crate) fn verify_class(
     let mut partitions: Vec<Vec<DuplicateMember>> = Vec::new();
     'member: for member in class.members {
         for partition in partitions.iter_mut() {
-            match compare_bytes(&partition[0].path, &member.path, progress) {
+            match compare_files(&partition[0].path, &member.path, progress) {
                 Ok(Compared::Same) => {
                     partition.push(member);
                     continue 'member;

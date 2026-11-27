@@ -62,15 +62,20 @@ pub fn hash_file(path: &Path, progress: &Progress) -> io::Result<Option<Digest>>
 
 /// Result of a byte comparison between two files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Compared {
+pub enum Compared {
+    /// Same length and identical bytes.
     Same,
+    /// Lengths or bytes differ. Stops at the first differing chunk.
     Different,
+    /// The run was cancelled before the comparison finished.
     Cancelled,
 }
 
-/// Compares two files byte for byte. On failure, returns the path that could
-/// not be read so the caller records the failure against the right file.
-pub(crate) fn compare_bytes(
+/// Compares two files byte for byte, standalone: no scan tree is needed.
+/// Reads in 1 MiB chunks and checks `progress` for cancel before each chunk.
+/// On failure, returns the path that could not be read, so the caller can
+/// report the error against the right file.
+pub fn compare_files(
     first: &Path,
     second: &Path,
     progress: &Progress,

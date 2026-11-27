@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 
 use timberstat_core::scan_mode::resolve;
 pub use timberstat_core::scan_mode::{ScanKind, ScanModeChoice};
-use timberstat_duplicates::{DuplicateReport, Options, Progress, file_items, find_duplicates};
+use timberstat_duplicates::{
+    DuplicateReport, Options, Progress, file_items, find_duplicates, folder_items,
+};
 use timberstat_fileops::tree_base;
 use timberstat_filesystem::FileTree;
 use timberstat_scanner::{
@@ -116,7 +118,9 @@ pub fn scan_mft(root: &Path, paths: &fast::FastPaths) -> Result<ScanOutput, Engi
 /// Finds byte-verified duplicates among the files of a scanned tree. `root` is the scanned
 /// folder, which the file paths are built from.
 pub fn find_duplicates_in(tree: &FileTree, root: &Path, progress: &Progress) -> DuplicateReport {
-    let items = file_items(tree, &tree_base(root));
+    let base = tree_base(root);
+    let mut items = file_items(tree, &base);
+    items.extend(folder_items(tree, &base));
     find_duplicates(&items, &Options::default(), progress)
 }
 
