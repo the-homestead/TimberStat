@@ -4,9 +4,10 @@
 
 use gpui_kit::component::{tooltip::Tooltip, *};
 use gpui_kit::*;
+use timberstat_core::workspace::WidgetKind;
 use timberstat_filesystem::{FileTree, NodeId};
 
-use super::{Shell, views::breadcrumb, widgets::*};
+use super::{Shell, views::graph_header, widgets::*};
 use crate::{
     explore::Basis,
     scan::format_bytes,
@@ -30,14 +31,27 @@ pub struct Look<'a> {
     pub query: &'a Query,
     pub selected: Option<NodeId>,
     pub tooltips: bool,
+    /// Rings the sunburst draws, from the config and the zoom step.
+    pub rings: u32,
+    /// Levels of folders the treemap nests, from the config and the zoom step.
+    pub depth: u32,
+    /// The zoom step the user is at, shown in the graph header.
+    pub zoom: i32,
+    /// The focused folder, shared so panes stay in sync.
+    #[allow(dead_code)]
+    pub focus: NodeId,
+    /// Optional second visualization shown beside the current graph (compare mode).
+    #[allow(dead_code)]
+    pub compare_with: Option<timberstat_core::workspace::WidgetKind>,
     /// The room inside the widget body; the graph sizes itself to fit it.
     pub room: super::widget_bodies::Room,
 }
 
-fn limits(basis: Basis) -> Limits {
+/// How far the treemap nests and how much it draws for `basis` at `depth` levels.
+pub(super) fn limits(basis: Basis, depth: u32) -> Limits {
     Limits {
         basis,
-        depth: 3,
+        depth,
         children: 40,
         min_share: 0.0008,
     }
@@ -54,7 +68,7 @@ pub fn treemap_page(
     // The breadcrumb and gap take the top; the board gets the rest of the widget.
     let board_h = (room.h - CRUMB_PX).max(40.0);
     let aspect = (room.w.max(40.0) / board_h).clamp(0.25, 8.0);
-    let tiles = tiles::nested(files, focus, aspect as _, limits(look.basis));
+    let tiles = tiles::nested(files, focus, aspect as _, limits(look.basis, look.depth));
     let board = div()
         .relative()
         .w_full()
@@ -68,7 +82,14 @@ pub fn treemap_page(
     div()
         .v_flex()
         .gap_3()
-        .child(breadcrumb(files, focus, handle.clone(), p))
+        .child(graph_header(
+            files,
+            focus,
+            handle.clone(),
+            p,
+            WidgetKind::Treemap,
+            look.zoom,
+        ))
         .child(board)
 }
 
@@ -85,7 +106,7 @@ fn tile_views(
         .iter()
         .enumerate()
         .map(|(index, tile)| {
-            let color = group.unwrap_or_else(|| group_color(index));
+            let color = group.unwrap_or_else(|| group_color(index, p));
             let label = format!("{}  {}", tile.name, format_bytes(tile.bytes));
             let tip = format!(
                 "{}\n{}  ·  {:.1}% of this folder",
@@ -183,7 +204,7 @@ fn tile_views(
 }
 
 /// A distinct hue per top-level item. Golden-angle steps keep neighbouring folders far apart.
-fn group_color(index: usize) -> Hsla {
-    let hue = (index as f32 * 0.618_034) % 1.0;
-    hsla(hue, 0.55, 0.55, 1.0)
+fn group_color(index: usize, p: Palette) -> Hsla {
+    // Use the shared palette chart so treemap, sunburst and pie read one colour source.
+    p.chart[index % p.chart.len()]
 }

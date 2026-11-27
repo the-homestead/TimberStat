@@ -9,6 +9,7 @@ use config::{Config, Environment, File, FileFormat};
 use serde::{Deserialize, Serialize};
 
 use crate::error::ConfigError;
+use crate::view_depth::DEFAULT_VIEW_DEPTH;
 use crate::workspace::WorkspaceLayout;
 
 /// Smallest and largest UI scale a config file may ask for. Values outside are clamped.
@@ -86,6 +87,12 @@ pub struct AppConfig {
     /// Per-drive scan mode, keyed by drive letter (`C`). Drives without an entry use `Auto`.
     #[serde(default)]
     pub drive_modes: std::collections::BTreeMap<String, crate::scan_mode::ScanModeChoice>,
+    /// Rings the sunburst draws. Set in config.json or with `HMSTD_SUNBURST_RINGS`.
+    #[serde(default = "default_view_depth")]
+    pub sunburst_rings: u32,
+    /// Levels of folders the treemap nests. Set in config.json or with `HMSTD_TREEMAP_DEPTH`.
+    #[serde(default = "default_view_depth")]
+    pub treemap_depth: u32,
 }
 
 impl Default for AppConfig {
@@ -97,6 +104,8 @@ impl Default for AppConfig {
             workspace: None,
             preferred_handler: None,
             drive_modes: Default::default(),
+            sunburst_rings: DEFAULT_VIEW_DEPTH,
+            treemap_depth: DEFAULT_VIEW_DEPTH,
         }
     }
 }
@@ -159,6 +168,8 @@ fn layered_load(path: &Path, env: Option<Environment>) -> Result<AppConfig, Conf
         .set_default("schema_version", i64::from(CURRENT_SCHEMA_VERSION))?
         .set_default("theme", "system")?
         .set_default("ui_scale", f64::from(DEFAULT_UI_SCALE))?
+        .set_default("sunburst_rings", i64::from(DEFAULT_VIEW_DEPTH))?
+        .set_default("treemap_depth", i64::from(DEFAULT_VIEW_DEPTH))?
         .add_source(File::from(path).format(FileFormat::Json).required(false));
     if let Some(env) = env {
         builder = builder.add_source(env);
@@ -329,6 +340,8 @@ mod tests {
                 workspace: None,
                 preferred_handler: None,
                 drive_modes: Default::default(),
+                sunburst_rings: DEFAULT_VIEW_DEPTH,
+                treemap_depth: DEFAULT_VIEW_DEPTH,
             };
             save_to(&path, &config).unwrap();
             assert_eq!(layered_load(&path, no_env()).unwrap(), config);
@@ -360,6 +373,8 @@ mod tests {
             workspace: None,
             preferred_handler: None,
             drive_modes: Default::default(),
+            sunburst_rings: DEFAULT_VIEW_DEPTH,
+            treemap_depth: DEFAULT_VIEW_DEPTH,
         };
         save_to(&path, &dark).unwrap();
         assert_eq!(layered_load(&path, no_env()).unwrap(), dark);
@@ -461,6 +476,37 @@ mod tests {
 
 fn default_ui_scale() -> f32 {
     DEFAULT_UI_SCALE
+}
+
+fn default_view_depth() -> u32 {
+    DEFAULT_VIEW_DEPTH
+}
+
+#[cfg(test)]
+mod view_depth_tests {
+    use super::*;
+
+    #[test]
+    fn config_without_depth_keys_uses_the_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        fs::write(&path, r#"{"schema_version":1}"#).unwrap();
+        let config = layered_load(&path, None).unwrap();
+        assert_eq!(config.sunburst_rings, DEFAULT_VIEW_DEPTH);
+        assert_eq!(config.treemap_depth, DEFAULT_VIEW_DEPTH);
+    }
+
+    #[test]
+    fn environment_sets_sunburst_rings_for_the_run_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.json");
+        fs::write(&path, r#"{"schema_version":1,"sunburst_rings":2}"#).unwrap();
+        let mut vars = std::collections::HashMap::new();
+        vars.insert("HMSTD_SUNBURST_RINGS".to_string(), "5".to_string());
+        let config = layered_load(&path, Some(env_source(vars))).unwrap();
+        assert_eq!(config.sunburst_rings, 5);
+        assert_eq!(layered_load(&path, None).unwrap().sunburst_rings, 2);
+    }
 }
 
 #[cfg(test)]

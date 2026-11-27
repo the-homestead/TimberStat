@@ -9,11 +9,12 @@ use std::{
 
 use gpui_kit::component::*;
 use gpui_kit::*;
+use timberstat_core::workspace::WidgetKind;
 use timberstat_filesystem::{EntryKind, FileTree, NodeId};
 
 use super::{
     Shell,
-    views::{Item, breadcrumb, legend, slot_color},
+    views::{Item, graph_header, legend, slot_color},
     widgets::*,
 };
 use crate::{
@@ -24,7 +25,6 @@ use crate::{
 
 const SUNBURST_TOP: usize = 16;
 const SUNBURST_CHILDREN: usize = 24;
-const SUNBURST_RINGS: u32 = 3;
 /// Smallest sunburst arc drawn, as a fraction of a full turn (about 0.7 degrees).
 const SUNBURST_MIN_SPAN: f64 = 0.002;
 
@@ -36,12 +36,17 @@ struct DrawnArc {
     color: Hsla,
 }
 
-/// The arcs the sunburst draws for `focus`: one per visible item, ring by ring.
-pub fn sunburst_arcs(files: &FileTree, focus: NodeId, basis: Basis) -> Vec<layout::Arc<NodeId>> {
+/// The arcs the sunburst draws for `focus`: one per visible item, ring by ring, `rings` deep.
+pub fn sunburst_arcs(
+    files: &FileTree,
+    focus: NodeId,
+    basis: Basis,
+    rings: u32,
+) -> Vec<layout::Arc<NodeId>> {
     let top = explore::sized_children(files, focus, SUNBURST_TOP, basis);
     let children_of =
         |node: &NodeId| explore::sized_children(files, *node, SUNBURST_CHILDREN, basis);
-    layout::sunburst(&top, SUNBURST_RINGS, SUNBURST_MIN_SPAN, &children_of)
+    layout::sunburst(&top, rings, SUNBURST_MIN_SPAN, &children_of)
 }
 
 /// The item whose arc lies under `position`, on a disc painted in `bounds`.
@@ -49,15 +54,16 @@ pub fn sunburst_hit(
     arcs: &[layout::Arc<NodeId>],
     bounds: Bounds<Pixels>,
     position: Point<Pixels>,
+    rings: u32,
 ) -> Option<NodeId> {
-    let (outer, hole, band) = sunburst_geometry(bounds);
+    let (outer, hole, band) = sunburst_geometry(bounds, rings);
     let dx = f32::from(position.x) - f32::from(bounds.center().x);
     let dy = f32::from(position.y) - f32::from(bounds.center().y);
     let radius = dx.hypot(dy);
     if radius < hole || radius > outer {
         return None;
     }
-    let depth = (((radius - hole) / band).floor() as u32 + 1).min(SUNBURST_RINGS);
+    let depth = (((radius - hole) / band).floor() as u32 + 1).min(rings);
     // Same convention as paint_sunburst: angle from 12 o'clock, clockwise, as a fraction of a turn.
     let fraction = ((dy.atan2(dx) + FRAC_PI_2) / TAU).rem_euclid(1.0);
     arcs.iter()
@@ -66,10 +72,10 @@ pub fn sunburst_hit(
 }
 
 /// Centre hole radius, the outer radius, and the width of one ring, in pixels.
-fn sunburst_geometry(bounds: Bounds<Pixels>) -> (f32, f32, f32) {
+fn sunburst_geometry(bounds: Bounds<Pixels>, rings: u32) -> (f32, f32, f32) {
     let outer = f32::from(bounds.size.width).min(f32::from(bounds.size.height)) * 0.5;
     let hole = outer * 0.36;
-    let band = (outer - hole) / SUNBURST_RINGS as f32;
+    let band = (outer - hole) / rings as f32;
     (outer, hole, band)
 }
 
@@ -86,7 +92,8 @@ pub fn sunburst_page(
 ) -> Div {
     let room = look.room;
     let basis = look.basis;
-    let arcs = sunburst_arcs(files, focus, basis);
+    let levels = look.rings;
+    let arcs = sunburst_arcs(files, focus, basis, levels);
     let drawn: Vec<DrawnArc> = arcs
         .iter()
         .map(|arc| {
@@ -119,7 +126,7 @@ pub fn sunburst_page(
         move |bounds, _, window, _| {
             // Remember where the disc is on screen, so pointer positions can be mapped to arcs.
             bounds_cell.set(Some(bounds));
-            paint_sunburst(bounds, &drawn, window)
+            paint_sunburst(bounds, &drawn, window, levels)
         },
     );
     let (focus_name, focus_bytes) = files
@@ -204,7 +211,14 @@ pub fn sunburst_page(
     div()
         .v_flex()
         .gap_3()
-        .child(breadcrumb(files, focus, handle.clone(), p))
+        .child(graph_header(
+            files,
+            focus,
+            handle.clone(),
+            p,
+            WidgetKind::Sunburst,
+            look.zoom,
+        ))
         .child(
             div()
                 .h_flex()
@@ -273,10 +287,10 @@ fn sunburst_tip(
 }
 
 /// Paints the rings. Each arc is an annular sector: outer arc out, inner arc back.
-fn paint_sunburst(bounds: Bounds<Pixels>, arcs: &[DrawnArc], window: &mut Window) {
+fn paint_sunburst(bounds: Bounds<Pixels>, arcs: &[DrawnArc], window: &mut Window, rings: u32) {
     let cx = f32::from(bounds.center().x);
     let cy = f32::from(bounds.center().y);
-    let (_, hole, band) = sunburst_geometry(bounds);
+    let (_, hole, band) = sunburst_geometry(bounds, rings);
     let at = |radius: f32, angle: f32| {
         point(px(cx + radius * angle.cos()), px(cy + radius * angle.sin()))
     };

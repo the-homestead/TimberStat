@@ -33,6 +33,17 @@ impl Shell {
         }
     }
 
+    /// Show `kind` beside the current graph, or clear compare mode with `None`.
+    #[allow(dead_code)]
+    pub fn set_compare(
+        &mut self,
+        kind: Option<timberstat_core::workspace::WidgetKind>,
+        cx: &mut Context<Self>,
+    ) {
+        self.compare_with = kind;
+        cx.notify();
+    }
+
     /// Single click selects; double-click on a folder enters it.
     pub fn click_node(&mut self, node: NodeId, click_count: usize, cx: &mut Context<Self>) {
         self.menu = None;
@@ -53,8 +64,9 @@ impl Shell {
     fn sunburst_node_at(&self, at: Point<Pixels>) -> Option<NodeId> {
         let bounds = self.sunburst_bounds.get()?;
         let files = self.tree.as_deref()?;
-        let arcs = rings::sunburst_arcs(files, self.focus, self.basis);
-        rings::sunburst_hit(&arcs, bounds, at)
+        let levels = self.rings_now();
+        let arcs = rings::sunburst_arcs(files, self.focus, self.basis, levels);
+        rings::sunburst_hit(&arcs, bounds, at, levels)
     }
 
     pub fn sunburst_click(

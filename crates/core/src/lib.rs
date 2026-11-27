@@ -12,6 +12,7 @@ pub mod paths;
 pub mod scan_mode;
 pub mod scan_snapshots;
 pub mod timing;
+pub mod view_depth;
 pub mod workspace;
 
 pub use config::{AppConfig, ThemePreference};

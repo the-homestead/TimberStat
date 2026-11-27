@@ -172,6 +172,11 @@ fn tree_status(shell: &Shell, p: Palette, count: Option<usize>, handle: Entity<S
     if !dated && !status.is_empty() {
         status.push_str(" · modified dates need a Walk scan");
     }
+    // The last export or refresh reports here, on the line the user already reads.
+    if let Some(note) = &shell.view_note {
+        status.push_str(" · ");
+        status.push_str(note);
+    }
     // One line. The scan text gives way first and ends in an ellipsis; the partial flag and
     // the match count keep their width.
     let mut row = div()
@@ -286,29 +291,88 @@ fn graph(shell: &Shell, kind: WidgetKind, p: Palette, handle: Entity<Shell>) -> 
     let Some(files) = shell.tree.clone() else {
         return empty_state::no_tree(kind, shell.is_scanning());
     };
-    match kind {
-        WidgetKind::Treemap => {
-            treemap::treemap_page(&files, shell.focus, handle, p, look(shell, kind))
+    if let Some(compare_kind) = shell.compare_with {
+        // Render both panes side by side in compare mode.
+        let left_handle = handle.clone();
+        let right_handle = handle.clone();
+        let left = match kind {
+            WidgetKind::Treemap => {
+                treemap::treemap_page(&files, shell.focus, left_handle, p, look(shell, kind))
+            }
+            WidgetKind::Sunburst => rings::sunburst_page(
+                &files,
+                shell.focus,
+                left_handle,
+                p,
+                look(shell, kind),
+                shell
+                    .sunburst_hover
+                    .filter(|_| shell.menu.is_none() && shell.delete.is_closed()),
+                shell.sunburst_bounds.clone(),
+            ),
+            _ => views::pie_card(
+                &files,
+                shell.focus,
+                p,
+                left_handle,
+                shell.basis,
+                room(shell, kind),
+            ),
+        };
+        let right = match compare_kind {
+            WidgetKind::Treemap => treemap::treemap_page(
+                &files,
+                shell.focus,
+                right_handle,
+                p,
+                look(shell, compare_kind),
+            ),
+            WidgetKind::Sunburst => rings::sunburst_page(
+                &files,
+                shell.focus,
+                right_handle,
+                p,
+                look(shell, compare_kind),
+                shell
+                    .sunburst_hover
+                    .filter(|_| shell.menu.is_none() && shell.delete.is_closed()),
+                shell.sunburst_bounds.clone(),
+            ),
+            _ => views::pie_card(
+                &files,
+                shell.focus,
+                p,
+                right_handle,
+                shell.basis,
+                room(shell, compare_kind),
+            ),
+        };
+        div().h_flex().child(left).child(right)
+    } else {
+        match kind {
+            WidgetKind::Treemap => {
+                treemap::treemap_page(&files, shell.focus, handle, p, look(shell, kind))
+            }
+            WidgetKind::Sunburst => rings::sunburst_page(
+                &files,
+                shell.focus,
+                handle,
+                p,
+                look(shell, kind),
+                shell
+                    .sunburst_hover
+                    .filter(|_| shell.menu.is_none() && shell.delete.is_closed()),
+                shell.sunburst_bounds.clone(),
+            ),
+            _ => views::pie_card(
+                &files,
+                shell.focus,
+                p,
+                handle,
+                shell.basis,
+                room(shell, kind),
+            ),
         }
-        WidgetKind::Sunburst => rings::sunburst_page(
-            &files,
-            shell.focus,
-            handle,
-            p,
-            look(shell, kind),
-            shell
-                .sunburst_hover
-                .filter(|_| shell.menu.is_none() && shell.delete.is_closed()),
-            shell.sunburst_bounds.clone(),
-        ),
-        _ => views::pie_card(
-            &files,
-            shell.focus,
-            p,
-            handle,
-            shell.basis,
-            room(shell, kind),
-        ),
     }
 }
 
@@ -320,5 +384,10 @@ pub(super) fn look(shell: &Shell, kind: WidgetKind) -> treemap::Look<'_> {
         query: &shell.query,
         selected: shell.selected,
         tooltips: shell.menu.is_none() && shell.delete.is_closed(),
+        rings: shell.rings_now(),
+        depth: shell.depth_now(),
+        zoom: shell.zoom,
+        focus: shell.focus,
+        compare_with: shell.compare_with,
     }
 }

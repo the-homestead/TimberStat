@@ -4,6 +4,7 @@
 use gpui_kit::component::{Disableable, button::Button, chart::PieChart, *};
 use gpui_kit::*;
 
+use timberstat_core::workspace::WidgetKind;
 use timberstat_filesystem::{FileTree, NodeId};
 
 use super::{Shell, widgets::*};
@@ -151,19 +152,133 @@ pub(super) fn slot_color(index: usize, is_other: bool, p: Palette) -> Hsla {
     }
 }
 
-/// Path to the focused folder, with an Up button that moves to its parent.
+/// Header above a treemap or sunburst: the path trail with its Up button, then the zoom,
+/// refresh and export controls. `zoom` is the current detail step, shown as a label.
+pub(super) fn graph_header(
+    files: &FileTree,
+    focus: NodeId,
+    handle: Entity<Shell>,
+    p: Palette,
+    kind: WidgetKind,
+    zoom: i32,
+) -> Div {
+    let zoom_label = if zoom == 0 {
+        "Zoom 0".to_string()
+    } else {
+        format!("Zoom {zoom:+}")
+    };
+    let step = |delta: i32, handle: Entity<Shell>| {
+        move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+            handle.update(cx, |shell, cx| shell.zoom_by(delta, cx))
+        }
+    };
+    div()
+        .h_flex()
+        .w_full()
+        .min_w_0()
+        .gap_3()
+        .items_center()
+        .child(breadcrumb(files, focus, handle.clone(), p))
+        .child(
+            div()
+                .h_flex()
+                .flex_shrink_0()
+                .gap_2()
+                .items_center()
+                .child(
+                    Button::new(("zoom-out", kind as usize))
+                        .outline()
+                        .label("−")
+                        .on_click(step(-1, handle.clone())),
+                )
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(p.muted_foreground)
+                        .child(zoom_label),
+                )
+                .child(
+                    Button::new(("zoom-in", kind as usize))
+                        .outline()
+                        .label("+")
+                        .on_click(step(1, handle.clone())),
+                )
+                .child(
+                    Button::new(("refresh", kind as usize))
+                        .outline()
+                        .label("Refresh")
+                        .on_click({
+                            let handle = handle.clone();
+                            move |_, _, cx| handle.update(cx, |shell, cx| shell.refresh_view(cx))
+                        }),
+                )
+                .child(
+                    Button::new(("export", kind as usize))
+                        .outline()
+                        .label("Export CSV")
+                        .on_click(move |_, _, cx| {
+                            handle.update(cx, |shell, cx| shell.export_view(kind, cx))
+                        }),
+                ),
+        )
+}
+
+/// Path to the focused folder. Each folder above it is a button that moves focus there, and
+/// the Up button moves to the parent.
 pub(super) fn breadcrumb(
     files: &FileTree,
     focus: NodeId,
     handle: Entity<Shell>,
     p: Palette,
 ) -> Div {
-    let path = files
-        .path_of(focus)
-        .map(|path| path.display().to_string())
-        .unwrap_or_default();
+    let chain = ancestors(files, focus);
+    let last = chain.len().saturating_sub(1);
+    let mut trail = div()
+        .h_flex()
+        .flex_1()
+        .min_w_0()
+        .gap_1()
+        .items_center()
+        .overflow_hidden();
+    for (index, node) in chain.into_iter().enumerate() {
+        if index > 0 {
+            trail = trail.child(
+                div()
+                    .text_sm()
+                    .flex_shrink_0()
+                    .text_color(p.muted_foreground)
+                    .child("›"),
+            );
+        }
+        let name = crumb_name(files, node);
+        if index == last {
+            trail = trail.child(
+                div()
+                    .text_sm()
+                    .flex_shrink_0()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(name),
+            );
+        } else {
+            let handle = handle.clone();
+            trail = trail.child(
+                div()
+                    .id(("crumb", node.index()))
+                    .text_sm()
+                    .flex_shrink_0()
+                    .text_color(p.muted_foreground)
+                    .cursor_pointer()
+                    .on_click(move |_, _, cx| {
+                        handle.update(cx, |shell, cx| shell.focus_on(node, cx))
+                    })
+                    .child(name),
+            );
+        }
+    }
     div()
         .h_flex()
+        .flex_1()
+        .min_w_0()
         .gap_3()
         .items_center()
         .child(
@@ -173,5 +288,34 @@ pub(super) fn breadcrumb(
                 .disabled(focus == NodeId::ROOT)
                 .on_click(move |_, _, cx| handle.update(cx, |shell, cx| shell.focus_up(cx))),
         )
-        .child(div().text_sm().text_color(p.muted_foreground).child(path))
+        .child(trail)
+}
+
+/// The folders from the root down to `focus`, with `focus` last.
+pub(super) fn ancestors(files: &FileTree, focus: NodeId) -> Vec<NodeId> {
+    let mut chain = vec![focus];
+    let mut current = focus;
+    while let Some(parent) = files.node(current).and_then(|entry| entry.parent()) {
+        chain.push(parent);
+        current = parent;
+    }
+    chain.reverse();
+    chain
+}
+
+/// A folder's label in the trail. The root may have no name of its own, so it falls back to
+/// its path.
+fn crumb_name(files: &FileTree, node: NodeId) -> String {
+    let name = files
+        .node(node)
+        .map(|entry| entry.name().to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if !name.is_empty() {
+        return name;
+    }
+    files
+        .path_of(node)
+        .map(|path| path.display().to_string())
+        .filter(|path| !path.is_empty())
+        .unwrap_or_else(|| "Root".to_string())
 }
