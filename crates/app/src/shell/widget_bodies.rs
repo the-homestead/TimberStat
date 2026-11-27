@@ -108,7 +108,7 @@ pub(super) fn body(shell: &Shell, kind: WidgetKind, p: Palette, handle: Entity<S
         WidgetKind::Summary
         | WidgetKind::Extensions
         | WidgetKind::Duplicates
-        | WidgetKind::Compare => fill().child(
+        | WidgetKind::Compare
         | WidgetKind::Archive => fill().child(
             content.child(
                 div()
