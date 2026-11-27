@@ -2,9 +2,10 @@ use std::{
     io,
     path::{Path, PathBuf},
     sync::{
-        Arc,
+        Arc, Condvar, Mutex, PoisonError,
         atomic::{AtomicBool, Ordering},
     },
+    time::Duration,
 };
 
 use std::ffi::OsString;
@@ -25,10 +26,17 @@ pub struct ScanOptions {
     pub exclude: Vec<PathBuf>,
     /// Folder names skipped wherever they appear, ignoring ASCII case as NTFS does.
     pub skip_names: Vec<OsString>,
+    /// File extensions skipped wherever they appear. Written without the leading dot
+    /// (`"tmp"`, not `".tmp"`). Matching ignores ASCII case. Only files are affected:
+    /// directories with a matching name are still entered. Excluded files are not
+    /// in the tree, so they add nothing to any total.
+    pub exclude_extensions: Vec<String>,
     /// Unix only: descend into directories on other filesystems. Off by default.
     pub cross_mount_points: bool,
     /// Directory-listing threads. `0` picks a default from the CPU count.
     pub threads: usize,
+    /// Pause control shared with the caller. Unpaused by default. See [`PauseToken`].
+    pub pause: PauseToken,
 }
 
 impl Default for ScanOptions {
@@ -36,8 +44,54 @@ impl Default for ScanOptions {
         Self {
             exclude: Vec::new(),
             skip_names: vec![OsString::from(SKIPPED_SYSTEM_FOLDER)],
+            exclude_extensions: Vec::new(),
             cross_mount_points: false,
             threads: 0,
+            pause: PauseToken::new(),
+        }
+    }
+}
+
+/// Pause control for a running scan. Clone freely; all clones share one flag.
+///
+/// Pausing stops the generic walker from handing out new directories. Listings
+/// already in flight finish, and the scan then waits. Resuming continues from the
+/// same place. Cancellation still works while paused. The NTFS file-table path
+/// runs in an elevated helper process and does not support pause.
+#[derive(Debug, Clone, Default)]
+pub struct PauseToken {
+    state: Arc<(Mutex<bool>, Condvar)>,
+}
+
+impl PauseToken {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn pause(&self) {
+        let (flag, _) = &*self.state;
+        *flag.lock().unwrap_or_else(PoisonError::into_inner) = true;
+    }
+
+    pub fn resume(&self) {
+        let (flag, wake) = &*self.state;
+        *flag.lock().unwrap_or_else(PoisonError::into_inner) = false;
+        wake.notify_all();
+    }
+
+    pub fn is_paused(&self) -> bool {
+        let (flag, _) = &*self.state;
+        *flag.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Blocks for at most `timeout` while paused. Returns early on resume.
+    pub(crate) fn wait_while_paused(&self, timeout: Duration) {
+        let (flag, wake) = &*self.state;
+        let guard = flag.lock().unwrap_or_else(PoisonError::into_inner);
+        if *guard {
+            let _ = wake
+                .wait_timeout(guard, timeout)
+                .unwrap_or_else(PoisonError::into_inner);
         }
     }
 }
@@ -170,6 +224,11 @@ pub enum ScanError {
     /// The listing workers exited before the walk finished. The result is unusable.
     #[error("directory workers stopped before the walk finished")]
     WorkersStopped,
+    #[error("no scan roots were given")]
+    NoRoots,
+    /// Two roots are the same folder or one contains the other, so their files would be counted twice.
+    #[error("scan roots {0} and {1} overlap; scan the outer folder only")]
+    OverlappingRoots(PathBuf, PathBuf),
 }
 
 #[cfg(test)]

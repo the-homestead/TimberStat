@@ -5,7 +5,7 @@ use std::{
     path::Path,
     sync::{Mutex, mpsc},
     thread,
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use timberstat_filesystem::{EntryKind, FileIdentity, FileTree, Metadata, NewEntry, NodeId};
@@ -20,6 +20,17 @@ use crate::{
 
 /// Progress is reported every this many entries.
 const PROGRESS_INTERVAL: u64 = 4096;
+
+/// How long a paused walk sleeps before it checks for cancellation again.
+const PAUSE_POLL: Duration = Duration::from_millis(50);
+
+/// Sends every pending directory to the workers. Called only while the scan is not paused.
+fn dispatch(pending: &mut Vec<Job>, outstanding: &mut usize, jobs: &mpsc::Sender<Job>) {
+    for job in pending.drain(..) {
+        *outstanding += 1;
+        let _ = jobs.send(job);
+    }
+}
 
 /// Portable `std::fs` traversal. Metadata only; never opens file contents.
 ///
@@ -98,23 +109,29 @@ fn scan_generic(
         }
         drop(result_tx);
 
-        let _ = job_tx.send(Job {
+        let mut pending: Vec<Job> = vec![Job {
             dir_id: NodeId::ROOT,
             path: root.to_path_buf(),
-        });
-        let mut outstanding: usize = 1;
-        let mut queued: Vec<Job> = Vec::new();
-        while outstanding > 0 {
+        }];
+        let mut outstanding: usize = 0;
+        loop {
             check_cancel(cancel)?;
+            if !options.pause.is_paused() {
+                dispatch(&mut pending, &mut outstanding, &job_tx);
+            }
+            if outstanding == 0 {
+                if pending.is_empty() {
+                    break;
+                }
+                // Paused with work waiting and nothing in flight: wait for resume or cancel.
+                options.pause.wait_while_paused(PAUSE_POLL);
+                continue;
+            }
             let Ok(listing) = result_rx.recv() else {
                 return Err(ScanError::WorkersStopped);
             };
             outstanding -= 1;
-            coordinator.apply(listing, cancel, progress, &mut queued)?;
-            for job in queued.drain(..) {
-                outstanding += 1;
-                let _ = job_tx.send(job);
-            }
+            coordinator.apply(listing, cancel, progress, &mut pending)?;
         }
         progress(ScanProgress {
             entries_visited: coordinator.report.entries_visited,

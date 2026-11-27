@@ -166,6 +166,25 @@ Cross-platform, depth-first with a bounded work queue. Yields metadata-only even
 never read**. Supports cancellation, live progress, per-directory error capture (errors
 are data, never silently dropped), and exclude rules.
 
+Exclude rules: `ScanOptions.exclude` (path prefixes), `skip_names` (folder names), and
+`exclude_extensions` (file extensions, no leading dot, ASCII case ignored; files only).
+Excluded entries are absent from the tree and add nothing to totals.
+
+Pause and resume: `ScanOptions.pause` (`PauseToken`). The walker stops handing out new
+directories, lets in-flight listings finish, then waits. Resume continues from the same
+point. Cancel still works while paused. **Pause is not supported on the NTFS fast path**
+(elevated helper process); a fast scan cannot be paused.
+
+Multi-root: `scanner::scan_roots` / `engine::scan_walk_roots` scan several folders
+into one tree under a synthetic root (`MERGED_ROOT_NAME`). Roots must not overlap (equal
+or nested roots are rejected). Each root is scanned by the same walker, so any root
+failure fails the whole scan. Hard links are charged once per root, so a hard link whose
+other path is in a different root is charged again.
+
+Subtree refresh: `scanner::rescan_subtree` / `engine::refresh_subtree` re-walks one
+directory from disk and replaces its contents in place (same node id). On failure
+(folder gone, cancelled, not a directory) the tree is left unchanged.
+
 ### 4.2 NTFS fast path (Phase 3)
 
 On NTFS volumes, enumerate the MFT via `FSCTL_ENUM_USN_DATA` to obtain

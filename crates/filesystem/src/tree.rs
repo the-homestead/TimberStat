@@ -2,6 +2,8 @@ use std::{ffi::OsString, path::PathBuf};
 
 use crate::node::{EntryKind, FileIdentity, Metadata, Node, NodeId, Totals};
 
+mod graft;
+
 /// Errors from structural tree edits.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum TreeError {
