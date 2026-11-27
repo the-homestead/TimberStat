@@ -75,19 +75,23 @@ impl FastPaths {
     }
 }
 
-/// This app run's shared folder: `%LOCALAPPDATA%\TimberStat\fast\<pid>-<time>`.
+/// This app run's shared folder: `%LOCALAPPDATA%\TimberStat\fast\<pid>-<time>`, or
+/// `<exe folder>\data\fast\<pid>-<time>` in portable mode (see `timberstat_core::paths`).
 fn session_dir() -> &'static Path {
     SESSION_DIR.get_or_init(|| {
-        let base = std::env::var_os("LOCALAPPDATA")
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir);
+        let fast = match timberstat_core::paths::portable_root() {
+            Some(root) => root.join("fast"),
+            None => std::env::var_os("LOCALAPPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(std::env::temp_dir)
+                .join("TimberStat")
+                .join("fast"),
+        };
         let nanos = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map(|time| time.as_nanos())
             .unwrap_or(0);
-        base.join("TimberStat")
-            .join("fast")
-            .join(format!("{}-{nanos}", std::process::id()))
+        fast.join(format!("{}-{nanos}", std::process::id()))
     })
 }
 

@@ -18,6 +18,10 @@ pub const KEEP_LOG_FILES: usize = 20;
 
 /// Directory for log files, e.g. `%LOCALAPPDATA%\TimberStat\data\logs` on Windows.
 pub fn log_dir() -> Option<PathBuf> {
+    // Portable mode keeps logs beside the exe (see `crate::paths`).
+    if let Some(root) = crate::paths::portable_root() {
+        return Some(root.join("logs"));
+    }
     directories::ProjectDirs::from("", "", crate::config::APP_NAME)
         .map(|dirs| dirs.data_local_dir().join("logs"))
 }

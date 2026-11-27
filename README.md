@@ -108,6 +108,10 @@ Settings are saved to `%APPDATA%\TimberStat\config\config.json` on Windows (the 
 config folder on Linux): theme, UI scale and widget layout. Logs go to
 `%LOCALAPPDATA%\TimberStat\data\logs`.
 
+Portable mode: when an empty `timberstat.portable` file sits beside the exe, settings, logs and
+Fast-scan helper files go to a `data` folder beside the exe instead. The portable ZIP ships
+with that marker.
+
 For one run, override with environment variables: `HMSTD_THEME=dark` (`system`, `light`,
 `dark`) and `HMSTD_LOG=debug` (default `info`).
 

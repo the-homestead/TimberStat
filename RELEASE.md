@@ -68,9 +68,11 @@ git push origin main --follow-tags
 | All | `SHA256SUMS.txt` | checksums of every file above |
 
 Builds are **not code-signed**. On first run Windows SmartScreen shows "Windows protected your
-PC"; choose **More info**, then **Run anyway**. Settings and logs live in
-`%APPDATA%\TimberStat` and `%LOCALAPPDATA%\TimberStat` for every Windows build, including the
-portable ZIP.
+PC"; choose **More info**, then **Run anyway**. Installed builds keep settings and logs in
+`%APPDATA%\TimberStat` and `%LOCALAPPDATA%\TimberStat`. The portable ZIP and tarball ship an
+empty `timberstat.portable` marker beside the exe; with it present, config, logs and Fast-scan
+helper files go to `data\` beside `timberstat.exe` and nothing is written to the profile.
+Delete the marker to return to profile storage.
 
 ## Packaging locally
 

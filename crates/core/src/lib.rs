@@ -8,6 +8,7 @@ pub mod config;
 pub mod error;
 pub mod layout_resize;
 pub mod logging;
+pub mod paths;
 pub mod scan_mode;
 pub mod timing;
 pub mod workspace;
