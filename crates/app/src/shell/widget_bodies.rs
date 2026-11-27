@@ -212,6 +212,14 @@ fn scan_status(shell: &Shell) -> (String, bool) {
             ),
             !summary.complete,
         ),
+        Phase::Imported(summary) => (
+            format!(
+                "Imported snapshot: {} files, {} folders",
+                format_count(summary.files),
+                format_count(summary.directories)
+            ),
+            !summary.complete,
+        ),
         _ => (String::new(), false),
     }
 }

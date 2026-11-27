@@ -7,6 +7,8 @@
 mod csv;
 mod document;
 mod error;
+mod library;
+mod restore;
 mod row;
 mod writer;
 
@@ -16,5 +18,9 @@ pub use document::{
     import_scan_json_file, scan_record_to_json, scan_to_json, search_to_json,
 };
 pub use error::ExportError;
+pub use library::{
+    ExportFile, ExportFormat, export_stem, free_export_path, list_json_exports, render_export,
+};
+pub use restore::scan_to_tree;
 pub use row::{ExportRow, ExportedEntryKind};
 pub use writer::{write_atomic, write_atomic_with_check};

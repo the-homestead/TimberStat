@@ -14,6 +14,7 @@ mod palette;
 mod render;
 mod results;
 mod rings;
+mod scan_io;
 mod scanning;
 mod settings;
 mod toolbar;
@@ -70,6 +71,18 @@ pub enum Phase {
     },
     Walked(ScanSummary),
     FastDone(VolumeSummary),
+    /// A tree was read from a JSON export. It is the snapshot on screen until the next scan.
+    Imported(ScanSummary),
+    /// An export or import is reading or writing a file. Busy until it ends.
+    Busy {
+        title: &'static str,
+        file: String,
+    },
+    /// The result of an export or import that leaves no tree to show.
+    Notice {
+        title: String,
+        message: String,
+    },
     Cancelled(PathBuf),
     Failed {
         drive: String,
@@ -126,6 +139,7 @@ pub struct Shell {
     transfer: fileops_ui::TransferUi,
     rename: fileops_ui::RenameUi,
     dup: duplicates::DupUi,
+    scan_io: scan_io::ScanIoUi,
 }
 
 impl Shell {
@@ -173,6 +187,7 @@ impl Shell {
             transfer: fileops_ui::TransferUi::default(),
             rename: fileops_ui::RenameUi::default(),
             dup: duplicates::DupUi::default(),
+            scan_io: scan_io::ScanIoUi::default(),
         }
     }
 
@@ -209,6 +224,7 @@ impl Shell {
 
     fn clear_tree(&mut self) {
         self.dup.reset();
+        self.scan_io.clear();
         self.tree = None;
         self.scan_root = None;
         self.query = Query::new(self.query.text(), None);

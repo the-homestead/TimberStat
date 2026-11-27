@@ -202,7 +202,7 @@ impl Shell {
         kind: TransferKindUi,
         cx: &mut Context<Self>,
     ) {
-        if self.is_busy() || node == NodeId::ROOT {
+        if self.is_busy() || node == NodeId::ROOT || self.scan_io.imported {
             return;
         }
         let Some(name) = self

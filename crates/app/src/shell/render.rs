@@ -116,6 +116,9 @@ pub(super) fn summary_content(phase: &Phase, p: Palette, handle: Entity<Shell>) 
         } => elevated_view(drive, *granted, *stage, p),
         Phase::Walked(summary) => walked_result(summary, p),
         Phase::FastDone(summary) => fast_result(summary, p),
+        Phase::Imported(summary) => super::scan_io::imported_view(summary, p),
+        Phase::Busy { title, file } => super::scan_io::busy_view(title, file, p),
+        Phase::Notice { title, message } => message_block(title, message, p),
         Phase::Cancelled(root) => message_block(
             "Scan cancelled",
             &format!(
@@ -159,6 +162,9 @@ fn status_bar(shell: &Shell, p: Palette, handle: Entity<Shell>) -> StatusBar {
         },
         Phase::Walked(summary) => format!("Walk finished: {}", summary.root.display()),
         Phase::FastDone(summary) => format!("Fast read finished: {}", drive_label(&summary.volume)),
+        Phase::Imported(summary) => format!("Imported scan: {}", summary.root.display()),
+        Phase::Busy { title, file } => format!("{title}: {file}"),
+        Phase::Notice { title, .. } => title.clone(),
         Phase::Cancelled(_) => "Cancelled".to_string(),
         Phase::Failed { .. } => "Scan failed".to_string(),
     };

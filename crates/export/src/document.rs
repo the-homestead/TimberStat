@@ -294,7 +294,7 @@ fn scan_entries(scan: &Scan) -> Result<Vec<ScanJsonEntry>, ExportError> {
     Ok(exported)
 }
 
-fn validate_hierarchy(scan: &Scan) -> Result<(), ExportError> {
+pub(crate) fn validate_hierarchy(scan: &Scan) -> Result<(), ExportError> {
     if scan.is_empty() {
         return Err(ExportError::InvalidScan(
             "a scan must contain its root entry".to_owned(),

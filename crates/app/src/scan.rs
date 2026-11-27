@@ -3,7 +3,8 @@
 
 use std::{path::PathBuf, time::Duration};
 
-use timberstat_filesystem::NodeId;
+use timberstat_filesystem::{FileTree, NodeId};
+use timberstat_scan_history::{ScanMethod as HistoryMethod, ScanProvenance};
 use timberstat_scanner::{ScanMethod, ScanOutput};
 
 /// What the user sees after a scan completes.
@@ -57,6 +58,43 @@ pub fn summarize(root: PathBuf, output: &ScanOutput, elapsed: Duration) -> ScanS
         method: match output.report.method {
             ScanMethod::GenericTraversal => "generic traversal",
             ScanMethod::NtfsMft => "file table (MFT)",
+        },
+    }
+}
+
+/// What an imported scan shows. Totals come from the rebuilt tree, and the method is the one the
+/// export recorded. An export carries no unreadable-path list, so none is shown.
+pub fn summarize_import(
+    tree: &FileTree,
+    provenance: &ScanProvenance,
+    elapsed: Duration,
+) -> ScanSummary {
+    let totals = tree
+        .node(NodeId::ROOT)
+        .map(|node| node.totals())
+        .unwrap_or_default();
+    let hardlink_duplicates = tree
+        .attached_ids()
+        .filter(|&id| {
+            tree.node(id)
+                .is_some_and(|node| node.is_hardlink_duplicate())
+        })
+        .count();
+    ScanSummary {
+        root: provenance.root.clone(),
+        files: totals.files,
+        directories: totals.directories,
+        logical_bytes: totals.logical,
+        physical_bytes: totals.physical_known.then_some(totals.physical),
+        complete: totals.complete,
+        issues: 0,
+        issue_paths: Vec::new(),
+        hardlink_duplicates: u64::try_from(hardlink_duplicates).unwrap_or(u64::MAX),
+        entries: u64::try_from(tree.len()).unwrap_or(u64::MAX),
+        elapsed,
+        method: match provenance.method {
+            HistoryMethod::GenericTraversal => "generic traversal",
+            HistoryMethod::NtfsMft => "file table (MFT)",
         },
     }
 }
@@ -135,5 +173,40 @@ mod tests {
         assert_eq!(summary.issues, 0);
         assert_eq!(summary.method, "generic traversal");
         assert_eq!(summary.entries, 3);
+    }
+
+    #[test]
+    fn imported_summary_reads_the_rebuilt_tree_and_recorded_method() {
+        use timberstat_filesystem::{EntryKind, FileTree, Metadata, NewEntry};
+        use timberstat_scan_history::{ScanMethod as HistoryMethod, ScanProvenance};
+
+        let file = |name: &str, size: u64| NewEntry {
+            name: name.into(),
+            kind: EntryKind::File,
+            logical_size: size,
+            physical_size: Some(size),
+            identity: None,
+            hardlink_duplicate: false,
+            unreadable: false,
+            metadata: Metadata::default(),
+        };
+        let mut tree = FileTree::with_root(NewEntry::directory("D:".into(), Metadata::default()));
+        let root = tree.root();
+        tree.add_child(root, file("a.bin", 300)).unwrap();
+        tree.roll_up();
+        let provenance = ScanProvenance {
+            method: HistoryMethod::NtfsMft,
+            timestamp_unix_secs: 1,
+            root: PathBuf::from("D:\\"),
+        };
+
+        let summary = summarize_import(&tree, &provenance, Duration::from_millis(3));
+        assert_eq!(summary.root, PathBuf::from("D:\\"));
+        assert_eq!(summary.logical_bytes, 300);
+        assert_eq!(summary.files, 1);
+        assert_eq!(summary.entries, 2);
+        assert_eq!(summary.method, "file table (MFT)");
+        assert!(summary.complete);
+        assert!(summary.issue_paths.is_empty());
     }
 }

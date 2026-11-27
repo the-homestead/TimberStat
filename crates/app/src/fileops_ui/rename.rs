@@ -130,7 +130,7 @@ pub(super) fn ensure_inputs(shell: &mut Shell, window: &mut Window, cx: &mut Con
 impl Shell {
     /// Opens the rename dialog for a node. The scan root cannot be renamed here.
     pub(in crate::shell) fn begin_rename(&mut self, node: NodeId, cx: &mut Context<Self>) {
-        if self.is_busy() || node == NodeId::ROOT {
+        if self.is_busy() || node == NodeId::ROOT || self.scan_io.imported {
             return;
         }
         let Some(old) = self

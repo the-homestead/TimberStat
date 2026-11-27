@@ -39,6 +39,8 @@ fn plan_registry_has_titles_and_an_action_or_disabled_reason() {
             search_ready: true,
             duplicates_ready: true,
             duplicates_running: false,
+            scan_loaded: true,
+            imported_snapshot: false,
         },
     ];
     for capabilities in scenarios {
@@ -156,4 +158,71 @@ fn disabled_commands_remain_discoverable_but_cannot_run() {
     assert!(entry.command.action.is_some());
     assert!(!entry.command.is_runnable());
     assert!(entry.command.disabled_reason.is_some());
+}
+
+fn runnable(capabilities: CommandCapabilities, id: CommandId) -> bool {
+    CommandRegistry::plan(capabilities)
+        .entries()
+        .iter()
+        .find(|entry| entry.definition.id == id)
+        .is_some_and(CommandEntry::is_runnable)
+}
+
+#[test]
+fn export_needs_a_loaded_scan_and_an_idle_shell() {
+    let idle = CommandCapabilities::default();
+    let loaded = CommandCapabilities {
+        scan_loaded: true,
+        ..CommandCapabilities::default()
+    };
+    let busy_loaded = CommandCapabilities {
+        operation_busy: true,
+        ..loaded
+    };
+    for id in [CommandId::ExportScanJson, CommandId::ExportScanCsv] {
+        assert!(!runnable(idle, id));
+        assert!(runnable(loaded, id));
+        assert!(!runnable(busy_loaded, id));
+    }
+}
+
+#[test]
+fn import_is_refused_only_while_busy() {
+    assert!(runnable(
+        CommandCapabilities::default(),
+        CommandId::ImportScan
+    ));
+    let busy = CommandCapabilities {
+        operation_busy: true,
+        ..CommandCapabilities::default()
+    };
+    assert!(!runnable(busy, CommandId::ImportScan));
+}
+
+#[test]
+fn an_imported_snapshot_cannot_be_refreshed_or_checked_for_duplicates() {
+    let snapshot = CommandCapabilities {
+        scan_target_available: true,
+        refresh_target_available: true,
+        duplicates_ready: true,
+        scan_loaded: true,
+        imported_snapshot: true,
+        ..CommandCapabilities::default()
+    };
+    assert!(!runnable(snapshot, CommandId::RefreshScan));
+    assert!(!runnable(snapshot, CommandId::FindDuplicates));
+    assert!(runnable(snapshot, CommandId::ExportScanJson));
+    assert!(runnable(snapshot, CommandId::ImportScan));
+}
+
+#[test]
+fn palette_lists_the_three_export_and_import_commands() {
+    let titles: Vec<_> = CommandRegistry::plan(CommandCapabilities::default())
+        .rank("scan")
+        .into_iter()
+        .map(|entry| entry.command.definition.title)
+        .collect();
+    for title in ["Export scan as JSON", "Export scan as CSV", "Import scan"] {
+        assert!(titles.contains(&title), "missing {title}");
+    }
 }

@@ -14,7 +14,7 @@ use timberstat_engine::{ScanKind, ScanModeChoice};
 use gpui_kit::*;
 use timberstat_scanner::ScanProgress;
 
-use super::{PROGRESS_REFRESH, Phase, Shell};
+use super::{PROGRESS_REFRESH, Phase, Shell, scan_io};
 use crate::{platform, scan::summarize};
 use timberstat_engine::fast;
 
@@ -27,7 +27,10 @@ impl Shell {
     pub fn is_busy(&self) -> bool {
         matches!(
             self.phase,
-            Phase::Checking { .. } | Phase::Walking { .. } | Phase::Elevated { .. }
+            Phase::Checking { .. }
+                | Phase::Walking { .. }
+                | Phase::Elevated { .. }
+                | Phase::Busy { .. }
         ) || !self.delete.is_closed()
             || !self.transfer.is_closed()
             || !self.rename.is_closed()
@@ -146,7 +149,9 @@ impl Shell {
                     Ok(output) => {
                         tracing::info!(root = %root.display(), entries = output.report.entries_visited, "walk finished");
                         let summary = summarize(root.clone(), &output, elapsed);
+                        let provenance = scan_io::provenance(output.report.method, root.clone());
                         shell.install_tree(output.tree, root.clone(), cx);
+                        shell.scan_io.record_scan(provenance);
                         Phase::Walked(summary)
                     }
                     Err(timberstat_engine::EngineError::Cancelled) => Phase::Cancelled(root),
@@ -248,6 +253,10 @@ impl Shell {
                     Ok((summary, tree)) => {
                         tracing::info!(volume = %summary.volume, files = summary.files, "fast scan finished");
                         shell.install_tree(tree, drive.clone(), cx);
+                        shell.scan_io.record_scan(scan_io::provenance(
+                            timberstat_scanner::ScanMethod::NtfsMft,
+                            drive.clone(),
+                        ));
                         Phase::FastDone(summary)
                     }
                     Err(message) => {

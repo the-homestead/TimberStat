@@ -72,7 +72,7 @@ impl Shell {
     /// Starts a duplicate search over the scanned tree. Does nothing while a run is going or
     /// another operation is busy.
     pub fn start_duplicates(&mut self, cx: &mut Context<Self>) {
-        if self.dup.is_running() || self.is_busy() {
+        if self.dup.is_running() || self.is_busy() || self.scan_io.imported {
             return;
         }
         let (Some(files), Some(scan_root)) = (self.tree.clone(), self.scan_root.clone()) else {

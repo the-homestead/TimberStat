@@ -8,8 +8,8 @@ pub use fuzzy::RankedCommand;
 
 /// Every command whose action exists in the desktop shell.
 ///
-/// Features that currently exist only in a headless crate (archive creation, standalone hashing,
-/// export and scan comparison) deliberately have no variant here and cannot appear runnable.
+/// Features that currently exist only in a headless crate (archive creation, standalone hashing
+/// and scan comparison) deliberately have no variant here and cannot appear runnable.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum CommandId {
     StartScan,
@@ -23,10 +23,13 @@ pub enum CommandId {
     ChangeTheme,
     TogglePanels,
     OpenSettings,
+    ExportScanJson,
+    ExportScanCsv,
+    ImportScan,
 }
 
 impl CommandId {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 14] = [
         Self::StartScan,
         Self::StopScan,
         Self::RefreshScan,
@@ -38,6 +41,9 @@ impl CommandId {
         Self::ChangeTheme,
         Self::TogglePanels,
         Self::OpenSettings,
+        Self::ExportScanJson,
+        Self::ExportScanCsv,
+        Self::ImportScan,
     ];
 
     pub const fn definition(self) -> CommandDefinition {
@@ -72,6 +78,21 @@ impl CommandId {
                 "Open settings",
                 "Preferences",
                 &["options", "preferences", "scale"],
+            ),
+            Self::ExportScanJson => (
+                "Export scan as JSON",
+                "Files",
+                &["save", "json", "snapshot", "export"],
+            ),
+            Self::ExportScanCsv => (
+                "Export scan as CSV",
+                "Files",
+                &["save", "csv", "spreadsheet", "export"],
+            ),
+            Self::ImportScan => (
+                "Import scan",
+                "Files",
+                &["open", "load", "restore", "json", "snapshot"],
             ),
         };
         CommandDefinition {
@@ -138,6 +159,10 @@ pub struct CommandCapabilities {
     pub search_ready: bool,
     pub duplicates_ready: bool,
     pub duplicates_running: bool,
+    /// A finished tree is on screen, so there is something to export.
+    pub scan_loaded: bool,
+    /// The tree on screen is an imported snapshot, not a live read of the folder.
+    pub imported_snapshot: bool,
 }
 
 /// The complete discoverable registry. Disabled contextual commands remain visible with a reason.
@@ -173,7 +198,19 @@ impl CommandRegistry {
 
 fn disabled_reason(id: CommandId, capabilities: CommandCapabilities) -> Option<&'static str> {
     const BUSY: &str = "Wait for the current operation to finish.";
+    const SNAPSHOT: &str =
+        "An imported scan is a saved snapshot. Scan the folder to read it again.";
     match id {
+        CommandId::RefreshScan | CommandId::FindDuplicates if capabilities.imported_snapshot => {
+            Some(SNAPSHOT)
+        }
+        CommandId::ExportScanJson | CommandId::ExportScanCsv if capabilities.operation_busy => {
+            Some(BUSY)
+        }
+        CommandId::ExportScanJson | CommandId::ExportScanCsv if !capabilities.scan_loaded => {
+            Some("Scan a folder or import a scan before exporting.")
+        }
+        CommandId::ImportScan if capabilities.operation_busy => Some(BUSY),
         CommandId::StartScan if capabilities.operation_busy => Some(BUSY),
         CommandId::StartScan if !capabilities.scan_target_available => {
             Some("No scan location is available.")
