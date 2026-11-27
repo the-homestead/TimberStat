@@ -118,9 +118,10 @@ fn scan_generic(
         waiting.push_back(Job {
             dir_id: NodeId::ROOT,
             path: root.to_path_buf(),
-        }];
-        let mut outstanding: usize = 0;
-        loop {
+        });
+        let mut outstanding: usize = 1;
+        let mut queued: Vec<Job> = Vec::new();
+        while outstanding > 0 {
             check_cancel(cancel)?;
             // Paused walks hand out no new work; listings already in flight still finish.
             if !options.pause.is_paused() {
