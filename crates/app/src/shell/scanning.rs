@@ -149,7 +149,13 @@ impl Shell {
                         tracing::info!(root = %root.display(), entries = output.report.entries_visited, "walk finished");
                         let summary = summarize(root.clone(), &output, elapsed);
                         let provenance = history::new_provenance(
-                            history::method_from_scanner(output.report.method),
+                            history::method_from_scanner(
+                                output
+                                    .tree
+                                    .provenance()
+                                    .map(|p| p.method)
+                                    .unwrap_or(timberstat_scanner::ScanMethod::GenericTraversal),
+                            ),
                             &root,
                         );
                         shell.install_tree(output.tree, root.clone(), provenance, cx);
