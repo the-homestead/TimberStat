@@ -78,22 +78,16 @@ impl ArchiveManager {
                 outcome.stderr,
             ));
         }
-        let parsed = match format {
-            ArchiveFormat::SevenZip | ArchiveFormat::Zip => {
-                if handler.family == crate::handler::HandlerFamily::SevenZip {
-                    parse_7z(&outcome.stdout)
-                } else {
-                    parse_unzip(&outcome.stdout)
-                }
+        // The parser follows the handler that produced the output, not the format: 7-Zip prints
+        // its own layout for tar.gz too, and feeding that to the tar parser yields junk entries.
+        use crate::handler::HandlerFamily as Family;
+        let parsed = match handler.family {
+            Family::SevenZip => parse_7z(&outcome.stdout),
+            Family::Unzip => parse_unzip(&outcome.stdout),
+            Family::Tar => parse_tar_verbose(&outcome.stdout),
+            Family::Gzip | Family::Bzip2 | Family::Xz | Family::Zstd => {
+                parse_stream_listing(&outcome.stdout)
             }
-            ArchiveFormat::Tar
-            | ArchiveFormat::TarGz
-            | ArchiveFormat::TarXz
-            | ArchiveFormat::TarZst => parse_tar_verbose(&outcome.stdout),
-            ArchiveFormat::Gzip
-            | ArchiveFormat::Bzip2
-            | ArchiveFormat::Xz
-            | ArchiveFormat::Zstandard => parse_stream_listing(&outcome.stdout),
             _ => {
                 return Err(ArchiveError::Unsupported(format.label().to_owned()));
             }

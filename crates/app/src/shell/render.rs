@@ -18,6 +18,7 @@ use crate::platform;
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.ensure_search(window, cx);
+        self.ensure_archive_input(window, cx);
         fileops_ui::ensure_inputs(self, window, cx);
         super::workspace_manager::ensure_input(self, window, cx);
         palette::refresh(self);

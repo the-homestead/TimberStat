@@ -1,3 +1,5 @@
+mod archive_args;
+mod archive_command;
 mod args;
 mod cancel;
 mod compare_command;
@@ -59,6 +61,7 @@ fn run() -> CliResult<u8> {
         Command::Dupes { root, export } => dupes_command::run(&root, &export, &cancellation),
         Command::Compare { before, after } => compare_command::run(&before, &after, &cancellation),
         Command::Profile { name, root } => profile::run(&name, &root, &cancellation),
+        Command::Archive(command) => archive_command::run(&command, &cancellation),
         Command::Help | Command::Version => unreachable!("handled before signal setup"),
     };
     eprintln!(

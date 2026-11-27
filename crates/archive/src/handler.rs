@@ -286,7 +286,16 @@ impl HandlerCatalog {
                 .usable()
                 .find(|handler| handler.id() == preferred && handler.family.can_read(format));
         }
-        let preferred_order = [
+        // Tar-based formats read with the tar handler first: it lists every member, while 7-Zip
+        // peels only the outer compression layer and reports the inner .tar as one file.
+        let tar_based = matches!(
+            format,
+            ArchiveFormat::Tar
+                | ArchiveFormat::TarGz
+                | ArchiveFormat::TarXz
+                | ArchiveFormat::TarZst
+        );
+        let mut preferred_order = vec![
             HandlerFamily::SevenZip.id(),
             HandlerFamily::Tar.id(),
             HandlerFamily::Unzip.id(),
@@ -296,6 +305,9 @@ impl HandlerCatalog {
             HandlerFamily::Zstd.id(),
             HandlerFamily::UnRar.id(),
         ];
+        if tar_based {
+            preferred_order.swap(0, 1);
+        }
         for family in preferred_order {
             let Some(handler) = self.usable().find(|handler| handler.id() == family) else {
                 continue;

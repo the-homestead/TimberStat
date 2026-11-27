@@ -1,6 +1,9 @@
 use std::{ffi::OsString, path::PathBuf};
 
-use crate::error::{CliError, CliResult};
+use crate::{
+    archive_args::ArchiveCommand,
+    error::{CliError, CliResult},
+};
 
 pub const HELP: &str = "TimberStat headless CLI\n\n\
 Usage:\n\
@@ -9,7 +12,8 @@ Usage:\n\
   timberstat-cli hash <file> [--algorithm blake3]\n\
   timberstat-cli dupes <path> [--format json|csv] [--out <file>] [--overwrite]\n\
   timberstat-cli compare <scanA.json|scanA.tscan> <scanB.json|scanB.tscan>\n\
-  timberstat-cli profile run <inventory|large-files|duplicates> <path>\n\n\
+  timberstat-cli profile run <inventory|large-files|duplicates> <path>\n\
+  timberstat-cli archive handlers|list|test|extract ... (run 'archive --help')\n\n\
 Only BLAKE3 hashing is implemented. Other hash algorithms report not implemented.\n\
 Progress and diagnostics go to stderr; data goes to stdout or --out.\n\
 Exit codes: 0 success, 1 failure, 2 usage, 3 partial result, 130 cancelled.\n";
@@ -62,6 +66,7 @@ pub enum Command {
         name: String,
         root: PathBuf,
     },
+    Archive(ArchiveCommand),
     Help,
     Version,
 }
@@ -81,6 +86,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> CliResult<Command> {
         Some("dupes") => parse_export_command(rest, false),
         Some("compare") => parse_compare(rest),
         Some("profile") => parse_profile(rest),
+        Some("archive") => crate::archive_args::parse(rest).map(Command::Archive),
         Some(other) => Err(CliError::usage(format!("unknown command '{other}'"))),
         None => Err(CliError::usage("command must be valid Unicode")),
     }

@@ -31,11 +31,13 @@ pub enum WidgetKind {
     Pie,
     /// Byte-verified duplicate groups, with reclaimable space and per-file actions.
     Duplicates,
+    /// Read-only browser over one archive: folders, sizes and compression ratios.
+    Archive,
 }
 
 impl WidgetKind {
     /// Every kind, in the order the View menu lists them.
-    pub const ALL: [WidgetKind; 7] = [
+    pub const ALL: [WidgetKind; 8] = [
         WidgetKind::Tree,
         WidgetKind::Summary,
         WidgetKind::Extensions,
@@ -43,6 +45,7 @@ impl WidgetKind {
         WidgetKind::Sunburst,
         WidgetKind::Pie,
         WidgetKind::Duplicates,
+        WidgetKind::Archive,
     ];
 
     /// The title shown in the widget header and the View menu.
@@ -55,6 +58,7 @@ impl WidgetKind {
             Self::Sunburst => "Sunburst",
             Self::Pie => "Pie",
             Self::Duplicates => "Duplicates",
+            Self::Archive => "Archive browser",
         }
     }
 
@@ -68,6 +72,7 @@ impl WidgetKind {
             Self::Sunburst => "sunburst",
             Self::Pie => "pie",
             Self::Duplicates => "duplicates",
+            Self::Archive => "archive",
         }
     }
 
@@ -81,6 +86,7 @@ impl WidgetKind {
             Self::Sunburst => Frame::new(0.40, 0.70, 0.30, 0.30),
             Self::Pie => Frame::new(0.70, 0.70, 0.30, 0.30),
             Self::Duplicates => Frame::new(0.70, 0.20, 0.30, 0.50),
+            Self::Archive => Frame::new(0.20, 0.20, 0.40, 0.60),
         }
     }
 }
@@ -396,8 +402,8 @@ mod tests {
             layout.widgets.last().map(|p| p.kind),
             Some(WidgetKind::Tree)
         );
-        // Duplicates starts hidden, so the default layout holds one entry fewer than ALL.
-        assert_eq!(layout.widgets.len(), WidgetKind::ALL.len() - 1);
+        // Duplicates and Archive start hidden, so the default layout holds two entries fewer than ALL.
+        assert_eq!(layout.widgets.len(), WidgetKind::ALL.len() - 2);
     }
 
     #[test]

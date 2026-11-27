@@ -1,6 +1,8 @@
 //! Main window state. Rendering and interaction live in focused sibling modules.
 
 mod actions;
+mod archive_state;
+mod archive_view;
 mod duplicates;
 mod duplicates_view;
 mod empty_state;
@@ -126,6 +128,7 @@ pub struct Shell {
     transfer: fileops_ui::TransferUi,
     rename: fileops_ui::RenameUi,
     dup: duplicates::DupUi,
+    archive: archive_state::ArchiveUi,
 }
 
 impl Shell {
@@ -173,6 +176,7 @@ impl Shell {
             transfer: fileops_ui::TransferUi::default(),
             rename: fileops_ui::RenameUi::default(),
             dup: duplicates::DupUi::default(),
+            archive: archive_state::ArchiveUi::default(),
         }
     }
 

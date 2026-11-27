@@ -29,6 +29,7 @@ actions!(
         ToggleSunburst,
         TogglePie,
         ToggleDuplicates,
+        ToggleArchive,
         ResetLayout,
         ManageWorkspaces,
         ToggleDarkTheme,
@@ -80,6 +81,7 @@ fn widget_item(shell: &Shell, kind: WidgetKind) -> MenuItem {
         WidgetKind::Sunburst => MenuItem::action(kind.name(), ToggleSunburst),
         WidgetKind::Pie => MenuItem::action(kind.name(), TogglePie),
         WidgetKind::Duplicates => MenuItem::action(kind.name(), ToggleDuplicates),
+        WidgetKind::Archive => MenuItem::action(kind.name(), ToggleArchive),
     };
     item.checked(shown)
 }
@@ -237,6 +239,9 @@ pub(super) fn bind(root: Div, cx: &mut Context<Shell>) -> Div {
         )
         .on_action(cx.listener(|s: &mut Shell, _: &ToggleDuplicates, _, c| {
             s.toggle_widget(WidgetKind::Duplicates, c)
+        }))
+        .on_action(cx.listener(|s: &mut Shell, _: &ToggleArchive, _, c| {
+            s.toggle_widget(WidgetKind::Archive, c)
         }))
         .on_action(cx.listener(|s: &mut Shell, _: &ResetLayout, _, c| s.reset_layout(c)))
         .on_action(

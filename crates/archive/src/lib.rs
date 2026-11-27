@@ -5,6 +5,7 @@
 //! top‑level `archive` module re‑exports the public types and functions.
 #![allow(dead_code)]
 
+pub mod browse;
 pub mod engine;
 pub mod error;
 pub mod format;

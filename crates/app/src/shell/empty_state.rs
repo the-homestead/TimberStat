@@ -79,6 +79,7 @@ pub(super) fn no_tree(kind: WidgetKind, scanning: bool) -> Div {
         WidgetKind::Sunburst => (Glyph::Disc, "No sunburst yet"),
         WidgetKind::Pie => (Glyph::ChartPie, "No pie chart yet"),
         WidgetKind::Duplicates => (Glyph::Copy, "No duplicate search yet"),
+        WidgetKind::Archive => (Glyph::Layers, "No archive open"),
     };
     let description = if scanning {
         "Scanning. This fills in when the scan finishes."
