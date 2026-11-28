@@ -1,6 +1,7 @@
 # IMPLEMENTATION ROADMAP — TimberStat
 
-**Status:** Phase 0/1 in progress; no scanner or file operations yet.
+**Status (2026-11-28):** Phases 0–2 done; 3–7 done except the items listed under *Open items*;
+8 in progress; 9 not started. v0.1.0 tagged 2026-11-26. See *Status by phase* at the end.
 This document maps every milestone into independently testable increments with concrete
 acceptance gates, dependencies, and explicit non-goals. It follows the 22-phase plan
 from `Plan.md` and expands each phase into its own deliverable.
@@ -72,7 +73,7 @@ from `Plan.md` and expands each phase into its own deliverable.
 | 3.6 | Benchmark suite: scan startup, enumeration throughput, files/dirs/s/sec, metadata processing, peak RAM, CPU, UI responsiveness, treemap/radial gen, rendering, search latency, hash throughput, file op throughput | Measured on Windows + Linux; compared against conventional enumeration; documented hardware context |
 | 3.7 | Scanner validation: empty directories, deep trees, many small files, few enormous files, unicode, long paths | Validation script exercises all edge cases; report generated |
 
-**Gate:** Benchmark suite passes on both OSes; NTFS fast path beats conventional enumeration by ≥ X%; memory stays bounded at Y MB for Z million entries.
+**Gate:** Benchmark suite passes on both OSes and meets the *Performance targets* below (generic scan of 1 M files ≤ 1.0 s warm, peak working set ≤ 320 MiB per million entries, NTFS fast path ≥ 3× the generic scan on a volume of ≥ 1 M files).
 
 ---
 
@@ -193,17 +194,55 @@ from `Plan.md` and expands each phase into its own deliverable.
 - Icicle chart animation (research stage).
 - Reduced-motion mode (design consideration, not shipped yet).
 
-## Outstanding tasks
+## Decisions
 
-- [ ] Run Phase 1 CI on both Windows and Linux; fix any warnings.
-- [ ] Write and execute benchmark suite (Phase 3) on actual hardware.
-- [ ] Implement NTFS fast path and validate on a real NTFS volume.
-- [ ] Wire up Recycle Bin integration (Windows only).
-- [ ] Add command palette (Ctrl+Shift+P) shortcut mapping.
-- [ ] Configure truss integration on Linux.
-- [ ] Draft security review checklist and begin.
-- [ ] Schedule regression test execution cadence.
+| Item | Decision | Date |
+|---|---|---|
+| 5.4 / 9.4 MSIX, 9.5 RPM | **Not shipped.** Release formats are setup.exe (NSIS), MSI, portable ZIP, AppImage, .deb and portable tar.gz. | 2026-11-28 |
+| 9.7 Code signing | **On hold.** Artifacts ship with SHA-256 checksums only; SmartScreen warns on first run. | 2026-11-28 |
+| 7.1 Saved scans storage | **Kept as `.tscan` files** written through a temporary file and an atomic rename, instead of SQLite + WAL. The crash-safety goal of 7.1 is met; revisit if scan history needs queries across scans. Owner may overturn (Hermes card t_82dd7ec0). | 2026-11-28 |
+| 7.6 Config hot reload | config.json is re-read when it changes. Keyboard shortcuts apply on the next start (GPUI can only clear every binding, including text editing). | 2026-11-28 |
+| 3.3 Linux statx | No separate statx walker: Rust's `std::fs` metadata calls `statx` on Linux; allocated size comes from `st_blocks`, identity from `(st_dev, st_ino)`. | 2026-11-28 |
+| 6.3 `hash:` search | Hashes only the files the rest of the query keeps, refuses above 32 GiB of candidates. | 2026-11-28 |
 
-## Next milestone
+## Performance targets
 
-After Phase 1 gate: move to Phase 2 — implement the generic cross-platform scanner and run the first test suite. Target completion: **Week 3–4**.
+Reference machine and method: [BENCHMARKS.md](../BENCHMARKS.md) (Ryzen 9 3900X, NVMe SSD, warm cache,
+release build). A target is met only when measured; unmeasured rows stay open.
+
+| Metric | Target | Measured | State |
+|---|---|---|---|
+| Generic scan, 1 M files (`1m`), warm | ≤ 1.0 s median | 0.44 s | Met |
+| Generic scan throughput (`100k`, `1m`) | ≥ 1.5 M entries/s | 1.9 M / 2.3 M | Met |
+| Peak working set per million entries | ≤ 320 MiB | 225 MiB | Met |
+| Tree roll-up, 100 k nodes | ≤ 15 ms | 7.8 ms | Met |
+| NTFS fast path vs generic, ≥ 1 M-file volume | ≥ 3× faster | not measured | Open |
+| Cold-cache generic scan, `1m` | ≤ 5 s | not measured | Open |
+| Linux generic scan, `1m`, warm | ≤ 1.5 s | not measured | Open |
+| Search over 1 M nodes (`ext:` + `size:`) | ≤ 250 ms | not measured | Open |
+| BLAKE3 hashing, SSD, warm | ≥ 500 MB/s | not measured | Open |
+| Frame time while scanning | no frame > 100 ms | not measured | Open |
+
+## Status by phase
+
+| Phase | State | Open items |
+|---|---|---|
+| 0 Research | Done | — |
+| 1 Foundation | Done | — |
+| 2 Filesystem core | Done | Edge-case runs on network and removable drives (2.7) |
+| 3 Performance | Mostly done | The open rows of *Performance targets* |
+| 4 Visualization | Done | Treemap, sunburst, pie, icicle, circle packing, slice-and-dice, binary treemap, age heatmap, modification timeline, storage composition; saved workspaces |
+| 5 File manager | Mostly done | Explorer context menu / file associations (needs owner OK, Hermes t_5a43f5ea); drops from Explorer into the tree |
+| 6 Advanced utilities | Done | CRC32, XXH3, MD5, SHA-1/256/512, BLAKE3; GNU/BSD/SFV manifests; regex, `hash:`, saved searches; archives with overwrite policy and passwords; developer storage |
+| 7 Persistence & automation | Done | See *Decisions* for storage format and shortcut reload |
+| 8 Polish | In progress | Screen reader pass on every widget; coverage gate (reported in CI, ≥ 80% not enforced yet); MSRV and docs refresh |
+| 9 Stable release | Not started | Security review follow-ups (docs/SECURITY_REVIEW.md, *Remaining before 1.0*); performance review against the targets above |
+
+## Open items
+
+- [ ] Measure the open *Performance targets* rows and record them in BENCHMARKS.md.
+- [ ] Security follow-ups F-01 to F-05, F-09 (process tree), F-10 (binary verification), F-11.
+- [ ] Explorer context menu and file associations (HKCU only) — waiting on owner decision.
+- [ ] Turn the coverage report into an 80% line gate for the GUI-free crates.
+- [ ] Colour-by-kind and colour-by-age modes for the graphs; full single-key keymap with an in-app
+      shortcut list and editor (requested 2026-11-28).

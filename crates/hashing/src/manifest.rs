@@ -227,7 +227,9 @@ fn tempfile_in(dir: &Path) -> io::Result<(PathBuf, fs::File)> {
             Err(error) => return Err(error),
         }
     }
-    Err(io::Error::other("could not create a temporary manifest file"))
+    Err(io::Error::other(
+        "could not create a temporary manifest file",
+    ))
 }
 
 type Parsed = Option<Result<ManifestEntry, String>>;
@@ -254,10 +256,19 @@ fn parse_gnu(line: &str, hint: Option<Algorithm>) -> Parsed {
         Some(algorithm) => algorithm,
         None => match Algorithm::from_hex_len(digest.len()) {
             Some(algorithm) => algorithm,
-            None => return Some(Err(format!("{}-digit digest matches no algorithm", digest.len()))),
+            None => {
+                return Some(Err(format!(
+                    "{}-digit digest matches no algorithm",
+                    digest.len()
+                )));
+            }
         },
     };
-    let path = if escaped { unescape(path) } else { path.to_owned() };
+    let path = if escaped {
+        unescape(path)
+    } else {
+        path.to_owned()
+    };
     Some(checked(path, algorithm, digest))
 }
 
@@ -269,7 +280,11 @@ fn parse_sfv(line: &str, hint: Option<Algorithm>) -> Parsed {
     if digest.len() != 8 || !is_hex(digest) {
         return None;
     }
-    Some(checked(path.trim_end().to_owned(), Algorithm::Crc32, digest))
+    Some(checked(
+        path.trim_end().to_owned(),
+        Algorithm::Crc32,
+        digest,
+    ))
 }
 
 fn checked(path: String, algorithm: Algorithm, digest: &str) -> Result<ManifestEntry, String> {
@@ -347,9 +362,7 @@ pub fn build_manifest(
     };
     let skip = skip.and_then(|p| fs::canonicalize(p).ok());
     for file in files {
-        if skip.is_some()
-            && fs::canonicalize(&file.path).ok().as_deref() == skip.as_deref()
-        {
+        if skip.is_some() && fs::canonicalize(&file.path).ok().as_deref() == skip.as_deref() {
             continue;
         }
         match hash_file(&file.path, &[algorithm], observer) {
@@ -378,7 +391,9 @@ pub fn build_manifest(
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VerifyStatus {
     Ok,
-    Mismatch { actual: String },
+    Mismatch {
+        actual: String,
+    },
     Missing,
     Unreadable(String),
     /// Absolute paths and paths that climb out with `..` are not followed.
@@ -520,10 +535,16 @@ mod tests {
     #[test]
     fn bad_lines_name_their_line_number() {
         let error = Manifest::parse(&format!("{ABC_SHA256}  ok\nnonsense\n"), None).unwrap_err();
-        assert!(matches!(error, ManifestError::Line { line: 2, .. }), "{error}");
+        assert!(
+            matches!(error, ManifestError::Line { line: 2, .. }),
+            "{error}"
+        );
         let error = Manifest::parse("abc123  short.txt\n", Some(Algorithm::Md5)).unwrap_err();
         assert!(error.to_string().contains("32 hex digits"), "{error}");
-        assert!(matches!(Manifest::parse("# only\n", None), Err(ManifestError::Empty)));
+        assert!(matches!(
+            Manifest::parse("# only\n", None),
+            Err(ManifestError::Empty)
+        ));
     }
 
     #[test]
@@ -544,7 +565,9 @@ mod tests {
             .write(&manifest_path, ManifestFormat::Gnu, false)
             .unwrap();
         assert!(matches!(
-            built.manifest.write(&manifest_path, ManifestFormat::Gnu, false),
+            built
+                .manifest
+                .write(&manifest_path, ManifestFormat::Gnu, false),
             Err(ManifestError::Exists { .. })
         ));
 
@@ -570,7 +593,10 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(status("keep.txt"), VerifyStatus::Ok);
-        assert!(matches!(status("sub/change.txt"), VerifyStatus::Mismatch { .. }));
+        assert!(matches!(
+            status("sub/change.txt"),
+            VerifyStatus::Mismatch { .. }
+        ));
         assert_eq!(status("sub/gone.txt"), VerifyStatus::Missing);
         assert_eq!(status("../escape.txt"), VerifyStatus::Rejected);
         assert!(!report.all_ok());

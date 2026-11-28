@@ -178,16 +178,28 @@ fn sort_header(
 
 /// The folder tree in the WizTree layout: the name, then % of parent, size, on-disk size, item
 /// count, modification date and extension. Clicking a folder makes it the focus of the graphs.
+/// How the Files tree draws this frame.
+pub struct FilesLook {
+    pub height: f32,
+    pub tooltips: bool,
+    pub sort: Sort,
+    /// Items marked with Ctrl+click, drawn as selected.
+    pub marked: Arc<std::collections::BTreeSet<NodeId>>,
+}
+
 pub fn files_view(
     state: &Entity<TreeState>,
     files: Arc<FileTree>,
     p: Palette,
     handle: Entity<Shell>,
-    height: f32,
-    tooltips: bool,
-    sort: Sort,
-    marked: std::sync::Arc<std::collections::BTreeSet<NodeId>>,
+    look: FilesLook,
 ) -> Div {
+    let FilesLook {
+        height,
+        tooltips,
+        sort,
+        marked,
+    } = look;
     let on_disk = explore::allocated_known(&files);
     // The list needs a definite pixel height. Percentage heights through the absolute boxes
     // above resolved to 0 px (measured), which drew the header and no rows.

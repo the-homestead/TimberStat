@@ -175,10 +175,12 @@ fn tree(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
                     files,
                     p,
                     handle,
-                    (room(shell, WidgetKind::Tree).h - STATUS_PX - 4.0).max(0.0),
-                    shell.menu.is_none() && shell.delete.is_closed(),
-                    shell.tree_sort,
-                    std::sync::Arc::new(shell.nav.marked.clone()),
+                    files_tree::FilesLook {
+                        height: (room(shell, WidgetKind::Tree).h - STATUS_PX - 4.0).max(0.0),
+                        tooltips: shell.menu.is_none() && shell.delete.is_closed(),
+                        sort: shell.tree_sort,
+                        marked: std::sync::Arc::new(shell.nav.marked.clone()),
+                    },
                 )),
         )
 }

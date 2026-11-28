@@ -51,6 +51,17 @@ every change to `main` that passes CI. Check downloads against `SHA256SUMS.txt`.
 - **File operations.** Right-click any item: delete to the Recycle Bin, delete permanently
   (you type to confirm), copy to, move to, rename. Each shows a preview first, can be
   cancelled, and reports what failed.
+- **Checksums.** Properties shows CRC32, XXH3, MD5, SHA-1, SHA-256, SHA-512 or BLAKE3 for any
+  file, read once for all of them. Create a checksum manifest for a folder (sha256sum, BSD-tag or
+  SFV format) and verify one later.
+- **Archives.** Browse ZIP, 7z, RAR and TAR archives, extract all or ticked entries, add files.
+  Extraction never replaces a file without asking and refuses entries that would land outside the
+  destination. Needs an installed handler such as 7-Zip.
+- **File manager.** Ctrl+click to mark several items, Back/Forward (Alt+Left/Right), bookmarks and
+  recent folders under Places (Ctrl+B), drag rows onto a folder to move or copy, restore from the
+  Recycle Bin.
+- **More views.** Age heatmap, modification timeline and storage composition beside the treemap,
+  sunburst, pie, icicle and circle packing.
 - **Honest totals.** Folders that cannot be read are listed, and totals are marked *partial*
   instead of looking complete.
 - Light and dark theme, adjustable UI scale.
@@ -78,6 +89,8 @@ NOT attr:hidden (dup:yes)      not hidden, and part of a duplicate group
 | `type:file`, `type:dir`, `type:symlink` | entry kind |
 | `attr:hidden`, `attr:readonly`, `attr:reparse` | attributes |
 | `dup:yes`, `dup:no` | in the last duplicate search's groups |
+| `re:"^img_\d+"`, `pathre:"cache"` | name or full path matches a regular expression |
+| `hash:<hex>`, `hash:md5=<hex>` | file content has that checksum (reads the files the rest of the query keeps, up to 32 GiB) |
 
 Spaces mean AND. `OR`, `NOT` (or `!`) and parentheses work as you'd expect.
 

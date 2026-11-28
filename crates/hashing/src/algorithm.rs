@@ -295,13 +295,19 @@ mod tests {
         assert!("sha3".parse::<Algorithm>().is_err());
         for algorithm in Algorithm::ALL {
             assert_eq!(algorithm.id().parse::<Algorithm>(), Ok(algorithm));
-            assert_eq!(Algorithm::from_bsd_tag(algorithm.bsd_tag()), Some(algorithm));
+            assert_eq!(
+                Algorithm::from_bsd_tag(algorithm.bsd_tag()),
+                Some(algorithm)
+            );
             assert_eq!(
                 Algorithm::from_extension(algorithm.manifest_extension()),
                 Some(algorithm)
             );
         }
-        assert_eq!(Algorithm::from_extension("sha256sums"), Some(Algorithm::Sha256));
+        assert_eq!(
+            Algorithm::from_extension("sha256sums"),
+            Some(Algorithm::Sha256)
+        );
         assert_eq!(Algorithm::from_extension("MD5SUM"), Some(Algorithm::Md5));
     }
 }

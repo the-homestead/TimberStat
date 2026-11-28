@@ -238,3 +238,62 @@ cargo test -p timberstat-archive -p timberstat-diskprobe   (on git archive HEAD 
 3. Before wiring archive features (Plan 9): F-06, F-07, F-08, F-09, F-10.
 4. Add tests for F-05, F-09 (hang case) and F-11 that do not need elevation or developer mode.
 5. Re-run this review after the working-tree changes above are committed, and update line numbers.
+
+## Re-review, 2026-11-28
+
+- **Code state:** branch `plan/finish-gaps` (archive, hashing, manifest, search, tools and
+  navigation work merged from the Hermes worktrees and finished here).
+- **Method:** static reading of the changed code plus the unit and integration tests named below.
+  No elevated process, no live Fast scan, no GUI automation.
+
+### Status of the original findings
+
+| ID | Status | Evidence |
+|---|---|---|
+| F-01 | Open, not re-checked | The helper changed in `4b0c614` (one helper per app run, per-run request folder). The consent scope needs a fresh read. |
+| F-02 | Open, not re-checked | Same change as F-01. |
+| F-03 | Open, not re-checked | Same change as F-01. |
+| F-04 | Open, not re-checked | |
+| F-05 | Open, not re-checked | |
+| F-06 | **Fixed** | `archive/src/engine.rs` `plan_extract` / `safe_target`: every listed entry is resolved under the destination before any handler runs; absolute, drive-prefixed and `..` paths raise `UnsafeEntry`. Tests: `plan_tests::entries_that_escape_the_destination_are_refused`. Link entries are not yet inspected (handlers do not list link targets uniformly). |
+| F-07 | **Fixed** | `OverwritePolicy` (`Ask` by default): extraction writes nothing and returns `WouldOverwrite` with the files in the way. The app asks Replace / Skip; the CLI needs `--overwrite` or `--skip-existing`. unzip switches `-n` to `-o` only on an explicit Overwrite. Tests: `plan_tests::existing_files_follow_the_policy`. |
+| F-08 | **Fixed** | `test()` extracts into `tempfile::tempdir()` (commit `194c33d`). |
+| F-09 | **Fixed** | `runner.rs`: each stream keeps at most 64 MiB (`MAX_CAPTURE`) and drains the rest; after a timeout or cancel the readers wait at most 5 s. Test: `capture_tests`. The process tree is still not killed as a whole (no job object). |
+| F-10 | **Partly fixed** | `detect.rs`: relative `PATH` entries are skipped. Discovered programs are still run without a publisher or hash check. |
+| F-11 | Open, not re-checked | `file_facts.rs` moved; the reparse behaviour needs the symlink fixture. |
+| F-12 | **Fixed** | The `seek_penalty` doc comment now sits on the function. `file_facts.rs` is gone; the one remaining `mem::zeroed` (`usn.rs:174`) carries a `SAFETY` comment. |
+| F-13 | Info, unchanged | |
+
+### New surface reviewed
+
+- **Archive passwords.** Sent to 7-Zip on stdin with a trailing newline, never on argv
+  (`password_input`); other handlers refuse one. Passwords with line breaks are refused. The app
+  keeps them in memory for the session only (`tools::ToolsUi::passwords`), never in config or logs.
+- **Archive create/add.** `create` refuses an existing archive (`ArchiveExists`); the save dialog's
+  own replace prompt therefore cannot clobber an archive. Paths are relative to a base folder and
+  the handler runs with that folder as its working directory; the archive path is made absolute
+  first.
+- **Checksum manifests (`timberstat-hashing`).** Verification reads only: absolute, drive and `..`
+  paths in a manifest are reported as `Rejected` and never opened (`resolve`; tests
+  `resolve_refuses_absolute_and_parent_paths`, CLI `verify_refuses_paths_outside_the_root`).
+  Manifests are written through a temporary file and a rename. A folder manifest is not written
+  when any file could not be read. CRC32 and XXH3 are labelled as corruption checks only in the
+  CLI and the Properties dialog.
+- **`hash:` search term.** Reads file contents in the background, only for files the rest of the
+  query keeps, and refuses above 32 GiB. Imported scans (not on this disk) are never read.
+- **Regex terms.** Built with a 1 MiB compiled-size limit; the `regex` crate has no catastrophic
+  backtracking.
+- **Recycle Bin restore.** One restore call per item; an occupied original path keeps the item in
+  the bin (no overwrite).
+- **Drag and drop.** A drop opens the existing Move/Copy dialog with the destination filled in;
+  the preview and confirmation gates are unchanged.
+- **Config reload.** A file that does not parse is logged and ignored; running settings stay.
+  Shortcuts are not re-bound at runtime.
+
+### Remaining before 1.0
+
+1. F-01 to F-05 and F-11: re-read against the current helper and fix or accept.
+2. F-09: kill the handler process tree (job object on Windows).
+3. F-10: verify discovered handler binaries (publisher or known install path).
+4. Archive link entries (symlink-then-write) for handlers that can list them.
+5. Code signing is on hold; release artifacts are checksummed only.

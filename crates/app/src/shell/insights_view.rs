@@ -13,7 +13,7 @@ use crate::{
 };
 
 /// The figures, or the widget's empty or waiting state.
-fn ready<'a>(shell: &'a Shell, kind: WidgetKind, p: Palette) -> Result<&'a Insights, Div> {
+fn ready(shell: &Shell, kind: WidgetKind, p: Palette) -> Result<&Insights, Div> {
     if shell.tree.is_none() {
         return Err(empty_state::no_tree(kind, shell.is_scanning()));
     }
