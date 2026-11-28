@@ -18,6 +18,7 @@ mod fileops_ui;
 mod files_tree;
 mod history_view;
 mod icicle;
+mod insights_view;
 mod item_focus;
 pub(crate) mod keymap;
 mod live;
@@ -169,6 +170,9 @@ pub struct Shell {
     dev_storage: Option<Arc<timberstat_dev_storage::DevStorageReport>>,
     /// Computes `extension_totals` off the UI thread. Dropping it cancels the computation.
     extensions_task: Option<Task<()>>,
+    /// Heatmap, timeline and composition figures for the focus. `None` while they are computed.
+    insights: Option<Arc<crate::insights::Insights>>,
+    insights_task: Option<Task<()>>,
     /// Builds `dev_storage` off the UI thread. `Some` while the analysis runs.
     dev_storage_task: Option<Task<()>>,
     /// The shell's own focus. Menu-bar and popup actions are sent to whatever holds focus when
@@ -303,6 +307,8 @@ impl Shell {
             extension_totals: Arc::new(Vec::new()),
             dev_storage: None,
             extensions_task: None,
+            insights: None,
+            insights_task: None,
             dev_storage_task: None,
             key_focus: start.key_focus,
             exclude_extensions: start.scan.exclude_extensions,

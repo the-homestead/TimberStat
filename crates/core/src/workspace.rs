@@ -46,11 +46,17 @@ pub enum WidgetKind {
     Icicle,
     /// The focused folder's tree as nested circles, area tracking size.
     CirclePacking,
+    /// The focused folder's largest children against file age, bytes per cell.
+    Heatmap,
+    /// Bytes by the month files were last modified.
+    Timeline,
+    /// Bytes by file category and size class, and the largest files.
+    Composition,
 }
 
 impl WidgetKind {
     /// Every kind, in the order the View menu lists them.
-    pub const ALL: [WidgetKind; 14] = [
+    pub const ALL: [WidgetKind; 17] = [
         WidgetKind::Tree,
         WidgetKind::Summary,
         WidgetKind::Extensions,
@@ -65,6 +71,9 @@ impl WidgetKind {
         WidgetKind::BinaryTreemap,
         WidgetKind::Icicle,
         WidgetKind::CirclePacking,
+        WidgetKind::Heatmap,
+        WidgetKind::Timeline,
+        WidgetKind::Composition,
     ];
 
     /// The title shown in the widget header and the View menu.
@@ -84,6 +93,9 @@ impl WidgetKind {
             Self::BinaryTreemap => "Binary treemap",
             Self::Icicle => "Icicle",
             Self::CirclePacking => "Circle packing",
+            Self::Heatmap => "Age heatmap",
+            Self::Timeline => "Modification timeline",
+            Self::Composition => "Storage composition",
         }
     }
 
@@ -104,6 +116,9 @@ impl WidgetKind {
             Self::BinaryTreemap => "binary_treemap",
             Self::Icicle => "icicle",
             Self::CirclePacking => "circle_packing",
+            Self::Heatmap => "heatmap",
+            Self::Timeline => "timeline",
+            Self::Composition => "composition",
         }
     }
 
@@ -124,6 +139,9 @@ impl WidgetKind {
             Self::BinaryTreemap => Frame::new(0.40, 0.20, 0.60, 0.50),
             Self::Icicle => Frame::new(0.40, 0.20, 0.60, 0.50),
             Self::CirclePacking => Frame::new(0.40, 0.20, 0.60, 0.50),
+            Self::Heatmap => Frame::new(0.40, 0.20, 0.60, 0.50),
+            Self::Timeline => Frame::new(0.70, 0.20, 0.30, 0.50),
+            Self::Composition => Frame::new(0.70, 0.20, 0.30, 0.50),
         }
     }
 }

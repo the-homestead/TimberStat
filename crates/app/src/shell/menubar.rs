@@ -38,6 +38,9 @@ actions!(
         ToggleBinaryTreemap,
         ToggleIcicle,
         ToggleCirclePacking,
+        ToggleHeatmap,
+        ToggleTimeline,
+        ToggleComposition,
         ResetLayout,
         ManageWorkspaces,
         ToggleDarkTheme,
@@ -124,6 +127,9 @@ fn widget_item(shell: &Shell, kind: WidgetKind) -> MenuItem {
         WidgetKind::BinaryTreemap => MenuItem::action(kind.name(), ToggleBinaryTreemap),
         WidgetKind::Icicle => MenuItem::action(kind.name(), ToggleIcicle),
         WidgetKind::CirclePacking => MenuItem::action(kind.name(), ToggleCirclePacking),
+        WidgetKind::Heatmap => MenuItem::action(kind.name(), ToggleHeatmap),
+        WidgetKind::Timeline => MenuItem::action(kind.name(), ToggleTimeline),
+        WidgetKind::Composition => MenuItem::action(kind.name(), ToggleComposition),
     };
     item.checked(shown)
 }
@@ -342,6 +348,15 @@ pub(super) fn bind(root: Div, cx: &mut Context<Shell>) -> Div {
         }))
         .on_action(cx.listener(|s: &mut Shell, _: &ToggleIcicle, _, c| {
             s.toggle_widget(WidgetKind::Icicle, c)
+        }))
+        .on_action(cx.listener(|s: &mut Shell, _: &ToggleHeatmap, _, c| {
+            s.toggle_widget(WidgetKind::Heatmap, c)
+        }))
+        .on_action(cx.listener(|s: &mut Shell, _: &ToggleTimeline, _, c| {
+            s.toggle_widget(WidgetKind::Timeline, c)
+        }))
+        .on_action(cx.listener(|s: &mut Shell, _: &ToggleComposition, _, c| {
+            s.toggle_widget(WidgetKind::Composition, c)
         }))
         .on_action(cx.listener(|s: &mut Shell, _: &ToggleCirclePacking, _, c| {
             s.toggle_widget(WidgetKind::CirclePacking, c)

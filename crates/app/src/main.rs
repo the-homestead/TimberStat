@@ -7,6 +7,7 @@ mod copy_text;
 mod explore;
 mod extensions;
 mod history;
+mod insights;
 mod layout;
 mod open;
 mod packing;

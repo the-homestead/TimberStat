@@ -81,6 +81,9 @@ pub(super) fn body(
         WidgetKind::Compare => compare_view::body(shell, p, handle),
         WidgetKind::Archive => archive_view::body(shell, p, handle),
         WidgetKind::DevStorage => dev_storage_view::body(shell, p),
+        WidgetKind::Heatmap => super::insights_view::heatmap(shell, p),
+        WidgetKind::Timeline => super::insights_view::timeline(shell, p),
+        WidgetKind::Composition => super::insights_view::composition(shell, p),
     };
     // The content box sits PAD_PX inside the widget. Padding on an absolute box would not move
     // absolute children, so the gap is an inset instead.
@@ -126,7 +129,10 @@ pub(super) fn body(
         | WidgetKind::Duplicates
         | WidgetKind::Compare
         | WidgetKind::Archive
-        | WidgetKind::DevStorage => fill().child(
+        | WidgetKind::DevStorage
+        | WidgetKind::Heatmap
+        | WidgetKind::Timeline
+        | WidgetKind::Composition => fill().child(
             content.child(
                 div()
                     .id(("widget-scroll", kind as usize))
