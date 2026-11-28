@@ -124,6 +124,7 @@ fn selection_extracts_only_the_named_entry() {
     let options = ExtractOptions {
         selection: Some(vec![wanted]),
         password: None,
+        ..Default::default()
     };
     manager
         .extract_with(&archive, &dest, &options)
@@ -170,6 +171,7 @@ fn selection_that_reads_as_a_switch_is_refused_before_any_write() {
     let options = ExtractOptions {
         selection: Some(vec!["--to-command=evil".into()]),
         password: None,
+        ..Default::default()
     };
     let result = manager.extract_with(&archive, &dest, &options);
     assert!(
@@ -249,6 +251,7 @@ fn encrypted_seven_zip_needs_and_accepts_a_password() {
     let wrong = ExtractOptions {
         selection: None,
         password: Some("WRONG".into()),
+        ..Default::default()
     };
     let wrong_result = manager.extract_with(&data, &dir.join("wrong-pw"), &wrong);
     assert!(
@@ -259,6 +262,7 @@ fn encrypted_seven_zip_needs_and_accepts_a_password() {
     let right = ExtractOptions {
         selection: None,
         password: Some("SECRET".into()),
+        ..Default::default()
     };
     let dest = dir.join("right-pw");
     manager
@@ -299,6 +303,7 @@ fn password_for_a_non_seven_zip_handler_is_refused() {
     let options = ExtractOptions {
         selection: None,
         password: Some("x".into()),
+        ..Default::default()
     };
     let result = manager.extract_with(&archive, &dir.join("o"), &options);
     assert!(

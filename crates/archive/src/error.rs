@@ -70,6 +70,15 @@ pub enum ArchiveError {
     /// The requested operation is not supported for this format/handler.
     #[error("unsupported operation: {0}")]
     Unsupported(String),
+
+    /// Extraction would replace files that already exist. Nothing was written;
+    /// retry with `OverwritePolicy::Overwrite` or `Skip` once the user chooses.
+    #[error("{} file(s) already exist in the destination", .0.len())]
+    WouldOverwrite(Vec<PathBuf>),
+
+    /// `create` was asked to write over an archive that already exists.
+    #[error("{0} already exists; add to it instead of creating it")]
+    ArchiveExists(PathBuf),
 }
 
 /// Phrases that handlers print when a password is missing or wrong. Matched

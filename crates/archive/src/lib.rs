@@ -18,7 +18,7 @@ pub mod ratio;
 pub mod runner;
 
 pub use detect::SearchPaths;
-pub use engine::{ArchiveListing, ArchiveManager, ExtractOptions};
+pub use engine::{ArchiveListing, ArchiveManager, ExtractOptions, OverwritePolicy};
 pub use error::ArchiveError;
 pub use format::ArchiveFormat;
 pub use handler::{HandlerCatalog, HandlerFamily};

@@ -2,6 +2,8 @@
 
 use std::{ffi::OsString, path::PathBuf};
 
+use timberstat_archive::OverwritePolicy;
+
 use crate::error::{CliError, CliResult};
 
 pub const HELP: &str = "Archive commands (ZIP, 7z, RAR, TAR and compressed TAR, GZIP, BZIP2, XZ, Zstandard)\n\n\
@@ -9,10 +11,16 @@ Usage:\n\
   timberstat-cli archive handlers\n\
   timberstat-cli archive list <archive> [--format text|json]\n\
   timberstat-cli archive test <archive>\n\
-  timberstat-cli archive extract <archive> --to <dir>\n\n\
+  timberstat-cli archive extract <archive> --to <dir> [--overwrite | --skip-existing] [--only <entry>]...\n\
+  timberstat-cli archive create <archive> <file>... [--base <dir>]\n\
+  timberstat-cli archive add <archive> <file>... [--base <dir>]\n\n\
 Handlers are installed programs (7-Zip, NanaZip, WinRAR, tar, unzip, ...) found on this host.\n\
 Nothing is assumed installed: a format without a handler reports which one is missing.\n\
-extract writes only inside --to, and only when you run it.\n";
+extract writes only inside --to, and only when you run it. Entries that would land outside --to\n\
+are refused. Files already in --to are never replaced unless you pass --overwrite; --skip-existing\n\
+extracts only the entries whose target is free.\n\
+create refuses an archive that already exists; add appends to one. --base stores each file by its\n\
+path relative to that folder.\n";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ListFormat {
@@ -24,9 +32,29 @@ pub enum ListFormat {
 pub enum ArchiveCommand {
     Help,
     Handlers,
-    List { file: PathBuf, format: ListFormat },
-    Test { file: PathBuf },
-    Extract { file: PathBuf, to: PathBuf },
+    List {
+        file: PathBuf,
+        format: ListFormat,
+    },
+    Test {
+        file: PathBuf,
+    },
+    Extract {
+        file: PathBuf,
+        to: PathBuf,
+        overwrite: OverwritePolicy,
+        only: Vec<String>,
+    },
+    Create {
+        archive: PathBuf,
+        files: Vec<PathBuf>,
+        base: Option<PathBuf>,
+    },
+    Add {
+        archive: PathBuf,
+        files: Vec<PathBuf>,
+        base: Option<PathBuf>,
+    },
 }
 
 /// Parses the words after `archive`.
@@ -50,6 +78,8 @@ pub fn parse(args: &[OsString]) -> CliResult<ArchiveCommand> {
             file: single_file(rest, "test")?,
         }),
         Some("extract") => parse_extract(rest),
+        Some("create") => parse_write(rest, true),
+        Some("add") => parse_write(rest, false),
         Some(other) => Err(CliError::usage(format!(
             "unknown archive subcommand '{other}'"
         ))),
@@ -84,11 +114,31 @@ fn parse_list(args: &[OsString]) -> CliResult<ArchiveCommand> {
 fn parse_extract(args: &[OsString]) -> CliResult<ArchiveCommand> {
     let mut file = None;
     let mut to = None;
+    let mut overwrite = OverwritePolicy::Ask;
+    let mut only = Vec::new();
     let mut index = 0;
     while index < args.len() {
         let arg = &args[index];
         if arg == "--to" {
             to = Some(PathBuf::from(take_value(args, &mut index, "--to")?));
+        } else if arg == "--overwrite" || arg == "--skip-existing" {
+            if overwrite != OverwritePolicy::Ask {
+                return Err(CliError::usage(
+                    "--overwrite and --skip-existing are exclusive",
+                ));
+            }
+            overwrite = if arg == "--overwrite" {
+                OverwritePolicy::Overwrite
+            } else {
+                OverwritePolicy::Skip
+            };
+        } else if arg == "--only" {
+            let value = take_value(args, &mut index, "--only")?;
+            only.push(
+                value
+                    .into_string()
+                    .map_err(|_| CliError::usage("--only must be valid Unicode"))?,
+            );
         } else if arg.to_string_lossy().starts_with('-') {
             return Err(unknown_option(arg));
         } else if file.replace(PathBuf::from(arg)).is_some() {
@@ -100,7 +150,53 @@ fn parse_extract(args: &[OsString]) -> CliResult<ArchiveCommand> {
     }
     let file = file.ok_or_else(|| CliError::usage("archive extract requires an archive"))?;
     let to = to.ok_or_else(|| CliError::usage("archive extract requires --to <dir>"))?;
-    Ok(ArchiveCommand::Extract { file, to })
+    Ok(ArchiveCommand::Extract {
+        file,
+        to,
+        overwrite,
+        only,
+    })
+}
+
+fn parse_write(args: &[OsString], create: bool) -> CliResult<ArchiveCommand> {
+    let name = if create { "create" } else { "add" };
+    let mut archive = None;
+    let mut files = Vec::new();
+    let mut base = None;
+    let mut index = 0;
+    while index < args.len() {
+        let arg = &args[index];
+        if arg == "--base" {
+            base = Some(PathBuf::from(take_value(args, &mut index, "--base")?));
+        } else if arg.to_string_lossy().starts_with('-') {
+            return Err(unknown_option(arg));
+        } else if archive.is_none() {
+            archive = Some(PathBuf::from(arg));
+        } else {
+            files.push(PathBuf::from(arg));
+        }
+        index += 1;
+    }
+    let archive =
+        archive.ok_or_else(|| CliError::usage(format!("archive {name} requires an archive")))?;
+    if files.is_empty() {
+        return Err(CliError::usage(format!(
+            "archive {name} requires at least one file"
+        )));
+    }
+    Ok(if create {
+        ArchiveCommand::Create {
+            archive,
+            files,
+            base,
+        }
+    } else {
+        ArchiveCommand::Add {
+            archive,
+            files,
+            base,
+        }
+    })
 }
 
 fn single_file(args: &[OsString], name: &str) -> CliResult<PathBuf> {
@@ -177,11 +273,58 @@ mod tests {
             Ok(ArchiveCommand::Extract {
                 file: PathBuf::from("x.tar.gz"),
                 to: PathBuf::from("out"),
+                overwrite: OverwritePolicy::Ask,
+                only: Vec::new(),
             })
+        );
+        assert_eq!(
+            parse(&os(&[
+                "extract",
+                "x.zip",
+                "--to",
+                "o",
+                "--skip-existing",
+                "--only",
+                "a/b"
+            ])),
+            Ok(ArchiveCommand::Extract {
+                file: PathBuf::from("x.zip"),
+                to: PathBuf::from("o"),
+                overwrite: OverwritePolicy::Skip,
+                only: vec!["a/b".into()],
+            })
+        );
+        assert!(
+            parse(&os(&[
+                "extract",
+                "x",
+                "--to",
+                "o",
+                "--overwrite",
+                "--skip-existing"
+            ]))
+            .is_err()
         );
         assert!(parse(&os(&["extract", "x.tar.gz"])).is_err());
         assert!(parse(&os(&["extract", "--to", "out"])).is_err());
         assert!(parse(&os(&["extract", "a", "b", "--to", "out"])).is_err());
+    }
+
+    #[test]
+    fn create_and_add_need_an_archive_and_files() {
+        assert_eq!(
+            parse(&os(&["create", "out.7z", "a", "b", "--base", "root"])),
+            Ok(ArchiveCommand::Create {
+                archive: PathBuf::from("out.7z"),
+                files: vec![PathBuf::from("a"), PathBuf::from("b")],
+                base: Some(PathBuf::from("root")),
+            })
+        );
+        assert!(parse(&os(&["create", "out.7z"])).is_err());
+        assert!(matches!(
+            parse(&os(&["add", "out.zip", "c"])),
+            Ok(ArchiveCommand::Add { .. })
+        ));
     }
 
     #[test]

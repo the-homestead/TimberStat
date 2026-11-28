@@ -1,11 +1,14 @@
 //! `timberstat-cli archive ...`: lists, tests and extracts archives through the handlers installed
 //! on this host. Data goes to stdout; the whole-command timer goes to stderr from `main`.
 
-use std::{fmt::Write as _, path::Path};
+use std::{
+    fmt::Write as _,
+    path::{Path, PathBuf},
+};
 
 use serde::Serialize;
 use timberstat_archive::{
-    ArchiveError, ArchiveManager,
+    ArchiveError, ArchiveManager, ExtractOptions, OverwritePolicy,
     browse::{clean_path, ratio_label},
 };
 
@@ -26,7 +29,22 @@ pub fn run(command: &ArchiveCommand, cancellation: &Cancellation) -> CliResult<u
         ArchiveCommand::Handlers => handlers(),
         ArchiveCommand::List { file, format } => list(file, *format, cancellation),
         ArchiveCommand::Test { file } => test(file, cancellation),
-        ArchiveCommand::Extract { file, to } => extract(file, to, cancellation),
+        ArchiveCommand::Extract {
+            file,
+            to,
+            overwrite,
+            only,
+        } => extract(file, to, *overwrite, only, cancellation),
+        ArchiveCommand::Create {
+            archive,
+            files,
+            base,
+        } => write(archive, files, base.as_deref(), true, cancellation),
+        ArchiveCommand::Add {
+            archive,
+            files,
+            base,
+        } => write(archive, files, base.as_deref(), false, cancellation),
     }
 }
 
@@ -66,6 +84,17 @@ fn require_file(file: &Path) -> CliResult<()> {
 }
 
 fn failure(error: ArchiveError) -> CliError {
+    if let ArchiveError::WouldOverwrite(paths) = &error {
+        let mut message =
+            format!("{error}; nothing was extracted. Pass --overwrite or --skip-existing:");
+        for path in paths.iter().take(10) {
+            let _ = write!(message, "\n  {}", path.display());
+        }
+        if paths.len() > 10 {
+            let _ = write!(message, "\n  ... and {} more", paths.len() - 10);
+        }
+        return CliError::failure(message);
+    }
     CliError::failure(error.to_string())
 }
 
@@ -186,15 +215,60 @@ fn test(file: &Path, cancellation: &Cancellation) -> CliResult<u8> {
     Ok(EXIT_SUCCESS)
 }
 
-fn extract(file: &Path, to: &Path, cancellation: &Cancellation) -> CliResult<u8> {
+fn extract(
+    file: &Path,
+    to: &Path,
+    overwrite: OverwritePolicy,
+    only: &[String],
+    cancellation: &Cancellation,
+) -> CliResult<u8> {
     require_file(file)?;
-    let listing = manager().extract(file, to).map_err(failure)?;
+    let options = ExtractOptions {
+        selection: (!only.is_empty()).then(|| only.to_vec()),
+        password: None,
+        overwrite,
+    };
+    let listing = manager()
+        .extract_with(file, to, &options)
+        .map_err(failure)?;
     cancellation.check()?;
     output::stdout(&format!(
         "extracted {} entries from {} to {}\n",
         listing.entries.len(),
         file.display(),
         to.display()
+    ))?;
+    Ok(EXIT_SUCCESS)
+}
+
+fn write(
+    archive: &Path,
+    files: &[PathBuf],
+    base: Option<&Path>,
+    create: bool,
+    cancellation: &Cancellation,
+) -> CliResult<u8> {
+    for file in files {
+        if std::fs::symlink_metadata(file).is_err() {
+            return Err(CliError::failure(format!(
+                "{} does not exist",
+                file.display()
+            )));
+        }
+    }
+    let manager = manager();
+    if create {
+        manager.create_in(archive, files, base).map_err(failure)?;
+    } else {
+        manager.add_in(archive, files, base).map_err(failure)?;
+    }
+    cancellation.check()?;
+    output::stdout(&format!(
+        "{} {} item(s) {} {}\n",
+        if create { "packed" } else { "added" },
+        files.len(),
+        if create { "into" } else { "to" },
+        archive.display()
     ))?;
     Ok(EXIT_SUCCESS)
 }
