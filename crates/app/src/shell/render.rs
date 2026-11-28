@@ -42,6 +42,7 @@ impl Render for Shell {
         }
         let root = div()
             .size_full()
+            .key_context(super::keymap::ROOT_CONTEXT)
             .track_focus(&self.key_focus)
             .on_action(cx.listener(
                 |shell: &mut Shell, _: &crate::OpenCommandPalette, window, cx| {
@@ -66,6 +67,7 @@ impl Render for Shell {
             .children(fileops_ui::overlays(self, p, handle.clone()))
             .children(super::tools::overlay(self, p, handle.clone()))
             .children(super::navigation::places_overlay(self, p, handle.clone()))
+            .children(super::shortcuts::overlay(self, p, handle.clone()))
             .children(palette::overlay(self, p, handle))
     }
 }

@@ -190,7 +190,8 @@ impl Shell {
         cx.notify();
     }
 
-    /// Keyboard on the treemap. Returns false for keys it leaves to others.
+    /// Keyboard on the treemap: arrows, Enter and Space. Backspace (up) is the global
+    /// `go_up` key. Returns false for keys it leaves to others.
     pub fn treemap_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
         let Some(files) = self.chart_tree() else {
             return false;
@@ -221,14 +222,6 @@ impl Shell {
             "enter" => {
                 if let Some(selected) = self.selected {
                     self.click_node(selected, 2, cx);
-                }
-                true
-            }
-            "backspace" => {
-                if let Some(parent) = files.node(self.focus).and_then(|entry| entry.parent()) {
-                    let from = self.focus;
-                    self.focus_on(parent, cx);
-                    self.selected = Some(from);
                 }
                 true
             }

@@ -61,6 +61,20 @@ actions!(
         MarkAllHere,
         InvertMarks,
         ClearMarks,
+        ShowShortcuts,
+        FocusSearch,
+        RefreshScan,
+        GoUp,
+        MarkSelected,
+        DeleteSelected,
+        PropertiesSelected,
+        RevealSelected,
+        CycleColors,
+        ToggleBasis,
+        ToggleHidden,
+        DepthLess,
+        DepthMore,
+        ZoomReset,
         Quit
     ]
 );
@@ -194,6 +208,7 @@ fn menus(shell: &Shell, dark: bool) -> Vec<OwnedMenu> {
         name: "Tools".into(),
         items: vec![
             MenuItem::action("Command palette…", crate::OpenCommandPalette),
+            MenuItem::action("Keyboard shortcuts…", ShowShortcuts),
             MenuItem::action("Find files…", FindFiles),
             MenuItem::action("Mark all in folder", MarkAllHere).disabled(!loaded_tree(shell)),
             MenuItem::action("Invert marks in folder", InvertMarks).disabled(!loaded_tree(shell)),
@@ -284,6 +299,22 @@ pub(super) fn bind(root: Div, cx: &mut Context<Shell>) -> Div {
         .on_action(cx.listener(|s: &mut Shell, _: &MarkAllHere, _, c| s.mark_all_here(c)))
         .on_action(cx.listener(|s: &mut Shell, _: &InvertMarks, _, c| s.invert_marks_here(c)))
         .on_action(cx.listener(|s: &mut Shell, _: &ClearMarks, _, c| s.clear_marks(c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &ShowShortcuts, w, c| s.open_shortcuts(w, c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &FocusSearch, w, c| s.focus_search(w, c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &RefreshScan, _, c| s.refresh_scan(c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &GoUp, _, c| s.go_up(c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &MarkSelected, _, c| s.mark_selected(c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &DeleteSelected, _, c| s.delete_selected(c)))
+        .on_action(
+            cx.listener(|s: &mut Shell, _: &PropertiesSelected, _, c| s.properties_selected(c)),
+        )
+        .on_action(cx.listener(|s: &mut Shell, _: &RevealSelected, _, c| s.reveal_selected(c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &CycleColors, _, c| s.cycle_color_mode(c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &ToggleBasis, _, c| s.toggle_basis(c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &ToggleHidden, _, c| s.toggle_tree_hidden(c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &DepthLess, _, c| s.zoom_by(-1, c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &DepthMore, _, c| s.zoom_by(1, c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &ZoomReset, _, c| s.reset_zoom(c)))
         .on_action(cx.listener(|s: &mut Shell, _: &OpenLogFolder, _, _| {
             if let Err(error) = crate::open::open_folder(&s.log_dir) {
                 tracing::error!(%error, "could not open the log folder");

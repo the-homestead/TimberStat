@@ -377,5 +377,6 @@ pub(super) fn look<'a>(shell: &'a Shell, kind: WidgetKind, cx: &'a App) -> treem
         algorithm: treemap::algorithm_for(kind),
         items: &shell.item_focus,
         cx,
+        color_mode: shell.color_mode,
     }
 }

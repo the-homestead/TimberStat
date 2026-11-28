@@ -35,6 +35,7 @@ mod scan_io;
 mod scanning;
 mod search_tools;
 mod settings;
+mod shortcuts;
 mod toolbar;
 mod tools;
 mod tree_control;
@@ -233,6 +234,10 @@ pub struct Shell {
     tween_task: Option<Task<()>>,
     /// Live charts jump to each layout instead of animating. Saved in config.json.
     reduced_motion: bool,
+    /// What the treemap's colours mean. Saved in config.json.
+    color_mode: timberstat_core::config::ColorMode,
+    /// The keyboard shortcut list and editor.
+    shortcuts: shortcuts::ShortcutsUi,
     /// Re-reads config.json when it changes on disk. Dropping it stops the watch.
     config_watch: Option<Task<()>>,
 }
@@ -261,6 +266,8 @@ pub struct ShellStart {
     pub bookmarks: Vec<PathBuf>,
     pub recent_locations: Vec<PathBuf>,
     pub reduced_motion: bool,
+    pub color_mode: timberstat_core::config::ColorMode,
+    pub shortcuts: std::collections::BTreeMap<String, String>,
 }
 
 /// The chart settings read from config.json when the window opens.
@@ -360,6 +367,8 @@ impl Shell {
             chart_tweens: RefCell::new(ChartTweens::default()),
             tween_task: None,
             reduced_motion: start.reduced_motion,
+            color_mode: start.color_mode,
+            shortcuts: shortcuts::ShortcutsUi::new(start.shortcuts),
             config_watch: None,
         }
     }
@@ -490,6 +499,15 @@ impl Shell {
     }
 
     /// Moves the detail level by `step`, never past `ZOOM_STEPS` either way.
+    /// `0`: back to the configured detail.
+    pub fn reset_zoom(&mut self, cx: &mut Context<Self>) {
+        if self.zoom != 0 {
+            self.zoom = 0;
+            self.sunburst_hover = None;
+            cx.notify();
+        }
+    }
+
     pub fn zoom_by(&mut self, step: i32, cx: &mut Context<Self>) {
         let next = (self.zoom + step).clamp(-ZOOM_STEPS, ZOOM_STEPS);
         if next != self.zoom {

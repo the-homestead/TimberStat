@@ -66,6 +66,8 @@ pub struct Look<'a> {
     /// Keyboard focus handles for the items drawn, and the app context that creates them.
     pub items: &'a super::item_focus::ItemFocus,
     pub cx: &'a App,
+    /// What the tile colours mean.
+    pub color_mode: timberstat_core::config::ColorMode,
 }
 
 /// The partition each treemap-style widget lays its tiles out with.
@@ -251,6 +253,9 @@ pub fn treemap_page(
             header_u,
             scheme: color::scheme(),
             dimmed: DIMMED,
+            mode: look.color_mode,
+            tree: files,
+            now: paint::now_secs(),
         },
     );
     let drawn = Arc::new(match look.live {
@@ -268,7 +273,7 @@ pub fn treemap_page(
     });
 
     // Keyboard: Tab reaches the board; arrows step through the focused folder's items,
-    // Enter opens a folder, Backspace goes up, Space selects. The spoken label names the item.
+    // Enter opens a folder, Space selects; Backspace goes up through the global keymap. The spoken label names the item.
     let key_focus = look
         .items
         .handle(focus, super::item_focus::Item::Tile, look.cx);
@@ -357,6 +362,9 @@ pub fn treemap_page(
                 cx.stop_propagation();
             }
         });
+    if let Some(legend) = legend(&tiles, files, look.color_mode, p) {
+        board = board.child(legend);
+    }
     if let Some((text, at)) = tip {
         board = board.child(tooltip(&text, at, p));
     }
@@ -365,6 +373,76 @@ pub fn treemap_page(
         .gap_3()
         .child(graph_header(files, focus, handle, p, look.kind, look.zoom))
         .child(board)
+}
+
+/// What the colours mean, in the board's bottom-left corner. Kind mode lists only the kinds
+/// on screen; Age mode lists every step. Folder mode needs no legend.
+fn legend(
+    tiles: &[Tile],
+    files: &FileTree,
+    mode: timberstat_core::config::ColorMode,
+    p: Palette,
+) -> Option<Div> {
+    use timberstat_core::config::ColorMode;
+    let entries: Vec<(Hsla, String)> = match mode {
+        ColorMode::Folder => return None,
+        ColorMode::Kind => {
+            let mut seen = std::collections::BTreeSet::new();
+            let mut stack: Vec<&Tile> = tiles.iter().collect();
+            while let Some(tile) = stack.pop() {
+                if let Some(kind) = crate::kinds::kind_of(files, tile.node) {
+                    seen.insert(kind);
+                }
+                stack.extend(tile.children.iter());
+            }
+            seen.into_iter()
+                .map(|kind| {
+                    let label = if kind.is_reclaimable() {
+                        format!("{} (can be rebuilt)", kind.label())
+                    } else {
+                        kind.label().to_owned()
+                    };
+                    (paint::kind_color(kind), label)
+                })
+                .collect()
+        }
+        ColorMode::Age => crate::kinds::AGE_STEPS
+            .iter()
+            .enumerate()
+            .map(|(step, (label, _))| (paint::age_color(step, p.focus), (*label).to_owned()))
+            .collect(),
+    };
+    if entries.is_empty() {
+        return None;
+    }
+    let mut row = div()
+        .absolute()
+        .left(px(6.))
+        .bottom(px(6.))
+        .max_w(relative(0.95))
+        .h_flex()
+        .flex_wrap()
+        .gap_x_3()
+        .gap_y_1()
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .bg(p.surface.opacity(0.85))
+        .border_1()
+        .border_color(p.border)
+        .text_xs()
+        .child(div().text_color(p.muted_foreground).child("T: colours"));
+    for (color, label) in entries {
+        row = row.child(
+            div()
+                .h_flex()
+                .gap_1()
+                .items_center()
+                .child(div().size(px(9.)).rounded_sm().bg(color))
+                .child(label),
+        );
+    }
+    Some(row)
 }
 
 /// Hover card for one tile: name, size and share of its folder. Placed at the pointer's

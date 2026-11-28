@@ -62,6 +62,14 @@ every change to `main` that passes CI. Check downloads against `SHA256SUMS.txt`.
   Recycle Bin.
 - **More views.** Age heatmap, modification timeline and storage composition beside the treemap,
   sunburst, pie, icicle and circle packing.
+- **Colour by kind or age.** The treemap colours what data *is*: code, build output, caches,
+  toolchains, Git, cloud-synced folders, video, images, documents, programs and more. Files take
+  the colour of the folder that defines them, so a whole `node_modules` reads as one cache.
+  Press **T** to switch to colour by age (fresh files bright, untouched ones faded) or by folder.
+  A legend shows what is on screen.
+- **Keyboard first.** Arrows, Enter and Backspace move through the treemap; `[` `]` change the
+  detail, `d` the size basis, `x` marks, Delete opens the Recycle Bin dialog, `/` searches, `r`
+  rescans. Press **?** for every key, and change any of them there.
 - **Honest totals.** Folders that cannot be read are listed, and totals are marked *partial*
   instead of looking complete.
 - Light and dark theme, adjustable UI scale.

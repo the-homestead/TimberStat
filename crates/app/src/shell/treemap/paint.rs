@@ -32,6 +32,62 @@ pub struct Ctx<'a> {
     pub header_u: f32,
     pub scheme: &'a color::Scheme,
     pub dimmed: f32,
+    /// What the colours mean, and what that needs: the tree and the time now.
+    pub mode: timberstat_core::config::ColorMode,
+    pub tree: &'a timberstat_filesystem::FileTree,
+    pub now: i64,
+}
+
+/// Unix seconds now, for colouring by age.
+pub fn now_secs() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
+}
+
+/// A tile's colour in the active mode. `group` is the folder slot colour (Folder mode).
+fn base_color(tile: &Tile, group: Hsla, ctx: &Ctx<'_>) -> Hsla {
+    use timberstat_core::config::ColorMode;
+    let neutral = ctx.p.muted_foreground;
+    match ctx.mode {
+        ColorMode::Folder => {
+            if tile.is_dir {
+                group
+            } else {
+                color::file_color(ctx.scheme, &tile.name)
+            }
+        }
+        ColorMode::Kind => match crate::kinds::kind_of(ctx.tree, tile.node) {
+            Some(kind) => kind_color(kind),
+            None => neutral,
+        },
+        ColorMode::Age => {
+            if tile.is_dir {
+                return neutral;
+            }
+            let modified = ctx
+                .tree
+                .node(tile.node)
+                .and_then(|node| node.metadata().modified_unix_secs);
+            match crate::kinds::age_step(modified, ctx.now) {
+                Some(step) => age_color(step, ctx.p.focus),
+                None => neutral,
+            }
+        }
+    }
+}
+
+/// The swatch for a kind.
+pub fn kind_color(kind: crate::kinds::Kind) -> Hsla {
+    let (hue, saturation) = kind.hue_sat();
+    hsla(hue, saturation, 0.55, 1.0)
+}
+
+/// Newest files in the accent colour at full strength; colour drains as they age.
+pub fn age_color(step: usize, accent: Hsla) -> Hsla {
+    let steps = crate::kinds::AGE_STEPS.len().max(2) as f32 - 1.0;
+    let fresh = 1.0 - step as f32 / steps;
+    hsla(accent.h, 0.08 + 0.72 * fresh, 0.40 + 0.18 * fresh, 1.0)
 }
 
 /// Flattens the nested tiles into draw order: each folder before the tiles inside it.
@@ -60,11 +116,7 @@ fn place(
             r.h as f32 * inner[3],
         ];
         let folder = !tile.children.is_empty();
-        let base = if tile.is_dir {
-            group_color
-        } else {
-            color::file_color(ctx.scheme, &tile.name)
-        };
+        let base = base_color(tile, group_color, ctx);
         let dim = ctx.query.is_active() && !ctx.query.tile_hits(tile);
         let hovered = ctx.hovered == Some(tile.node);
         let selected = ctx.selected == Some(tile.node);

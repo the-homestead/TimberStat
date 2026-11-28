@@ -130,6 +130,69 @@ impl Shell {
         }
     }
 
+    /// The item keys act on: the selection, or the folder on show.
+    fn key_target(&self) -> NodeId {
+        self.selected.unwrap_or(self.focus)
+    }
+
+    /// Backspace: the folder above the one on show.
+    pub(super) fn go_up(&mut self, cx: &mut Context<Self>) {
+        let parent = self
+            .tree
+            .as_deref()
+            .and_then(|tree| tree.node(self.focus))
+            .and_then(|entry| entry.parent());
+        if let Some(parent) = parent {
+            let from = self.focus;
+            self.focus_on(parent, cx);
+            self.selected = Some(from);
+        }
+    }
+
+    /// `x`: marks or unmarks the selected item.
+    pub(super) fn mark_selected(&mut self, cx: &mut Context<Self>) {
+        if let Some(selected) = self.selected {
+            if self.nav.marked.contains(&selected) {
+                self.nav.marked.remove(&selected);
+            } else {
+                self.nav.marked.insert(selected);
+            }
+            cx.notify();
+        }
+    }
+
+    /// Delete: the Recycle Bin dialog for the selection (all marked items when it is marked).
+    /// The dialog previews and asks; nothing is deleted by the key itself.
+    pub(super) fn delete_selected(&mut self, cx: &mut Context<Self>) {
+        let target = self.key_target();
+        if target != NodeId::ROOT && !self.scan_io.imported {
+            self.begin_delete(target, timberstat_fileops::DeleteMode::RecycleBin, cx);
+        }
+    }
+
+    pub(super) fn properties_selected(&mut self, cx: &mut Context<Self>) {
+        if !self.scan_io.imported {
+            let target = self.key_target();
+            self.open_properties(target, cx);
+        }
+    }
+
+    pub(super) fn reveal_selected(&mut self, cx: &mut Context<Self>) {
+        if !self.scan_io.imported {
+            let target = self.key_target();
+            self.show_in_explorer(target, cx);
+        }
+    }
+
+    /// `d`: size or size on disk.
+    pub(super) fn toggle_basis(&mut self, cx: &mut Context<Self>) {
+        let next = match self.basis {
+            crate::explore::Basis::Logical => crate::explore::Basis::Allocated,
+            crate::explore::Basis::Allocated => crate::explore::Basis::Logical,
+        };
+        self.set_basis(next, cx);
+    }
+
     /// Ctrl+click: adds or removes one item from the marked set.
     pub(super) fn toggle_mark(&mut self, node: NodeId, cx: &mut Context<Self>) {
         if node == NodeId::ROOT {

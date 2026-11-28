@@ -1,116 +1,242 @@
 //! Keyboard shortcuts. Each command a user can bind has a default key, and `shortcuts` in
-//! config.json replaces it by command id. An empty value removes the key. Keys GPUI cannot
-//! parse are logged and the default is used instead.
+//! config.json (or the shortcut editor, `?`) replaces it by command id. An empty value removes
+//! the key. Keys GPUI cannot parse are logged and the default is used instead.
+//!
+//! Single keys (`t`, `[`, `delete`...) are *browse* keys: they only fire when focus is in the
+//! window and not in a text field or the command palette, so typing a search never triggers
+//! them. Modified keys (`ctrl-f`) fire anywhere in the window.
 
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, HashMap},
+    rc::Rc,
+};
 
 use gpui_kit::*;
 
 use super::menubar::{
-    FindFiles, GoBack, GoForward, OpenPlaces, OpenScanFolder, OpenSettings, StartDuplicates,
-    StopScan, ToggleDarkTheme,
+    ClearMarks, CycleColors, DeleteSelected, DepthLess, DepthMore, FindFiles, FocusSearch, GoBack,
+    GoForward, GoUp, InvertMarks, MarkAllHere, MarkSelected, OpenPlaces, OpenScanFolder,
+    OpenSettings, PropertiesSelected, RefreshScan, RevealSelected, ShowShortcuts, StartDuplicates,
+    StopScan, ToggleBasis, ToggleDarkTheme, ToggleHidden, ZoomReset,
 };
 
-/// One bindable command: its id in config, its default keys, and how to build its binding.
-/// The builder returns `None` when GPUI does not understand the keys.
+/// The key context on the shell's root element.
+pub const ROOT_CONTEXT: &str = "TimberStat";
+/// Where browse keys fire: inside the window, never while typing.
+const BROWSE: &str = "TimberStat && !Input && !Command";
+
+/// One bindable command.
 pub struct Command {
     pub id: &'static str,
+    /// What it does, for the shortcut list.
+    pub label: &'static str,
     /// Empty when the command has no default key.
     pub default_keys: &'static str,
-    bind: fn(&str, &App) -> Option<KeyBinding>,
+    /// A browse key: off while a text field or the palette has focus.
+    pub browse: bool,
+    action: fn() -> Box<dyn Action>,
 }
 
-/// Every command that can take a key, in the order they are listed.
+impl Command {
+    const fn new(
+        id: &'static str,
+        label: &'static str,
+        default_keys: &'static str,
+        browse: bool,
+        action: fn() -> Box<dyn Action>,
+    ) -> Self {
+        Self {
+            id,
+            label,
+            default_keys,
+            browse,
+            action,
+        }
+    }
+
+    fn bind(&self, keys: &str, cx: &App) -> Option<KeyBinding> {
+        let context = self
+            .browse
+            .then(|| KeyBindingContextPredicate::parse(BROWSE).ok().map(Rc::new))
+            .flatten();
+        KeyBinding::load(keys, (self.action)(), context, false, None, cx).ok()
+    }
+}
+
+/// Every command that can take a key, in the order the shortcut list shows them.
 pub fn commands() -> Vec<Command> {
     vec![
-        Command {
-            id: "go_back",
-            default_keys: "alt-left",
-            bind: |keys: &str, cx: &App| {
-                KeyBinding::load(keys, Box::new(GoBack), None, false, None, cx).ok()
-            },
-        },
-        Command {
-            id: "go_forward",
-            default_keys: "alt-right",
-            bind: |keys: &str, cx: &App| {
-                KeyBinding::load(keys, Box::new(GoForward), None, false, None, cx).ok()
-            },
-        },
-        Command {
-            id: "places",
-            default_keys: "ctrl-b",
-            bind: |keys: &str, cx: &App| {
-                KeyBinding::load(keys, Box::new(OpenPlaces), None, false, None, cx).ok()
-            },
-        },
-        Command {
-            id: "command_palette",
-            default_keys: "ctrl-shift-p",
-            bind: |keys: &str, cx: &App| {
-                KeyBinding::load(
-                    keys,
-                    Box::new(crate::OpenCommandPalette),
-                    None,
-                    false,
-                    None,
-                    cx,
-                )
-                .ok()
-            },
-        },
-        Command {
-            id: "find_files",
-            default_keys: "ctrl-f",
-            bind: |keys: &str, cx: &App| {
-                KeyBinding::load(keys, Box::new(FindFiles), None, false, None, cx).ok()
-            },
-        },
-        Command {
-            id: "open_settings",
-            default_keys: "ctrl-,",
-            bind: |keys: &str, cx: &App| {
-                KeyBinding::load(keys, Box::new(OpenSettings), None, false, None, cx).ok()
-            },
-        },
-        Command {
-            id: "open_scan_folder",
-            default_keys: "ctrl-o",
-            bind: |keys: &str, cx: &App| {
-                KeyBinding::load(keys, Box::new(OpenScanFolder), None, false, None, cx).ok()
-            },
-        },
-        Command {
-            id: "find_duplicates",
-            default_keys: "ctrl-shift-d",
-            bind: |keys: &str, cx: &App| {
-                KeyBinding::load(keys, Box::new(StartDuplicates), None, false, None, cx).ok()
-            },
-        },
-        Command {
-            id: "stop_scan",
-            default_keys: "ctrl-shift-x",
-            bind: |keys: &str, cx: &App| {
-                KeyBinding::load(keys, Box::new(StopScan), None, false, None, cx).ok()
-            },
-        },
-        Command {
-            id: "toggle_dark_theme",
-            default_keys: "",
-            bind: |keys: &str, cx: &App| {
-                KeyBinding::load(keys, Box::new(ToggleDarkTheme), None, false, None, cx).ok()
-            },
-        },
+        Command::new(
+            "command_palette",
+            "Command palette",
+            "ctrl-shift-p",
+            false,
+            || Box::new(crate::OpenCommandPalette),
+        ),
+        Command::new(
+            "show_shortcuts",
+            "Show and change shortcuts",
+            "?",
+            true,
+            || Box::new(ShowShortcuts),
+        ),
+        Command::new("find_files", "Find files", "ctrl-f", false, || {
+            Box::new(FindFiles)
+        }),
+        Command::new(
+            "focus_search",
+            "Search (filter by query)",
+            "/",
+            true,
+            || Box::new(FocusSearch),
+        ),
+        Command::new("open_settings", "Settings", "ctrl-,", false, || {
+            Box::new(OpenSettings)
+        }),
+        Command::new(
+            "open_scan_folder",
+            "Open the scanned folder",
+            "ctrl-o",
+            false,
+            || Box::new(OpenScanFolder),
+        ),
+        Command::new("refresh", "Rescan the scanned folder", "r", true, || {
+            Box::new(RefreshScan)
+        }),
+        Command::new("refresh_f5", "Rescan (F5)", "f5", false, || {
+            Box::new(RefreshScan)
+        }),
+        Command::new("stop_scan", "Stop the scan", "ctrl-shift-x", false, || {
+            Box::new(StopScan)
+        }),
+        Command::new(
+            "find_duplicates",
+            "Find duplicates",
+            "ctrl-shift-d",
+            false,
+            || Box::new(StartDuplicates),
+        ),
+        Command::new("go_back", "Back", "alt-left", false, || Box::new(GoBack)),
+        Command::new("go_forward", "Forward", "alt-right", false, || {
+            Box::new(GoForward)
+        }),
+        Command::new("go_up", "Up one folder", "backspace", true, || {
+            Box::new(GoUp)
+        }),
+        Command::new(
+            "places",
+            "Places: bookmarks and recent folders",
+            "ctrl-b",
+            false,
+            || Box::new(OpenPlaces),
+        ),
+        Command::new(
+            "mark",
+            "Mark or unmark the selected item",
+            "x",
+            true,
+            || Box::new(MarkSelected),
+        ),
+        Command::new(
+            "mark_all",
+            "Mark everything in this folder",
+            "ctrl-a",
+            true,
+            || Box::new(MarkAllHere),
+        ),
+        Command::new(
+            "invert_marks",
+            "Invert marks in this folder",
+            "ctrl-i",
+            true,
+            || Box::new(InvertMarks),
+        ),
+        Command::new("clear_marks", "Clear marks", "ctrl-shift-a", true, || {
+            Box::new(ClearMarks)
+        }),
+        Command::new(
+            "delete",
+            "Delete to the Recycle Bin (asks first)",
+            "delete",
+            true,
+            || Box::new(DeleteSelected),
+        ),
+        Command::new(
+            "properties",
+            "Properties of the selected item",
+            "alt-enter",
+            true,
+            || Box::new(PropertiesSelected),
+        ),
+        Command::new(
+            "reveal",
+            "Show in Explorer / file manager",
+            "o",
+            true,
+            || Box::new(RevealSelected),
+        ),
+        Command::new(
+            "cycle_colors",
+            "Colours: kind, age, folder",
+            "t",
+            true,
+            || Box::new(CycleColors),
+        ),
+        Command::new("toggle_basis", "Size or size on disk", "d", true, || {
+            Box::new(ToggleBasis)
+        }),
+        Command::new(
+            "toggle_hidden",
+            "Show or hide hidden items",
+            "i",
+            true,
+            || Box::new(ToggleHidden),
+        ),
+        Command::new("depth_less", "Draw fewer levels", "[", true, || {
+            Box::new(DepthLess)
+        }),
+        Command::new("depth_more", "Draw more levels", "]", true, || {
+            Box::new(DepthMore)
+        }),
+        Command::new("zoom_reset", "Reset detail", "0", true, || {
+            Box::new(ZoomReset)
+        }),
+        Command::new(
+            "toggle_dark_theme",
+            "Light or dark theme",
+            "",
+            false,
+            || Box::new(ToggleDarkTheme),
+        ),
     ]
 }
 
 /// The keys a command ends up with: its override when the config has one (an empty override
 /// means no key), otherwise its default.
-fn keys_for<'a>(overrides: &'a BTreeMap<String, String>, command: &'a Command) -> &'a str {
+pub fn keys_for<'a>(overrides: &'a BTreeMap<String, String>, command: &'a Command) -> &'a str {
     match overrides.get(command.id) {
         Some(keys) => keys.trim(),
         None => command.default_keys,
     }
+}
+
+/// True when GPUI understands `keys` (one or more keystrokes separated by spaces).
+pub fn keys_parse(keys: &str) -> bool {
+    !keys.trim().is_empty() && keys.split_whitespace().all(keystroke_ok)
+}
+
+/// One keystroke: modifiers joined with `-`, then a key. `ctrl--` is Ctrl and the minus key.
+fn keystroke_ok(part: &str) -> bool {
+    const MODIFIERS: [&str; 7] = ["ctrl", "alt", "shift", "cmd", "super", "win", "fn"];
+    let mut rest = part;
+    loop {
+        match rest.split_once('-') {
+            Some((head, tail)) if MODIFIERS.contains(&head) && !tail.is_empty() => rest = tail,
+            _ => break,
+        }
+    }
+    !rest.is_empty()
+        && (rest.chars().count() == 1 || rest.chars().all(|c| c.is_ascii_alphanumeric()))
 }
 
 /// The key bindings for the window: defaults, with the user's `shortcuts` applied on top.
@@ -129,7 +255,7 @@ pub fn bindings(overrides: &BTreeMap<String, String>, cx: &App) -> Vec<KeyBindin
         if keys.is_empty() {
             continue;
         }
-        let (keys, binding) = match (command.bind)(keys, cx) {
+        let (keys, binding) = match command.bind(keys, cx) {
             Some(binding) => (keys, binding),
             None => {
                 tracing::warn!(
@@ -140,7 +266,7 @@ pub fn bindings(overrides: &BTreeMap<String, String>, cx: &App) -> Vec<KeyBindin
                 if command.default_keys.is_empty() {
                     continue;
                 }
-                match (command.bind)(command.default_keys, cx) {
+                match command.bind(command.default_keys, cx) {
                     Some(binding) => (command.default_keys, binding),
                     None => continue,
                 }
@@ -160,10 +286,25 @@ pub fn bindings(overrides: &BTreeMap<String, String>, cx: &App) -> Vec<KeyBindin
     bound
 }
 
+/// Ids whose keys collide under `overrides`, as `(keys, [ids])`, for the shortcut editor.
+pub fn conflicts(overrides: &BTreeMap<String, String>) -> Vec<(String, Vec<&'static str>)> {
+    let mut by_keys: BTreeMap<String, Vec<&'static str>> = BTreeMap::new();
+    for command in commands() {
+        let keys = keys_for(overrides, &command).to_ascii_lowercase();
+        if !keys.is_empty() {
+            by_keys.entry(keys).or_default().push(command.id);
+        }
+    }
+    by_keys
+        .into_iter()
+        .filter(|(_, ids)| ids.len() > 1)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     // Explicit imports: a glob would bring gpui's `test` macro into scope and shadow `#[test]`.
-    use super::{commands, keys_for};
+    use super::{commands, conflicts, keys_for, keys_parse};
     use gpui_kit::Keystroke;
     use std::collections::{BTreeMap, HashSet};
 
@@ -192,6 +333,25 @@ mod tests {
                 "{} repeats a key",
                 command.id
             );
+        }
+        assert!(conflicts(&BTreeMap::new()).is_empty());
+    }
+
+    #[test]
+    fn plain_single_keys_are_browse_keys() {
+        // A key with no modifier must never fire while typing.
+        for command in commands() {
+            let keys = command.default_keys;
+            let modified = ["ctrl-", "alt-", "shift-", "cmd-", "f5"]
+                .iter()
+                .any(|m| keys.contains(m));
+            if !keys.is_empty() && !modified {
+                assert!(
+                    command.browse,
+                    "{} uses a plain key outside browse",
+                    command.id
+                );
+            }
         }
     }
 
@@ -224,5 +384,18 @@ mod tests {
         let mut overrides = BTreeMap::new();
         overrides.insert("find_files".to_string(), String::new());
         assert_eq!(keys_for(&overrides, &find), "");
+    }
+
+    #[test]
+    fn conflicts_and_parsing_are_reported() {
+        let mut overrides = BTreeMap::new();
+        overrides.insert("find_files".to_string(), "t".to_string());
+        let clashes = conflicts(&overrides);
+        assert_eq!(clashes.len(), 1);
+        assert!(clashes[0].1.contains(&"cycle_colors"));
+        assert!(keys_parse("ctrl-shift-p"));
+        assert!(keys_parse("g g"));
+        assert!(!keys_parse("ctrl-"));
+        assert!(!keys_parse("   "));
     }
 }

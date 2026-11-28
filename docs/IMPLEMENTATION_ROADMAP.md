@@ -244,5 +244,7 @@ release build). A target is met only when measured; unmeasured rows stay open.
 - [ ] Security follow-ups F-01 to F-05, F-09 (process tree), F-10 (binary verification), F-11.
 - [ ] Explorer context menu and file associations (HKCU only) — waiting on owner decision.
 - [ ] Turn the coverage report into an 80% line gate for the GUI-free crates.
-- [ ] Colour-by-kind and colour-by-age modes for the graphs; full single-key keymap with an in-app
-      shortcut list and editor (requested 2026-11-28).
+- [x] Colour-by-kind and colour-by-age modes for the treemap family, with a legend; single-key
+      keymap (browse keys never fire while typing) with an in-app list and editor (`?`).
+- [ ] Colour by kind / age in the sunburst, pie, icicle and circle packing (treemap, slice-and-dice
+      and binary treemap have it).

@@ -129,6 +129,40 @@ pub struct AppConfig {
     /// Live charts jump to each new layout instead of animating. Also `HMSTD_REDUCED_MOTION`.
     #[serde(default)]
     pub reduced_motion: bool,
+    /// What the treemap's colours mean. Also `HMSTD_COLOR_MODE`.
+    #[serde(default)]
+    pub color_mode: ColorMode,
+}
+
+/// What the treemap's colours mean.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ColorMode {
+    /// By kind of data: code, caches, build output, media, documents... (the default).
+    #[default]
+    Kind,
+    /// By how long ago files last changed.
+    Age,
+    /// Each top folder its own colour, files by extension.
+    Folder,
+}
+
+impl ColorMode {
+    pub const ALL: [ColorMode; 3] = [ColorMode::Kind, ColorMode::Age, ColorMode::Folder];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ColorMode::Kind => "Kind of data",
+            ColorMode::Age => "Age",
+            ColorMode::Folder => "Folder and extension",
+        }
+    }
+
+    /// The next mode, for the cycle key.
+    pub fn next(self) -> Self {
+        let at = Self::ALL.iter().position(|m| *m == self).unwrap_or(0);
+        Self::ALL[(at + 1) % Self::ALL.len()]
+    }
 }
 
 /// Recent searches kept in `search_history`.
@@ -191,6 +225,7 @@ impl Default for AppConfig {
             bookmarks: Vec::new(),
             recent_locations: Vec::new(),
             reduced_motion: false,
+            color_mode: ColorMode::Kind,
         }
     }
 }
@@ -387,6 +422,22 @@ pub fn store_places(
     let mut config = layered_load(path, None)?;
     config.bookmarks = bookmarks;
     config.recent_locations = recent;
+    save_to(path, &config)
+}
+
+/// Saves the keyboard shortcut overrides (`id` → keys; an empty value removes the key).
+pub fn store_shortcuts(
+    path: &Path,
+    shortcuts: std::collections::BTreeMap<String, String>,
+) -> Result<(), ConfigError> {
+    let mut config = layered_load(path, None)?;
+    config.shortcuts = shortcuts;
+    save_to(path, &config)
+}
+
+pub fn store_color_mode(path: &Path, mode: ColorMode) -> Result<(), ConfigError> {
+    let mut config = layered_load(path, None)?;
+    config.color_mode = mode;
     save_to(path, &config)
 }
 

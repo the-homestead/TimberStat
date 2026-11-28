@@ -83,6 +83,35 @@ impl Shell {
                              uses solid colours and a bright focus ring.",
                         ),
                         SettingItem::new(
+                            "Treemap colours",
+                            SettingField::dropdown(
+                                timberstat_core::config::ColorMode::ALL
+                                    .iter()
+                                    .map(|mode| (format!("{mode:?}").into(), mode.label().into()))
+                                    .collect(),
+                                {
+                                    let shell = shell.clone();
+                                    move |app: &App| format!("{:?}", shell.read(app).color_mode).into()
+                                },
+                                {
+                                    let shell = shell.clone();
+                                    move |value: SharedString, cx: &mut App| {
+                                        let mode = timberstat_core::config::ColorMode::ALL
+                                            .into_iter()
+                                            .find(|mode| format!("{mode:?}") == value.as_ref());
+                                        if let Some(mode) = mode {
+                                            shell.update(cx, |shell, cx| shell.set_color_mode(mode, cx));
+                                        }
+                                    }
+                                },
+                            ),
+                        )
+                        .description(
+                            "Kind of data: code, caches, build output, media and more; files take \
+                             the colour of the folder that defines them. Age: how long ago files \
+                             changed. Press T on the treemap to switch.",
+                        ),
+                        SettingItem::new(
                             "Reduce motion",
                             SettingField::switch(
                                 {
@@ -227,6 +256,32 @@ impl Shell {
     }
 
     /// Applies a UI scale at once and saves it. Out-of-range values are clamped.
+    /// Sets what the treemap's colours mean, and saves it.
+    pub fn set_color_mode(
+        &mut self,
+        mode: timberstat_core::config::ColorMode,
+        cx: &mut Context<Self>,
+    ) {
+        self.color_mode = mode;
+        match config::default_config_path() {
+            Ok(path) => {
+                if let Err(error) = config::store_color_mode(&path, mode) {
+                    tracing::error!(%error, "colour mode changed but could not be saved");
+                }
+            }
+            Err(error) => {
+                tracing::error!(%error, "colour mode changed but no config path is available")
+            }
+        }
+        cx.notify();
+    }
+
+    /// Next colour mode (the `t` key and View menu).
+    pub fn cycle_color_mode(&mut self, cx: &mut Context<Self>) {
+        let next = self.color_mode.next();
+        self.set_color_mode(next, cx);
+    }
+
     /// Turns chart animation off or on, and saves it.
     pub fn set_reduced_motion(&mut self, on: bool, cx: &mut Context<Self>) {
         self.set_reduced_motion_in_memory(on);

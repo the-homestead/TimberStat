@@ -72,6 +72,8 @@ impl Shell {
         self.rings_base = clamp_view_depth(config.sunburst_rings);
         self.depth_base = clamp_view_depth(config.treemap_depth);
         self.set_reduced_motion_in_memory(config.reduced_motion);
+        self.color_mode = config.color_mode;
+        self.shortcuts.overrides = config.shortcuts;
         self.searches.saved = config.saved_searches;
         self.searches.history = config.search_history;
         self.nav.bookmarks = config.bookmarks;

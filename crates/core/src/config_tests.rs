@@ -82,6 +82,7 @@ fn save_then_load_round_trips_every_theme() {
             bookmarks: Vec::new(),
             recent_locations: Vec::new(),
             reduced_motion: false,
+            color_mode: ColorMode::Kind,
         };
         save_to(&path, &config).unwrap();
         assert_eq!(layered_load(&path, no_env()).unwrap(), config);
@@ -125,6 +126,7 @@ fn save_replaces_existing_file_and_leaves_no_temporary_file() {
         bookmarks: Vec::new(),
         recent_locations: Vec::new(),
         reduced_motion: false,
+        color_mode: ColorMode::Kind,
     };
     save_to(&path, &dark).unwrap();
     assert_eq!(layered_load(&path, no_env()).unwrap(), dark);
@@ -295,4 +297,21 @@ fn reduced_motion_defaults_off_and_round_trips() {
     assert!(!layered_load(&path, no_env()).unwrap().reduced_motion);
     store_reduced_motion(&path, true).unwrap();
     assert!(layered_load(&path, no_env()).unwrap().reduced_motion);
+}
+
+#[test]
+fn color_mode_cycles_and_round_trips() {
+    assert_eq!(ColorMode::Kind.next(), ColorMode::Age);
+    assert_eq!(ColorMode::Folder.next(), ColorMode::Kind);
+    let dir = tempfile::tempdir().unwrap();
+    let path = temp_path(&dir);
+    assert_eq!(
+        layered_load(&path, no_env()).unwrap().color_mode,
+        ColorMode::Kind
+    );
+    store_color_mode(&path, ColorMode::Age).unwrap();
+    assert_eq!(
+        layered_load(&path, no_env()).unwrap().color_mode,
+        ColorMode::Age
+    );
 }

@@ -8,6 +8,7 @@ mod explore;
 mod extensions;
 mod history;
 mod insights;
+mod kinds;
 mod layout;
 mod open;
 mod packing;
@@ -119,6 +120,8 @@ fn main() -> Result<()> {
                                 bookmarks: app_config.bookmarks.clone(),
                                 recent_locations: app_config.recent_locations.clone(),
                                 reduced_motion: app_config.reduced_motion,
+                                color_mode: app_config.color_mode,
+                                shortcuts: app_config.shortcuts.clone(),
                             },
                         );
                         shell.watch_config(cx);
