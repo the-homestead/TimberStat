@@ -331,11 +331,11 @@ pub fn store_theme_preference(path: &Path, theme: ThemePreference) -> Result<(),
 }
 
 #[cfg(test)]
-#[path = "config_tests.rs"]
-mod tests;
-#[cfg(test)]
 #[path = "config_a11y_tests.rs"]
 mod a11y_tests;
+#[cfg(test)]
+#[path = "config_tests.rs"]
+mod tests;
 
 fn default_ui_scale() -> f32 {
     DEFAULT_UI_SCALE

@@ -18,9 +18,9 @@ mod fileops_ui;
 mod files_tree;
 mod history_view;
 mod icicle;
-mod live;
 mod item_focus;
 pub(crate) mod keymap;
+mod live;
 mod menu;
 mod menubar;
 mod palette;
@@ -32,6 +32,7 @@ mod scan_io;
 mod scanning;
 mod settings;
 mod toolbar;
+mod tools;
 mod tree_control;
 mod treemap;
 mod views;
@@ -204,6 +205,8 @@ pub struct Shell {
     provenance: Option<ScanProvenance>,
     history: history_view::HistoryUi,
     archive: archive_state::ArchiveUi,
+    /// Properties, checksum manifests, archive extract/add and Recycle Bin restore dialogs.
+    tools: tools::ToolsUi,
     scan_io: scan_io::ScanIoUi,
     /// How often the live charts relayout while a walk runs. Saved in config.json.
     relayout: RelayoutMode,
@@ -318,6 +321,7 @@ impl Shell {
             provenance: None,
             history: history_view::HistoryUi::default(),
             archive: archive_state::ArchiveUi::default(),
+            tools: tools::ToolsUi::default(),
             scan_io: scan_io::ScanIoUi::default(),
             relayout: charts.relayout,
             live_tree: None,

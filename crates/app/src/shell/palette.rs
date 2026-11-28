@@ -264,6 +264,8 @@ impl Shell {
             CommandId::ExportScanJson => self.export_scan(ExportFormat::Json, cx),
             CommandId::ExportScanCsv => self.export_scan(ExportFormat::Csv, cx),
             CommandId::ImportScan => self.open_import_dialog(window, cx),
+            CommandId::VerifyChecksums => self.verify_manifest_prompt(cx),
+            CommandId::RestoreFromBin => self.open_restore(cx),
         }
     }
 }

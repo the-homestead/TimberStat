@@ -1,6 +1,7 @@
 //! State of the archive browser widget: the path field, the listing read in the background, and
 //! folder navigation. Reading an archive starts external handler programs, so it always runs on
-//! the background executor. Nothing here writes to the archive or extracts anything.
+//! the background executor. Nothing here writes to the archive or extracts anything; the
+//! Extract buttons hand the ticked entries to `tools::archive_jobs`.
 
 use std::path::{Path, PathBuf};
 
@@ -27,6 +28,8 @@ pub struct ArchiveUi {
     pub(super) loaded: Option<Loaded>,
     /// Folder on show, `""` for the archive root.
     pub(super) dir: String,
+    /// Entries ticked for "Extract ticked", by their path in the archive. Folders end in `/`.
+    pub(super) ticked: std::collections::BTreeSet<String>,
     /// Last failure, such as a missing handler or an unreadable file.
     pub(super) error: Option<String>,
     /// The path being read, while a listing is in flight.
@@ -95,6 +98,7 @@ impl Shell {
                 }
                 shell.archive.reading = None;
                 shell.archive.dir = String::new();
+                shell.archive.ticked.clear();
                 match result {
                     Ok(loaded) => {
                         shell.archive.loaded = Some(loaded);
@@ -108,6 +112,16 @@ impl Shell {
                 cx.notify();
             });
         }));
+        cx.notify();
+    }
+
+    /// Ticks or unticks one entry for extraction.
+    pub(super) fn tick_archive_entry(&mut self, path: String, on: bool, cx: &mut Context<Self>) {
+        if on {
+            self.archive.ticked.insert(path);
+        } else {
+            self.archive.ticked.remove(&path);
+        }
         cx.notify();
     }
 

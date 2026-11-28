@@ -50,6 +50,8 @@ actions!(
         ExportScanJson,
         ExportScanCsv,
         ImportScan,
+        VerifyChecksums,
+        RestoreFromBin,
         Quit
     ]
 );
@@ -161,6 +163,12 @@ fn menus(shell: &Shell, dark: bool) -> Vec<OwnedMenu> {
         items: vec![
             MenuItem::action("Command palette…", crate::OpenCommandPalette),
             MenuItem::action("Find files…", FindFiles),
+            MenuItem::action("Verify checksum manifest…", VerifyChecksums),
+            MenuItem::action(
+                format!("Restore from {}…", crate::platform::TRASH_NAME),
+                RestoreFromBin,
+            )
+            .disabled(shell.is_busy()),
             MenuItem::action("Settings…", OpenSettings),
         ],
         disabled: false,
@@ -231,6 +239,10 @@ pub(super) fn title_bar(shell: &mut Shell, cx: &mut Context<Shell>) -> TitleBar 
 pub(super) fn bind(root: Div, cx: &mut Context<Shell>) -> Div {
     root.on_action(cx.listener(|s: &mut Shell, _: &StartDuplicates, _, c| s.start_duplicates(c)))
         .on_action(cx.listener(|s: &mut Shell, _: &StopScan, _, c| s.cancel_walk(c)))
+        .on_action(
+            cx.listener(|s: &mut Shell, _: &VerifyChecksums, _, c| s.verify_manifest_prompt(c)),
+        )
+        .on_action(cx.listener(|s: &mut Shell, _: &RestoreFromBin, _, c| s.open_restore(c)))
         .on_action(cx.listener(|s: &mut Shell, _: &OpenLogFolder, _, _| {
             if let Err(error) = crate::open::open_folder(&s.log_dir) {
                 tracing::error!(%error, "could not open the log folder");

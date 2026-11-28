@@ -1,7 +1,8 @@
 //! The archive browser widget body: a path field, then the open archive's folders and files.
-//! Read-only. Nothing is extracted or changed from here; `timberstat-cli archive extract` does that.
+//! Listing is read-only. The Extract buttons ask for a folder and never replace a file without
+//! asking (see `tools::archive_jobs`).
 
-use gpui_kit::component::{button::Button, input::Input, tag::Tag, *};
+use gpui_kit::component::{button::Button, checkbox::Checkbox, input::Input, tag::Tag, *};
 use gpui_kit::*;
 use timberstat_archive::browse::{Row, breadcrumbs, ratio_label};
 
@@ -31,7 +32,9 @@ pub(super) fn body(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
         column = column.child(note(error.clone(), p.danger));
     }
     match &ui.loaded {
-        Some(loaded) => column.child(listing(loaded, &ui.dir, p, handle)),
+        Some(loaded) => column
+            .child(extract_row(ui.ticked.len(), handle.clone()))
+            .child(listing(loaded, &ui.dir, &ui.ticked, p, handle)),
         None if ui.reading.is_none() && ui.error.is_none() => column.child(hint(p)),
         None => column,
     }
@@ -56,9 +59,34 @@ fn path_row(shell: &Shell, handle: Entity<Shell>) -> Div {
     )
 }
 
+/// Extract buttons for the open archive.
+fn extract_row(ticked: usize, handle: Entity<Shell>) -> Div {
+    let all = handle.clone();
+    div()
+        .h_flex()
+        .gap_2()
+        .child(
+            Button::new("archive-extract-all")
+                .outline()
+                .label("Extract all to…")
+                .on_click(move |_, _, cx| {
+                    all.update(cx, |shell, cx| shell.extract_from_browser(false, cx))
+                }),
+        )
+        .child(
+            Button::new("archive-extract-ticked")
+                .outline()
+                .label(format!("Extract ticked ({ticked}) to…"))
+                .disabled(ticked == 0)
+                .on_click(move |_, _, cx| {
+                    handle.update(cx, |shell, cx| shell.extract_from_browser(true, cx))
+                }),
+        )
+}
+
 fn hint(p: Palette) -> Div {
     note(
-        "Type an archive path and press Enter. Nothing is extracted or changed. \
+        "Type an archive path and press Enter, or right-click an archive in the tree. \
          Listing needs an installed handler (7-Zip, tar, unzip, ...); \
          `timberstat-cli archive handlers` shows what this host has.",
         p.muted_foreground,
@@ -70,7 +98,13 @@ fn note(text: impl Into<SharedString>, color: Hsla) -> Div {
 }
 
 /// Header, breadcrumbs, then the rows of the folder on show.
-fn listing(loaded: &Loaded, dir: &str, p: Palette, handle: Entity<Shell>) -> Div {
+fn listing(
+    loaded: &Loaded,
+    dir: &str,
+    ticked: &std::collections::BTreeSet<String>,
+    p: Palette,
+    handle: Entity<Shell>,
+) -> Div {
     let mut sheet = div()
         .v_flex()
         .gap_3()
@@ -82,7 +116,7 @@ fn listing(loaded: &Loaded, dir: &str, p: Palette, handle: Entity<Shell>) -> Div
     }
     let mut list = div().v_flex().gap_1();
     for (index, row) in rows.iter().take(MAX_ROWS).enumerate() {
-        list = list.child(entry_row(index, row, p, handle.clone()));
+        list = list.child(entry_row(index, row, ticked, p, handle.clone()));
     }
     sheet = sheet.child(list);
     if rows.len() > MAX_ROWS {
@@ -170,7 +204,28 @@ fn crumbs(dir: &str, p: Palette, handle: Entity<Shell>) -> Div {
 
 /// One child of the folder: a folder (clickable, opens it) or a file, with size, packed size and
 /// the packed-over-original ratio.
-fn entry_row(index: usize, row: &Row, p: Palette, handle: Entity<Shell>) -> Stateful<Div> {
+fn entry_row(
+    index: usize,
+    row: &Row,
+    ticked: &std::collections::BTreeSet<String>,
+    p: Palette,
+    handle: Entity<Shell>,
+) -> Stateful<Div> {
+    // Folders go to the handler with a trailing slash, so their members come along.
+    let key = if row.is_dir {
+        format!("{}/", row.path.trim_end_matches('/'))
+    } else {
+        row.path.clone()
+    };
+    let tick_handle = handle.clone();
+    let tick_key = key.clone();
+    let tick = Checkbox::new(("archive-tick", index))
+        .checked(ticked.contains(&key))
+        .accessibility_label(format!("Extract {}", row.name))
+        .on_click(move |on, _, cx| {
+            let (on, key) = (*on, tick_key.clone());
+            tick_handle.update(cx, |shell, cx| shell.tick_archive_entry(key, on, cx));
+        });
     let mut name = if row.is_dir {
         format!("{}/", row.name)
     } else {
@@ -193,6 +248,7 @@ fn entry_row(index: usize, row: &Row, p: Palette, handle: Entity<Shell>) -> Stat
         .border_1()
         .border_color(p.border)
         .text_sm()
+        .child(tick)
         .child(div().flex_1().truncate().child(name))
         .child(cell(bytes_or_na(row.size), 96., p))
         .child(cell(bytes_or_na(row.packed), 96., p))

@@ -28,6 +28,7 @@ timberstat-archive = { path = "../archive" }
 gpui-kit.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
+timberstat-hashing = { path = "../hashing" }
 
 [dev-dependencies]
 tempfile.workspace = true

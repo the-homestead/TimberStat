@@ -33,6 +33,7 @@ pub(super) fn ensure_popup(shell: &mut Shell, window: &mut Window, cx: &mut Cont
         (true, Some(cut)) => Some(format!("Paste \"{cut}\" here (move)")),
         _ => None,
     };
+    let is_archive = !is_dir && shell.node_is_archive(node);
     let shell_ref = cx.entity().downgrade();
 
     let popup = PopupMenu::build(window, cx, move |mut popup, _, _| {
@@ -64,6 +65,46 @@ pub(super) fn ensure_popup(shell: &mut Shell, window: &mut Window, cx: &mut Cont
                     PopupMenuItem::new("Rescan folder")
                         .on_click(act(|s, n, cx| s.rescan_folder(n, cx))),
                 );
+            }
+        }
+        if !imported {
+            popup = popup.item(
+                PopupMenuItem::new("Properties…")
+                    .on_click(act(|s, n, cx| s.open_properties(n, cx))),
+            );
+            if is_archive {
+                popup = popup
+                    .separator()
+                    .item(
+                        PopupMenuItem::new("Open in archive browser")
+                            .on_click(act(|s, n, cx| s.browse_archive_node(n, cx))),
+                    )
+                    .item(
+                        PopupMenuItem::new("Extract here")
+                            .on_click(act(|s, n, cx| s.extract_node(n, true, cx))),
+                    )
+                    .item(
+                        PopupMenuItem::new("Extract to…")
+                            .on_click(act(|s, n, cx| s.extract_node(n, false, cx))),
+                    );
+            }
+            if is_dir {
+                popup = popup.item(
+                    PopupMenuItem::new("Create checksum manifest…").on_click(act(|s, n, cx| {
+                        s.create_manifest(n, timberstat_hashing::Algorithm::Sha256, cx)
+                    })),
+                );
+            }
+            if node != NodeId::ROOT {
+                popup = popup
+                    .item(
+                        PopupMenuItem::new("Add to new archive…")
+                            .on_click(act(|s, n, cx| s.add_to_new_archive(n, cx))),
+                    )
+                    .item(
+                        PopupMenuItem::new("Add to existing archive…")
+                            .on_click(act(|s, n, cx| s.add_to_existing_archive(n, cx))),
+                    );
             }
         }
         popup = popup

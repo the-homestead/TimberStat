@@ -8,8 +8,8 @@ pub use fuzzy::RankedCommand;
 
 /// Every command whose action exists in the desktop shell.
 ///
-/// Features that currently exist only in a headless crate (archive creation, standalone hashing
-/// and scan comparison) deliberately have no variant here and cannot appear runnable.
+/// Actions that need a target in the tree (Properties, checksums of one file, archive extract or
+/// add) live in the context menu, not here, because a palette row has no entry to act on.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum CommandId {
     StartScan,
@@ -26,10 +26,12 @@ pub enum CommandId {
     ExportScanJson,
     ExportScanCsv,
     ImportScan,
+    VerifyChecksums,
+    RestoreFromBin,
 }
 
 impl CommandId {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 16] = [
         Self::StartScan,
         Self::StopScan,
         Self::RefreshScan,
@@ -44,6 +46,8 @@ impl CommandId {
         Self::ExportScanJson,
         Self::ExportScanCsv,
         Self::ImportScan,
+        Self::VerifyChecksums,
+        Self::RestoreFromBin,
     ];
 
     pub const fn definition(self) -> CommandDefinition {
@@ -93,6 +97,16 @@ impl CommandId {
                 "Import scan",
                 "Files",
                 &["open", "load", "restore", "json", "snapshot"],
+            ),
+            Self::VerifyChecksums => (
+                "Verify checksum manifest",
+                "Files",
+                &["hash", "sha256", "md5", "sfv", "integrity", "checksum"],
+            ),
+            Self::RestoreFromBin => (
+                "Restore from Recycle Bin",
+                "Files",
+                &["trash", "undelete", "recover", "undo delete"],
             ),
         };
         CommandDefinition {
@@ -210,7 +224,9 @@ fn disabled_reason(id: CommandId, capabilities: CommandCapabilities) -> Option<&
         CommandId::ExportScanJson | CommandId::ExportScanCsv if !capabilities.scan_loaded => {
             Some("Scan a folder or import a scan before exporting.")
         }
-        CommandId::ImportScan if capabilities.operation_busy => Some(BUSY),
+        CommandId::ImportScan | CommandId::RestoreFromBin if capabilities.operation_busy => {
+            Some(BUSY)
+        }
         CommandId::StartScan if capabilities.operation_busy => Some(BUSY),
         CommandId::StartScan if !capabilities.scan_target_available => {
             Some("No scan location is available.")

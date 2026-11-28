@@ -20,6 +20,7 @@ impl Render for Shell {
         self.ensure_search(window, cx);
         self.ensure_archive_input(window, cx);
         fileops_ui::ensure_inputs(self, window, cx);
+        super::tools::ensure_inputs(self, window, cx);
         super::workspace_manager::ensure_input(self, window, cx);
         palette::refresh(self);
         self.ensure_compare_loaded(cx);
@@ -63,6 +64,7 @@ impl Render for Shell {
             .child(status_bar(self, p, handle.clone()))
             .children(menu_overlay(self, p, handle.clone()))
             .children(fileops_ui::overlays(self, p, handle.clone()))
+            .children(super::tools::overlay(self, p, handle.clone()))
             .children(palette::overlay(self, p, handle))
     }
 }

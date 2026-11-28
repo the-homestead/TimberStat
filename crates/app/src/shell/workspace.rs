@@ -266,7 +266,14 @@ fn card(
                 .bottom_0()
                 .left_0()
                 .right_0()
-                .child(widget_bodies::body(shell, kind, p, handle, treemap_slot, cx)),
+                .child(widget_bodies::body(
+                    shell,
+                    kind,
+                    p,
+                    handle,
+                    treemap_slot,
+                    cx,
+                )),
         );
     for grip in grips(kind) {
         card = card.child(grip);
