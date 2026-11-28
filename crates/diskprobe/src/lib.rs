@@ -7,12 +7,12 @@
 //! <https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-ioctl_storage_query_property>
 //! and <https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ns-winioctl-device_seek_penalty_descriptor>.
 
-/// `Some(true)` for a spinning disk, `Some(false)` for a device without seek penalty (SSD),
-/// `None` when the drive cannot be asked, or on systems without this query.
 pub mod dir_list;
 pub mod elevate;
 pub mod usn;
 
+/// `Some(true)` for a spinning disk, `Some(false)` for a device without seek penalty (SSD),
+/// `None` when the drive cannot be asked, or on systems without this query.
 pub fn seek_penalty(letter: char) -> Option<bool> {
     imp::seek_penalty(letter)
 }

@@ -17,8 +17,14 @@ pub struct SearchPaths {
 
 impl SearchPaths {
     pub fn from_env() -> Self {
+        // Relative PATH entries (`.`, `bin`) resolve against whatever folder the app runs in,
+        // which could hold a planted `7z.exe`. Only absolute entries are searched.
         let dirs = std::env::var_os("PATH")
-            .map(|value| std::env::split_paths(&value).collect())
+            .map(|value| {
+                std::env::split_paths(&value)
+                    .filter(|dir| dir.is_absolute())
+                    .collect()
+            })
             .unwrap_or_default();
         Self {
             dirs,

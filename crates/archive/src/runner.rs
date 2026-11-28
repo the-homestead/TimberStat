@@ -32,14 +32,38 @@ pub struct RunOptions<'a> {
     pub control: Option<&'a Control>,
 }
 
-fn spawn_reader<R: Read + Send + 'static>(mut reader: R) -> mpsc::Receiver<Vec<u8>> {
+/// Most bytes kept from one handler stream. Output past this is read and dropped, so a
+/// chatty or hostile handler cannot exhaust memory, and the pipe never fills up and stalls it.
+pub const MAX_CAPTURE: usize = 64 * 1024 * 1024;
+
+/// How long to wait for a killed handler's pipes to close. A grandchild that inherited them
+/// can keep them open; the outcome is reported without its output rather than hanging.
+const DRAIN_AFTER_KILL: Duration = Duration::from_secs(5);
+
+fn spawn_reader<R: Read + Send + 'static>(reader: R) -> mpsc::Receiver<Vec<u8>> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let mut buffer = Vec::new();
-        let _ = reader.read_to_end(&mut buffer);
-        let _ = tx.send(buffer);
+        let _ = tx.send(read_capped(reader, MAX_CAPTURE));
     });
     rx
+}
+
+/// Reads to end of stream, keeping at most `cap` bytes.
+fn read_capped(mut reader: impl Read, cap: usize) -> Vec<u8> {
+    let mut kept = Vec::new();
+    let mut chunk = [0_u8; 64 * 1024];
+    loop {
+        match reader.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(read) => {
+                let room = cap.saturating_sub(kept.len());
+                kept.extend_from_slice(&chunk[..read.min(room)]);
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
+    kept
 }
 
 fn kill_child(mut child: Child) {
@@ -128,8 +152,15 @@ pub fn run(
         status = None;
     }
 
-    let stdout_bytes = out_rx.recv().unwrap_or_default();
-    let stderr_bytes = err_rx.recv().unwrap_or_default();
+    let collect = |rx: mpsc::Receiver<Vec<u8>>| {
+        if timed_out || cancelled {
+            rx.recv_timeout(DRAIN_AFTER_KILL).unwrap_or_default()
+        } else {
+            rx.recv().unwrap_or_default()
+        }
+    };
+    let stdout_bytes = collect(out_rx);
+    let stderr_bytes = collect(err_rx);
 
     Ok(ProcessOutcome {
         program: program.to_path_buf(),
@@ -141,4 +172,16 @@ pub fn run(
         timed_out,
         cancelled,
     })
+}
+
+#[cfg(test)]
+mod capture_tests {
+    use super::read_capped;
+
+    #[test]
+    fn output_past_the_cap_is_read_and_dropped() {
+        let data = vec![7_u8; 1000];
+        assert_eq!(read_capped(&data[..], 300).len(), 300);
+        assert_eq!(read_capped(&data[..], 5000).len(), 1000);
+    }
 }
