@@ -135,6 +135,24 @@ impl Shell {
         self.selected.unwrap_or(self.focus)
     }
 
+    /// Wheel up on the treemap: opens the folder under the pointer that sits directly inside
+    /// the one on show (a file opens nothing).
+    pub(super) fn zoom_into(&mut self, node: NodeId, cx: &mut Context<Self>) {
+        let Some(tree) = self.chart_tree() else {
+            return;
+        };
+        let mut at = node;
+        while let Some(parent) = tree.node(at).and_then(|entry| entry.parent()) {
+            if parent == self.focus {
+                if tree.node(at).map(|entry| entry.kind()) == Some(EntryKind::Directory) {
+                    self.focus_on(at, cx);
+                }
+                return;
+            }
+            at = parent;
+        }
+    }
+
     /// Backspace: the folder above the one on show.
     pub(super) fn go_up(&mut self, cx: &mut Context<Self>) {
         let parent = self

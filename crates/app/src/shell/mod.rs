@@ -236,6 +236,8 @@ pub struct Shell {
     reduced_motion: bool,
     /// What the treemap's colours mean. Saved in config.json.
     color_mode: timberstat_core::config::ColorMode,
+    /// Free bytes of the scanned drive when the scan root is a whole drive, for the treemap.
+    drive_free: Option<u64>,
     /// The keyboard shortcut list and editor.
     shortcuts: shortcuts::ShortcutsUi,
     /// Re-reads config.json when it changes on disk. Dropping it stops the watch.
@@ -368,6 +370,7 @@ impl Shell {
             tween_task: None,
             reduced_motion: start.reduced_motion,
             color_mode: start.color_mode,
+            drive_free: None,
             shortcuts: shortcuts::ShortcutsUi::new(start.shortcuts),
             config_watch: None,
         }
@@ -466,6 +469,12 @@ impl Shell {
         self.hash_search = Default::default();
         self.sync_hash_search(cx);
         self.nav.reset_for_tree();
+        self.drive_free = self
+            .scan_root
+            .as_deref()
+            .filter(|root| root.parent().is_none())
+            .and_then(timberstat_engine::probe::disk_space)
+            .map(|(_, free)| free);
         tracing::info!(
             "{}",
             timberstat_core::timing::line("install tree", started.elapsed())

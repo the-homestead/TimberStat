@@ -11,7 +11,8 @@ use crate::{
 };
 
 /// One folder or file in the nested treemap. `rect` is in the unit square of the box this
-/// tile sits in. `share` is the tile's fraction of the whole focused folder.
+/// tile sits in: for a top tile the whole board, for a child its folder's content area (the
+/// folder minus its name strip and padding). `share` is the tile's fraction of the focus.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tile {
     pub node: NodeId,
@@ -25,6 +26,21 @@ pub struct Tile {
     /// file or folder. A folded tile's `node` is the folder that holds them, so opening it
     /// shows them.
     pub more: u32,
+    /// The drive's free space, drawn beside the focused folder's contents on a drive root.
+    pub free: bool,
+}
+
+/// The board in pixels, so the layout can keep every tile readable.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Board {
+    pub w: f64,
+    pub h: f64,
+    /// A folder's name strip.
+    pub header: f64,
+    /// Gap between a folder's edge and its contents.
+    pub pad: f64,
+    /// No tile is drawn with a side shorter than this; smaller items fold into "more".
+    pub min_side: f64,
 }
 
 /// How far the nesting goes and how much is drawn.
@@ -41,31 +57,60 @@ pub struct Limits {
     pub min_share: f64,
     /// How each folder's children are tiled inside its box.
     pub algorithm: Algorithm,
+    /// The board in pixels. `None` lays out in a unit box with no name strips (CSV export).
+    pub board: Option<Board>,
 }
 
-/// Lays out the children of `focus` as nested tiles inside a box `aspect` wide and 1 high.
+/// Lays out the children of `focus` as nested tiles inside a box `aspect` wide and 1 high
+/// (or the pixel board in `limits`).
 pub fn nested(files: &FileTree, focus: NodeId, aspect: f64, limits: Limits) -> Vec<Tile> {
-    place(files, focus, aspect, limits, limits.depth, 1.0)
+    nested_with_free(files, focus, aspect, limits, None)
+}
+
+/// [`nested`], with the drive's free bytes drawn as their own tile beside the contents.
+pub fn nested_with_free(
+    files: &FileTree,
+    focus: NodeId,
+    aspect: f64,
+    limits: Limits,
+    free: Option<u64>,
+) -> Vec<Tile> {
+    let (w, h) = match limits.board {
+        Some(board) => (board.w, board.h),
+        None => (aspect, 1.0),
+    };
+    place(
+        files,
+        focus,
+        (w, h),
+        limits,
+        limits.depth,
+        1.0,
+        free.filter(|f| *f > 0),
+    )
 }
 
 fn place(
     files: &FileTree,
     parent: NodeId,
-    aspect: f64,
+    (box_w, box_h): (f64, f64),
     limits: Limits,
     depth_left: u32,
     parent_share: f64,
+    free: Option<u64>,
 ) -> Vec<Tile> {
     let all: Vec<Child> = explore::children(files, parent, limits.basis)
         .into_iter()
         .filter(|child| child.bytes > 0)
         .collect();
-    if all.is_empty() || aspect <= 0.0 {
+    if (all.is_empty() && free.is_none()) || box_w <= 0.0 || box_h <= 0.0 {
         return Vec::new();
     }
+    let min_side = limits.board.map_or(0.0, |board| board.min_side);
     // Largest first: keep children while they are big enough, fold the tail into one tile.
-    let total: f64 = all.iter().map(|child| child.bytes as f64).sum();
-    let keep = all
+    let total: f64 =
+        all.iter().map(|child| child.bytes as f64).sum::<f64>() + free.unwrap_or(0) as f64;
+    let mut keep = all
         .iter()
         .enumerate()
         .take_while(|(index, child)| {
@@ -73,96 +118,139 @@ fn place(
                 && parent_share * child.bytes as f64 / total >= limits.min_share
         })
         .count()
-        .max(1);
+        .max(1)
+        .min(all.len());
     // Folding one item would only rename it.
-    let keep = if all.len() - keep == 1 {
-        all.len()
-    } else {
-        keep
-    };
-    let folded: Vec<Child> = all[keep..].to_vec();
-    let kids: Vec<Child> = all[..keep].to_vec();
-    let mut values: Vec<f64> = kids.iter().map(|child| child.bytes as f64).collect();
-    let folded_bytes: u64 = folded.iter().map(|child| child.bytes).sum();
-    if !folded.is_empty() {
-        values.push(folded_bytes as f64);
+    if all.len() - keep == 1 {
+        keep = all.len();
     }
-    // Nesting level of this box: 0 for the focused folder's children.
-    let level = limits.depth - depth_left;
-    let boxes = partition::lay_out(
-        limits.algorithm,
-        &values,
-        Rect {
-            x: 0.0,
-            y: 0.0,
-            w: aspect,
-            h: 1.0,
-        },
-        level,
-    );
+    // Then fold more until every kept tile is at least `min_side` on its short side, so each
+    // can carry a readable name. Squarify keeps the largest items squarest, so the cut
+    // always comes off the small end.
+    let (keep, boxes) = loop {
+        let values = values_for(&all, keep, free);
+        let boxes = partition::lay_out(
+            limits.algorithm,
+            &values,
+            Rect {
+                x: 0.0,
+                y: 0.0,
+                w: box_w,
+                h: box_h,
+            },
+            limits.depth - depth_left,
+        );
+        let cramped = boxes[..keep]
+            .iter()
+            .any(|placed| placed.w.min(placed.h) < min_side);
+        if !cramped || keep <= 1 {
+            break (keep, boxes);
+        }
+        keep -= 1;
+    };
+    let folded = &all[keep..];
+    let folded_bytes: u64 = folded.iter().map(|child| child.bytes).sum();
+    let unit = |placed: &Rect| Rect {
+        x: placed.x / box_w,
+        y: placed.y / box_h,
+        w: placed.w / box_w,
+        h: placed.h / box_h,
+    };
 
     let mut out = Vec::new();
     let mut boxes = boxes.into_iter();
-    for (child, placed) in kids.into_iter().zip(boxes.by_ref()) {
-        // Squarify works in a box `aspect` wide; bring the tile back into the unit square.
-        let rect = Rect {
-            x: placed.x / aspect,
-            y: placed.y,
-            w: placed.w / aspect,
-            h: placed.h,
-        };
+    for (child, placed) in all[..keep].iter().zip(boxes.by_ref()) {
+        let rect = unit(&placed);
         let share = parent_share * rect.area();
         if rect.area() <= 0.0 {
             continue;
         }
-        let children = if child.is_dir && depth_left > 1 {
-            // The tile's physical shape: its unit width times the box aspect, over its height.
-            let child_aspect = rect.w * aspect / rect.h;
+        // The folder's content box: inside its name strip and padding.
+        let inner = match limits.board {
+            Some(board) => (
+                placed.w - 2.0 * board.pad,
+                placed.h - board.header - board.pad,
+            ),
+            None => (placed.w, placed.h),
+        };
+        let room = inner.0.min(inner.1) >= min_side.max(1e-9);
+        let children = if child.is_dir && depth_left > 1 && room {
             place(
                 files,
                 child.node,
-                child_aspect,
+                inner,
                 limits,
                 depth_left - 1,
                 share,
+                None,
             )
         } else {
             Vec::new()
         };
         let mut tile = Tile {
             node: child.node,
-            name: child.name,
+            name: child.name.clone(),
             bytes: child.bytes,
             is_dir: child.is_dir,
             rect,
             share,
             children,
             more: 0,
+            free: false,
         };
         collapse_chain(&mut tile);
         out.push(tile);
     }
-    if let Some(placed) = boxes.next().filter(|_| !folded.is_empty()) {
-        let rect = Rect {
-            x: placed.x / aspect,
-            y: placed.y,
-            w: placed.w / aspect,
-            h: placed.h,
-        };
+    if !folded.is_empty()
+        && let Some(placed) = boxes.next()
+    {
+        let rect = unit(&placed);
         if rect.area() > 0.0 {
             out.push(Tile {
                 node: parent,
-                name: format!("{} more items", folded.len()),
+                name: if folded.len() == 1 {
+                    "1 more item".to_owned()
+                } else {
+                    format!("{} more items", folded.len())
+                },
                 bytes: folded_bytes,
                 is_dir: false,
                 rect,
                 share: parent_share * rect.area(),
                 children: Vec::new(),
                 more: folded.len() as u32,
+                free: false,
             });
         }
     }
+    if let (Some(bytes), Some(placed)) = (free, boxes.next()) {
+        let rect = unit(&placed);
+        out.push(Tile {
+            node: parent,
+            name: "Free space".to_owned(),
+            bytes,
+            is_dir: false,
+            rect,
+            share: parent_share * rect.area(),
+            children: Vec::new(),
+            more: 0,
+            free: true,
+        });
+    }
     out
+}
+
+/// Layout values: the kept children, the folded tail as one value, then free space.
+fn values_for(all: &[Child], keep: usize, free: Option<u64>) -> Vec<f64> {
+    let mut values: Vec<f64> = all[..keep].iter().map(|child| child.bytes as f64).collect();
+    let folded: u64 = all[keep..].iter().map(|child| child.bytes).sum();
+    if keep < all.len() {
+        values.push(folded as f64);
+    }
+    if let Some(free) = free {
+        values.push(free as f64);
+    }
+    values
 }
 
 /// A folder whose only content is one folder is drawn as one box named `outer / inner`, so a
@@ -206,6 +294,7 @@ mod tests {
     }
 
     const ALL: Limits = Limits {
+        board: None,
         depth: 3,
         children: 100,
         min_share: 0.0,
@@ -328,5 +417,50 @@ mod tests {
             .unwrap();
         assert_eq!(outer.name, "outer / inner");
         assert_eq!(outer.children.len(), 2, "inner's files sit directly inside");
+    }
+
+    #[test]
+    fn on_a_pixel_board_every_tile_is_readable_and_the_drive_gets_free_space() {
+        let dir = tempfile::tempdir().unwrap();
+        write(&dir.path().join("huge/a.bin"), 900_000);
+        for index in 0..40 {
+            write(
+                &dir.path().join(format!("folder{index:02}/x.bin")),
+                2_000 + index * 50,
+            );
+        }
+        let tree = GenericScanner
+            .scan(
+                dir.path(),
+                &ScanOptions::default(),
+                &CancelToken::new(),
+                &mut |_| {},
+            )
+            .unwrap()
+            .tree;
+        let board = Board {
+            w: 800.0,
+            h: 500.0,
+            header: 18.0,
+            pad: 3.0,
+            min_side: 34.0,
+        };
+        let limits = Limits {
+            board: Some(board),
+            ..ALL
+        };
+        let tiles = nested_with_free(&tree, NodeId::ROOT, 1.0, limits, Some(300_000));
+        for tile in tiles.iter().filter(|tile| tile.more == 0 && !tile.free) {
+            let (w, h) = (tile.rect.w * board.w, tile.rect.h * board.h);
+            assert!(w.min(h) >= 34.0 - 1e-6, "{} is {w:.0}x{h:.0} px", tile.name);
+        }
+        assert!(
+            tiles.iter().any(|tile| tile.more > 0),
+            "the small folders fold"
+        );
+        let free = tiles.iter().find(|tile| tile.free).unwrap();
+        assert_eq!(free.bytes, 300_000);
+        let covered: f64 = tiles.iter().map(|tile| tile.share).sum();
+        assert!((covered - 1.0).abs() < 1e-9, "no gaps: {covered}");
     }
 }

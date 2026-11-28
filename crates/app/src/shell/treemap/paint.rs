@@ -5,7 +5,7 @@
 use gpui_kit::*;
 use timberstat_filesystem::NodeId;
 
-use super::{super::widgets::Palette, LABEL_SHARE, color};
+use super::{super::widgets::Palette, color};
 use crate::{scan::format_bytes, search::Query, tiles::Tile};
 
 /// One drawn tile, in board units: `rect` is `[x, y, w, h]` with the whole board at 0..1.
@@ -13,12 +13,17 @@ pub struct Drawn {
     pub node: NodeId,
     pub rect: [f32; 4],
     pub fill: Hsla,
+    /// Cushion shading for a file tile: the top-left and bottom-right colours.
+    pub shade: Option<(Hsla, Hsla)>,
     pub border: Hsla,
     pub border_px: f32,
-    /// A folder's name strip: its height in board units and its colour.
-    pub header: Option<(f32, Hsla)>,
+    /// A folder's name strip: its height in board units, its colour, and the accent line
+    /// drawn along its top edge.
+    pub header: Option<(f32, Hsla, Hsla)>,
     pub ink: Hsla,
+    /// The name, then the size: on two lines in a tile, left and right in a name strip.
     pub label: Option<SharedString>,
+    pub size_label: Option<SharedString>,
     pub tip: SharedString,
 }
 
@@ -30,6 +35,8 @@ pub struct Ctx<'a> {
     pub hovered: Option<NodeId>,
     /// The name strip's height as a fraction of the board height.
     pub header_u: f32,
+    /// The padding around a folder's contents as fractions of the board width and height.
+    pub pad_u: (f32, f32),
     pub scheme: &'a color::Scheme,
     pub dimmed: f32,
     /// What the colours mean, and what that needs: the tree and the time now.
@@ -102,6 +109,38 @@ pub fn flatten(tiles: &[Tile], ctx: &Ctx<'_>) -> Vec<Drawn> {
     out
 }
 
+/// The tones a base colour is drawn with on this theme: a folder's body, its name strip, a
+/// file tile, and the accent line. Dark themes keep tiles deep so light text reads on them.
+struct Tones {
+    body: Hsla,
+    strip: Hsla,
+    tile: Hsla,
+    accent: Hsla,
+}
+
+fn tones(base: Hsla, dark: bool) -> Tones {
+    let sat = base.s;
+    if dark {
+        Tones {
+            body: hsla(base.h, sat * 0.55, 0.17, 1.0),
+            strip: hsla(base.h, sat * 0.65, 0.25, 1.0),
+            tile: hsla(base.h, sat * 0.70, 0.33, 1.0),
+            accent: hsla(base.h, sat.max(0.45), 0.55, 1.0),
+        }
+    } else {
+        Tones {
+            body: hsla(base.h, sat * 0.45, 0.93, 1.0),
+            strip: hsla(base.h, sat * 0.55, 0.84, 1.0),
+            tile: hsla(base.h, sat * 0.60, 0.76, 1.0),
+            accent: hsla(base.h, sat.max(0.45), 0.42, 1.0),
+        }
+    }
+}
+
+fn lighten(color: Hsla, by: f32) -> Hsla {
+    hsla(color.h, color.s, (color.l + by).clamp(0.0, 1.0), color.a)
+}
+
 fn place(
     tiles: &[Tile],
     inner: [f32; 4],
@@ -109,6 +148,12 @@ fn place(
     ctx: &Ctx<'_>,
     out: &mut Vec<Drawn>,
 ) {
+    let dark = ctx.p.background.l < 0.5;
+    let ink_base = if dark {
+        hsla(0.0, 0.0, 0.93, 1.0)
+    } else {
+        hsla(0.0, 0.0, 0.10, 1.0)
+    };
     for (index, tile) in tiles.iter().enumerate() {
         let group_color = group.unwrap_or_else(|| color::folder_color(ctx.scheme, index));
         let r = tile.rect;
@@ -120,6 +165,7 @@ fn place(
         ];
         let folder = !tile.children.is_empty();
         let base = base_color(tile, group_color, ctx);
+        let tone = tones(base, dark);
         let dim = ctx.query.is_active() && !ctx.query.tile_hits(tile);
         let hovered = ctx.hovered == Some(tile.node);
         let selected = ctx.selected == Some(tile.node);
@@ -127,30 +173,50 @@ fn place(
             ctx.p.foreground
         } else if ctx.query.hits(tile.node) {
             ctx.p.warning
+        } else if folder {
+            tone.strip
         } else {
             ctx.p.background
         };
-        // Folders are a faint wash so their children read; leaves are solid. Hover brightens.
-        let strength = match (folder, hovered) {
-            (true, false) => 0.3,
-            (true, true) => 0.5,
-            (false, false) => 0.8,
-            (false, true) => 1.0,
+        let lift = if hovered { 0.06 } else { 0.0 };
+        let fade = |color: Hsla| {
+            if dim {
+                color.opacity(ctx.dimmed)
+            } else {
+                color
+            }
         };
-        let mut fill = base.opacity(strength);
-        let mut ink = ctx.p.background;
-        let mut header = None;
-        if dim {
-            fill = fill.opacity(ctx.dimmed);
-            ink = ink.opacity(ctx.dimmed);
-        }
-        if folder {
-            let strip = if dim { base.opacity(ctx.dimmed) } else { base };
-            header = Some((ctx.header_u, strip));
-        }
-        let label_text = (folder || tile.more > 0 || tile.share >= LABEL_SHARE)
-            .then(|| format!("{}  {}", tile.name, format_bytes(tile.bytes)));
-        let tip = if tile.more > 0 {
+        let (fill, shade, header) = if tile.free {
+            (fade(ctx.p.background), None, None)
+        } else if folder {
+            (
+                fade(lighten(tone.body, lift)),
+                None,
+                Some((
+                    ctx.header_u,
+                    fade(lighten(tone.strip, lift)),
+                    fade(tone.accent),
+                )),
+            )
+        } else {
+            // Cushion: light from the top left, so each file reads as a raised tile.
+            let tile_tone = lighten(tone.tile, lift);
+            (
+                fade(tile_tone),
+                Some((
+                    fade(lighten(tile_tone, 0.08)),
+                    fade(lighten(tile_tone, -0.07)),
+                )),
+                None,
+            )
+        };
+        let ink = fade(ink_base);
+        let tip = if tile.free {
+            format!(
+                "Free space\n{} not used on this drive",
+                format_bytes(tile.bytes)
+            )
+        } else if tile.more > 0 {
             format!(
                 "{} smaller items\n{} together  ·  open the folder to see them",
                 tile.more,
@@ -168,19 +234,22 @@ fn place(
             node: tile.node,
             rect,
             fill,
+            shade,
             border,
-            border_px: if hovered { 2.0 } else { 1.0 },
+            border_px: if hovered || selected { 2.0 } else { 1.0 },
             header,
             ink,
-            label: label_text.map(SharedString::from),
+            label: Some(SharedString::from(tile.name.clone())),
+            size_label: Some(SharedString::from(format_bytes(tile.bytes))),
             tip: SharedString::from(tip),
         });
         if folder {
+            let (pad_x, pad_y) = ctx.pad_u;
             let inside = [
-                rect[0],
+                rect[0] + pad_x,
                 rect[1] + ctx.header_u,
-                rect[2],
-                (rect[3] - ctx.header_u).max(0.0),
+                (rect[2] - 2.0 * pad_x).max(0.0),
+                (rect[3] - ctx.header_u - pad_y).max(0.0),
             ];
             place(&tile.children, inside, Some(group_color), ctx, out);
         }
@@ -203,27 +272,70 @@ pub fn paint(bounds: Bounds<Pixels>, drawn: &[Drawn], window: &mut Window, cx: &
     let line_height = font_size * 1.3;
     for tile in drawn {
         let rect = to_px(tile.rect, bounds);
+        let background: Background = match tile.shade {
+            Some((light, deep)) => linear_gradient(
+                135.,
+                linear_color_stop(light, 0.),
+                linear_color_stop(deep, 1.),
+            ),
+            None => tile.fill.into(),
+        };
         window.paint_quad(quad(
             rect,
             Corners::all(px(0.)),
-            tile.fill,
+            background,
             Edges::all(px(tile.border_px)),
             tile.border,
             BorderStyle::default(),
         ));
-        let mut label_origin = rect.origin + point(px(4.), px(1.));
-        if let Some((strip, strip_color)) = tile.header {
+        let muted = tile.ink.opacity(tile.ink.a * 0.62);
+        if let Some((strip, strip_color, accent)) = tile.header {
             let height = bounds.size.height * strip;
             let strip_box = Bounds::new(rect.origin, size(rect.size.width, height));
             window.paint_quad(fill(strip_box, strip_color));
+            window.paint_quad(fill(
+                Bounds::new(rect.origin, size(rect.size.width, px(2.))),
+                accent,
+            ));
+            // Name on the left, size on the right, the name giving way first.
+            let text_y = rect.origin.y + (height - line_height) / 2. + px(1.);
+            let mut name_room = rect.size.width - px(10.);
+            if let Some(size_text) = &tile.size_label
+                && let Some(line) = fit(window, size_text, &font, font_size, muted, name_room / 2.)
+            {
+                let x = rect.origin.x + rect.size.width - px(5.) - line.width;
+                name_room = x - rect.origin.x - px(10.);
+                let _ = line.paint(
+                    point(x, text_y),
+                    line_height,
+                    TextAlign::Left,
+                    None,
+                    window,
+                    cx,
+                );
+            }
+            if let Some(text) = &tile.label
+                && let Some(line) = fit(window, text, &font, font_size, tile.ink, name_room)
+            {
+                let origin = point(rect.origin.x + px(5.), text_y);
+                let _ = line.paint(origin, line_height, TextAlign::Left, None, window, cx);
+            }
+            continue;
         }
-        if tile.header.is_none() {
-            label_origin = rect.origin + point(px(4.), px(3.));
-        }
-        if let Some(text) = &tile.label {
-            let avail = rect.size.width - px(8.);
-            if let Some(line) = fit(window, text, &font, font_size, tile.ink, avail) {
-                let _ = line.paint(label_origin, line_height, TextAlign::Left, None, window, cx);
+        // A file tile: name, then the size under it when there is room for both lines.
+        let avail = rect.size.width - px(8.);
+        let origin = rect.origin + point(px(4.), px(3.));
+        if let Some(text) = &tile.label
+            && rect.size.height >= line_height + px(4.)
+            && let Some(line) = fit(window, text, &font, font_size, tile.ink, avail)
+        {
+            let _ = line.paint(origin, line_height, TextAlign::Left, None, window, cx);
+            if let Some(size_text) = &tile.size_label
+                && rect.size.height >= line_height * 2. + px(6.)
+                && let Some(line) = fit(window, size_text, &font, font_size, muted, avail)
+            {
+                let below = origin + point(px(0.), line_height);
+                let _ = line.paint(below, line_height, TextAlign::Left, None, window, cx);
             }
         }
     }

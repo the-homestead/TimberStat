@@ -378,5 +378,6 @@ pub(super) fn look<'a>(shell: &'a Shell, kind: WidgetKind, cx: &'a App) -> treem
         items: &shell.item_focus,
         cx,
         color_mode: shell.color_mode,
+        free: shell.drive_free,
     }
 }

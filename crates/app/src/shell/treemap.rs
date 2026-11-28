@@ -34,13 +34,8 @@ use crate::{
 pub(super) const CRUMB_PX: f32 = 40.;
 /// Height of a folder's name strip, in pixels.
 const HEADER_PX: f32 = 18.;
-/// Tiles at least this share of the focused folder get a visible label.
-const LABEL_SHARE: f64 = 0.01;
 /// Opacity of tiles and arcs that are not part of a search match.
 pub const DIMMED: f32 = 0.25;
-/// Aspect ratios are rounded to steps of 1/ASPECT_STEPS, so a resize that barely changes
-/// the board keeps the cached layout.
-const ASPECT_STEPS: f64 = 64.0;
 
 /// How the treemap and sunburst draw: the size basis, the search, the selection and whether
 /// hover tooltips show.
@@ -68,6 +63,8 @@ pub struct Look<'a> {
     pub cx: &'a App,
     /// What the tile colours mean.
     pub color_mode: timberstat_core::config::ColorMode,
+    /// Free bytes of the scanned drive, when the scan root is a whole drive.
+    pub free: Option<u64>,
 }
 
 /// The partition each treemap-style widget lays its tiles out with.
@@ -87,19 +84,45 @@ pub(super) fn limits(basis: Basis, algorithm: Algorithm, depth: u32) -> Limits {
         children: 60,
         min_share: 0.0008,
         algorithm,
+        board: None,
     }
 }
 
-/// Smallest tile side worth drawing, in pixels. Smaller items fold into one "more" tile.
-const MIN_TILE_PX: f32 = 22.;
+/// Wheel travel, in pixels, for one zoom step.
+const WHEEL_STEP_PX: f32 = 40.;
 
-/// `limits`, with the fold threshold set so no tile is smaller than about `MIN_TILE_PX`
-/// square on a board `w` by `h` pixels.
-fn board_limits(basis: Basis, algorithm: Algorithm, depth: u32, w: f32, h: f32) -> Limits {
-    let area = (w.max(40.) * h.max(40.)) as f64;
-    Limits {
-        min_share: (f64::from(MIN_TILE_PX * MIN_TILE_PX) / area).clamp(0.0002, 0.02),
-        ..limits(basis, algorithm, depth)
+/// Shortest side a tile is drawn with: room for a name and a size. Smaller items fold into
+/// one "more" tile, so everything on the board can be read without hovering.
+pub(super) const MIN_SIDE_PX: f32 = 34.;
+/// Gap between a folder's edge and its contents, so each folder reads as one group.
+pub(super) const PAD_PX: f32 = 3.;
+
+/// What a layout depends on. Equal requests reuse the cached tiles.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Request {
+    focus: NodeId,
+    basis: Basis,
+    algorithm: Algorithm,
+    depth: u32,
+    /// Board size in pixels, rounded to 4 px so a pixel of resize does not relayout.
+    board: (u32, u32),
+    /// The drive's free bytes, drawn as a tile on a drive root.
+    free: Option<u64>,
+}
+
+impl Request {
+    fn limits(&self) -> Limits {
+        Limits {
+            board: Some(tiles::Board {
+                w: f64::from(self.board.0 * 4),
+                h: f64::from(self.board.1 * 4),
+                header: f64::from(HEADER_PX),
+                pad: f64::from(PAD_PX),
+                min_side: f64::from(MIN_SIDE_PX),
+            }),
+            min_share: 0.0,
+            ..limits(self.basis, self.algorithm, self.depth)
+        }
     }
 }
 
@@ -114,18 +137,15 @@ pub struct TreemapState {
     hover: Option<(NodeId, Point<Pixels>)>,
     /// The board's bounds as last painted, mapping window pointer positions to the board.
     board: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// Wheel travel since the last zoom step, so a trackpad's many small events add up to
+    /// one step instead of jumping several folders.
+    wheel: f32,
 }
 
 /// The layout the cache holds and the inputs it was built from.
 struct Cached {
     tree: Arc<FileTree>,
-    focus: NodeId,
-    basis: Basis,
-    algorithm: Algorithm,
-    depth: u32,
-    aspect_steps: u32,
-    /// Fold threshold, rounded so a pixel of resize does not rebuild the layout.
-    fold_key: u32,
+    request: Request,
     tiles: Arc<Vec<Tile>>,
 }
 
@@ -168,42 +188,24 @@ impl TreemapState {
 fn cached_tiles(
     state: &mut TreemapState,
     files: &Arc<FileTree>,
-    focus: NodeId,
-    basis: Basis,
-    algorithm: Algorithm,
-    depth: u32,
-    board: (f32, f32),
+    request: Request,
 ) -> Arc<Vec<Tile>> {
-    // The board's shape in its own units: width over height, kept in a sane range.
-    let aspect = f64::from((board.0.max(40.0) / board.1).clamp(0.25, 8.0));
-    let steps = (aspect * ASPECT_STEPS).round().max(1.0) as u32;
-    let limits = board_limits(basis, algorithm, depth, board.0, board.1);
-    let fold_key = (limits.min_share * 1e5).round() as u32;
     if let Some(cached) = &state.cache
         && Arc::ptr_eq(&cached.tree, files)
-        && cached.focus == focus
-        && cached.basis == basis
-        && cached.algorithm == algorithm
-        && cached.depth == depth
-        && cached.aspect_steps == steps
-        && cached.fold_key == fold_key
+        && cached.request == request
     {
         return cached.tiles.clone();
     }
-    let tiles = Arc::new(tiles::nested(
+    let tiles = Arc::new(tiles::nested_with_free(
         files,
-        focus,
-        steps as f64 / ASPECT_STEPS,
-        limits,
+        request.focus,
+        1.0,
+        request.limits(),
+        request.free,
     ));
     state.cache = Some(Cached {
         tree: files.clone(),
-        focus,
-        basis,
-        algorithm,
-        depth,
-        aspect_steps: steps,
-        fold_key,
+        request,
         tiles: tiles.clone(),
     });
     tiles
@@ -230,6 +232,7 @@ fn live_drawn(
             tile.rect = shown.map(|value| value as f32);
             if live::is_synthetic_node(files, tile.node) {
                 tile.fill = grey.opacity(0.6);
+                tile.shade = None;
             }
             tile
         })
@@ -251,15 +254,18 @@ pub fn treemap_page(
     let board_h = (room.h - CRUMB_PX).max(40.0);
     let (tiles, hover) = {
         let mut state = slot.borrow_mut();
-        let tiles = cached_tiles(
-            &mut state,
-            files,
+        let request = Request {
             focus,
-            look.basis,
-            look.algorithm,
-            look.depth,
-            (room.w, board_h),
-        );
+            basis: look.basis,
+            algorithm: look.algorithm,
+            depth: look.depth,
+            board: (
+                (room.w.max(40.) / 4.).round() as u32,
+                (board_h / 4.).round() as u32,
+            ),
+            free: look.free.filter(|_| focus == NodeId::ROOT),
+        };
+        let tiles = cached_tiles(&mut state, files, request);
         (tiles, state.hover)
     };
     let header_u = (HEADER_PX / board_h).clamp(0.0, 1.0);
@@ -271,6 +277,7 @@ pub fn treemap_page(
             selected: look.selected,
             hovered: hover.map(|(node, _)| node),
             header_u,
+            pad_u: (PAD_PX / room.w.max(40.), PAD_PX / board_h),
             scheme: color::scheme(),
             dimmed: DIMMED,
             mode: look.color_mode,
@@ -336,6 +343,33 @@ pub fn treemap_page(
             .absolute()
             .size_full(),
         )
+        // Wheel up: into the top folder under the pointer. Wheel down: up one folder.
+        .on_scroll({
+            let slot = slot.clone();
+            let handle = handle.clone();
+            move |event: &ScrollEvent, window, cx| {
+                let dy = f32::from(event.delta.pixel_delta(window.line_height()).y);
+                let step = {
+                    let mut state = slot.borrow_mut();
+                    state.wheel += dy;
+                    if state.wheel.abs() < WHEEL_STEP_PX {
+                        None
+                    } else {
+                        let up = state.wheel > 0.;
+                        state.wheel = 0.;
+                        Some((up, state.hit_at(event.position)))
+                    }
+                };
+                match step {
+                    Some((true, Some(node))) => {
+                        handle.update(cx, |shell, cx| shell.zoom_into(node, cx));
+                    }
+                    Some((false, _)) => handle.update(cx, |shell, cx| shell.go_up(cx)),
+                    _ => {}
+                }
+                cx.stop_propagation();
+            }
+        })
         .on_mouse_move({
             let slot = slot.clone();
             let handle = handle.clone();
