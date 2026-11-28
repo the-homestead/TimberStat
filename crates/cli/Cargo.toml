@@ -22,6 +22,7 @@ timberstat-export = { path = "../export" }
 timberstat-scan-history = { path = "../scan-history" }
 timberstat-scan-comparison = { path = "../scan-comparison" }
 timberstat-archive = { path = "../archive" }
+timberstat-hashing = { path = "../hashing" }
 serde.workspace = true
 serde_json.workspace = true
 signal-hook.workspace = true

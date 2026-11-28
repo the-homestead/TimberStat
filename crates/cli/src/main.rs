@@ -8,6 +8,7 @@ mod engine;
 mod error;
 mod hash_command;
 mod large;
+mod manifest_command;
 mod output;
 mod profile;
 mod scan_command;
@@ -61,7 +62,7 @@ fn run() -> CliResult<u8> {
             export,
         } => scan_command::run(&roots, &filters, &export, &cancellation),
         Command::Large { root, filters, top } => large::run(&root, &filters, top, &cancellation),
-        Command::Hash { file } => hash_command::run(&file, &cancellation),
+        Command::Hash { file, algorithms } => hash_command::run(&file, &algorithms, &cancellation),
         Command::Dupes {
             root,
             filters,
@@ -70,6 +71,7 @@ fn run() -> CliResult<u8> {
         Command::Compare { before, after } => compare_command::run(&before, &after, &cancellation),
         Command::Profile { name, root } => profile::run(&name, &root, &cancellation),
         Command::Archive(command) => archive_command::run(&command, &cancellation),
+        Command::Manifest(command) => manifest_command::run(&command, &cancellation),
         Command::Help | Command::Version => unreachable!("handled before signal setup"),
     };
     eprintln!(

@@ -7020,6 +7020,7 @@ dependencies = [
  "timberstat-export",
  "timberstat-fileops",
  "timberstat-filesystem",
+ "timberstat-hashing",
  "timberstat-scan-comparison",
  "timberstat-scan-history",
  "timberstat-scanner",

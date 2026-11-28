@@ -49,23 +49,70 @@ fn hash_uses_the_official_blake3_empty_input_vector() {
 }
 
 #[test]
-fn hash_reports_every_other_algorithm_as_not_done() {
+fn hash_gives_every_requested_algorithm_from_one_read() {
+    let temp = tempfile::tempdir().unwrap();
+    let file = temp.path().join("abc.txt");
+    fs::write(&file, b"abc").unwrap();
+
+    let output = run([
+        OsStr::new("hash"),
+        file.as_os_str(),
+        OsStr::new("--algorithm"),
+        OsStr::new("sha256,md5,crc32"),
+    ]);
+
+    assert_code(&output, 0);
+    let json = stdout_json(&output);
+    assert_eq!(json["bytes"], 3);
+    assert_eq!(
+        json["digests"]["sha256"],
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    assert_eq!(json["digests"]["md5"], "900150983cd24fb0d6963f7d28e17f72");
+    assert_eq!(json["digests"]["crc32"], "352441c2");
+    assert!(json.get("digest").is_none());
+    assert!(stderr(&output).contains("does not resist tampering"));
+}
+
+#[test]
+fn hash_rejects_unknown_algorithms() {
     let temp = tempfile::tempdir().unwrap();
     let file = temp.path().join("data.bin");
     fs::write(&file, b"data").unwrap();
+    let output = run([
+        OsStr::new("hash"),
+        file.as_os_str(),
+        OsStr::new("--algorithm"),
+        OsStr::new("sha3"),
+    ]);
+    assert_code(&output, 2);
+    assert!(stderr(&output).contains("unknown hash algorithm"));
+    assert!(output.stdout.is_empty());
+}
 
-    for algorithm in ["sha256", "sha512", "md5", "sha1", "crc32", "xxhash"] {
-        let output = run([
-            OsStr::new("hash"),
-            file.as_os_str(),
-            OsStr::new("--algorithm"),
-            OsStr::new(algorithm),
-        ]);
-        assert_code(&output, 2);
-        assert!(stderr(&output).contains("not implemented"));
-        assert!(stderr(&output).contains("only BLAKE3 is done"));
-        assert!(output.stdout.is_empty());
-    }
+#[test]
+fn hash_of_a_folder_lists_every_file() {
+    let temp = tempfile::tempdir().unwrap();
+    fs::create_dir(temp.path().join("sub")).unwrap();
+    fs::write(temp.path().join("a.txt"), b"abc").unwrap();
+    fs::write(temp.path().join("sub/b.txt"), b"").unwrap();
+    let output = run([
+        OsStr::new("hash"),
+        temp.path().as_os_str(),
+        OsStr::new("--algorithm"),
+        OsStr::new("md5"),
+    ]);
+    assert_code(&output, 0);
+    let json = stdout_json(&output);
+    let files = json["files"].as_array().unwrap();
+    assert_eq!(files.len(), 2);
+    assert_eq!(files[0]["path"], "a.txt");
+    assert_eq!(files[1]["path"], "sub/b.txt");
+    assert_eq!(
+        files[1]["digests"]["md5"],
+        "d41d8cd98f00b204e9800998ecf8427e"
+    );
+    assert_eq!(json["complete"], true);
 }
 
 #[test]

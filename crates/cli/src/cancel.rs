@@ -59,6 +59,11 @@ impl Cancellation {
         &self.duplicates
     }
 
+    /// Cancel hook for the hashing crate, which reads the Ctrl+C flag between chunks.
+    pub fn hash_observer(&self) -> HashObserver {
+        HashObserver(self.interrupted.clone())
+    }
+
     pub fn is_cancelled(&self) -> bool {
         self.interrupted.load(Ordering::Relaxed)
     }
@@ -69,6 +74,15 @@ impl Cancellation {
         } else {
             Ok(())
         }
+    }
+}
+
+/// Ctrl+C as seen by `timberstat-hashing`.
+pub struct HashObserver(Arc<AtomicBool>);
+
+impl timberstat_hashing::Observer for HashObserver {
+    fn is_cancelled(&self) -> bool {
+        self.0.load(Ordering::Relaxed)
     }
 }
 

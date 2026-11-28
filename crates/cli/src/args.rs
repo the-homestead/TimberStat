@@ -1,22 +1,27 @@
 use std::{ffi::OsString, path::PathBuf};
 
+use timberstat_hashing::Algorithm;
+
 use crate::{
     archive_args::ArchiveCommand,
     error::{CliError, CliResult},
+    manifest_command::ManifestCommand,
 };
 
 pub const HELP: &str = "TimberStat headless CLI\n\n\
 Usage:\n\
   timberstat-cli scan <path> [<path>...] [--format json|csv] [--out <file>] [--overwrite]\n\
   timberstat-cli large <path> --top <N>\n\
-  timberstat-cli hash <file> [--algorithm blake3]\n\
+  timberstat-cli hash <file|folder> [--algorithm a[,b...]]\n\
   timberstat-cli dupes <path> [--format json|csv] [--out <file>] [--overwrite]\n\
   timberstat-cli compare <scanA.json|scanA.tscan> <scanB.json|scanB.tscan>\n\
   timberstat-cli profile run <inventory|large-files|duplicates> <path>\n\
-  timberstat-cli archive handlers|list|test|extract ... (run 'archive --help')\n\n\
+  timberstat-cli manifest create|verify ... (run 'manifest --help')\n\
+  timberstat-cli archive handlers|list|test|extract|create|add ... (run 'archive --help')\n\n\
 scan, large and dupes also take --exclude-ext <ext,ext> and --exclude <folder> (repeatable).\n\
 They add to the exclusions saved in Settings. Several scan paths are walked as one tree.\n\
-Only BLAKE3 hashing is implemented. Other hash algorithms report not implemented.\n\
+hash algorithms: crc32, xxh3, md5, sha1, sha256, sha512, blake3 (default). Give several, comma\n\
+separated, to read the input once for all of them. A folder hashes every regular file under it.\n\
 Progress and diagnostics go to stderr; data goes to stdout or --out.\n\
 Exit codes: 0 success, 1 failure, 2 usage, 3 partial result, 130 cancelled.\n";
 
@@ -66,6 +71,7 @@ pub enum Command {
     },
     Hash {
         file: PathBuf,
+        algorithms: Vec<Algorithm>,
     },
     Dupes {
         root: PathBuf,
@@ -81,6 +87,7 @@ pub enum Command {
         root: PathBuf,
     },
     Archive(ArchiveCommand),
+    Manifest(ManifestCommand),
     Help,
     Version,
 }
@@ -101,6 +108,7 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> CliResult<Command> {
         Some("compare") => parse_compare(rest),
         Some("profile") => parse_profile(rest),
         Some("archive") => crate::archive_args::parse(rest).map(Command::Archive),
+        Some("manifest") => crate::manifest_command::parse(rest).map(Command::Manifest),
         Some(other) => Err(CliError::usage(format!("unknown command '{other}'"))),
         None => Err(CliError::usage("command must be valid Unicode")),
     }
@@ -243,12 +251,20 @@ fn parse_hash(args: &[OsString]) -> CliResult<Command> {
         return Ok(Command::Help);
     }
     let mut file = None;
-    let mut algorithm = "blake3".to_owned();
+    let mut algorithms: Vec<Algorithm> = Vec::new();
     let mut index = 0;
     while index < args.len() {
         let arg = &args[index];
         if arg == "--algorithm" || arg == "--algo" {
-            algorithm = unicode(take_value(args, &mut index, "--algorithm")?, "--algorithm")?;
+            let value = unicode(take_value(args, &mut index, "--algorithm")?, "--algorithm")?;
+            for name in value.split(',').filter(|name| !name.trim().is_empty()) {
+                let algorithm = name
+                    .parse::<Algorithm>()
+                    .map_err(|error| CliError::usage(error.to_string()))?;
+                if !algorithms.contains(&algorithm) {
+                    algorithms.push(algorithm);
+                }
+            }
         } else if arg.to_string_lossy().starts_with('-') {
             return Err(CliError::usage(format!(
                 "unknown option '{}'",
@@ -259,13 +275,12 @@ fn parse_hash(args: &[OsString]) -> CliResult<Command> {
         }
         index += 1;
     }
-    if !algorithm.eq_ignore_ascii_case("blake3") {
-        return Err(CliError::usage(format!(
-            "hash algorithm '{algorithm}' is not implemented; only BLAKE3 is done"
-        )));
+    if algorithms.is_empty() {
+        algorithms.push(Algorithm::Blake3);
     }
     Ok(Command::Hash {
-        file: file.ok_or_else(|| CliError::usage("hash requires a file"))?,
+        file: file.ok_or_else(|| CliError::usage("hash requires a file or folder"))?,
+        algorithms,
     })
 }
 
@@ -299,19 +314,19 @@ fn parse_profile(args: &[OsString]) -> CliResult<Command> {
     })
 }
 
-fn take_value(args: &[OsString], index: &mut usize, flag: &str) -> CliResult<OsString> {
+pub(crate) fn take_value(args: &[OsString], index: &mut usize, flag: &str) -> CliResult<OsString> {
     *index += 1;
     args.get(*index)
         .cloned()
         .ok_or_else(|| CliError::usage(format!("{flag} requires a value")))
 }
 
-fn unicode(value: OsString, name: &str) -> CliResult<String> {
+pub(crate) fn unicode(value: OsString, name: &str) -> CliResult<String> {
     value
         .into_string()
         .map_err(|_| CliError::usage(format!("{name} must be valid Unicode")))
 }
 
-fn help_only(args: &[OsString]) -> bool {
+pub(crate) fn help_only(args: &[OsString]) -> bool {
     args.len() == 1 && (args[0] == "--help" || args[0] == "-h")
 }
