@@ -81,6 +81,7 @@ fn save_then_load_round_trips_every_theme() {
             search_history: Vec::new(),
             bookmarks: Vec::new(),
             recent_locations: Vec::new(),
+            reduced_motion: false,
         };
         save_to(&path, &config).unwrap();
         assert_eq!(layered_load(&path, no_env()).unwrap(), config);
@@ -123,6 +124,7 @@ fn save_replaces_existing_file_and_leaves_no_temporary_file() {
         search_history: Vec::new(),
         bookmarks: Vec::new(),
         recent_locations: Vec::new(),
+        reduced_motion: false,
     };
     save_to(&path, &dark).unwrap();
     assert_eq!(layered_load(&path, no_env()).unwrap(), dark);
@@ -284,4 +286,13 @@ fn places_round_trip() {
     let loaded = layered_load(&path, no_env()).unwrap();
     assert_eq!(loaded.bookmarks, bookmarks);
     assert_eq!(loaded.recent_locations, recent);
+}
+
+#[test]
+fn reduced_motion_defaults_off_and_round_trips() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = temp_path(&dir);
+    assert!(!layered_load(&path, no_env()).unwrap().reduced_motion);
+    store_reduced_motion(&path, true).unwrap();
+    assert!(layered_load(&path, no_env()).unwrap().reduced_motion);
 }

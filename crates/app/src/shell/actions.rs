@@ -190,6 +190,58 @@ impl Shell {
         cx.notify();
     }
 
+    /// Keyboard on the treemap. Returns false for keys it leaves to others.
+    pub fn treemap_key(&mut self, key: &str, cx: &mut Context<Self>) -> bool {
+        let Some(files) = self.chart_tree() else {
+            return false;
+        };
+        // Same order as the tiles: largest first.
+        let mut items: Vec<NodeId> = files.children(self.focus).collect();
+        items
+            .sort_by_key(|id| std::cmp::Reverse(crate::explore::bytes_of(&files, *id, self.basis)));
+        let at = self
+            .selected
+            .and_then(|selected| items.iter().position(|id| *id == selected));
+        match key {
+            "right" | "down" | "left" | "up" => {
+                if items.is_empty() {
+                    return true;
+                }
+                let forward = matches!(key, "right" | "down");
+                let next = match (at, forward) {
+                    (None, true) => 0,
+                    (None, false) => items.len() - 1,
+                    (Some(index), true) => (index + 1).min(items.len() - 1),
+                    (Some(index), false) => index.saturating_sub(1),
+                };
+                self.selected = Some(items[next]);
+                cx.notify();
+                true
+            }
+            "enter" => {
+                if let Some(selected) = self.selected {
+                    self.click_node(selected, 2, cx);
+                }
+                true
+            }
+            "backspace" => {
+                if let Some(parent) = files.node(self.focus).and_then(|entry| entry.parent()) {
+                    let from = self.focus;
+                    self.focus_on(parent, cx);
+                    self.selected = Some(from);
+                }
+                true
+            }
+            "space" => {
+                if let Some(selected) = self.selected {
+                    self.click_node(selected, 1, cx);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// The absolute path of a node in the current tree, if it has one.
     pub fn path_of_node(&self, node: NodeId) -> Option<PathBuf> {
         let relative = self.tree.as_deref()?.path_of(node)?;

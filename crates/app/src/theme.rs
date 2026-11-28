@@ -15,9 +15,16 @@ struct Accent(Option<(u8, u8, u8)>);
 
 impl Global for Accent {}
 
+/// The preference in force, so a system appearance change knows whether to follow it.
+#[derive(Clone, Copy, Default)]
+struct Preference(ThemePreference);
+
+impl Global for Preference {}
+
 /// Applies a stored preference and accent to the live GPUI theme.
 pub fn apply_theme(preference: ThemePreference, accent: Option<(u8, u8, u8)>, cx: &mut App) {
     cx.set_global(Accent(accent));
+    cx.set_global(Preference(preference));
     match preference {
         ThemePreference::Light => Theme::change(ThemeMode::Light, None, cx),
         ThemePreference::Dark => Theme::change(ThemeMode::Dark, None, cx),
@@ -35,6 +42,42 @@ pub fn apply_theme(preference: ThemePreference, accent: Option<(u8, u8, u8)>, cx
     // Scrollbars stay visible, so a list that holds more than it shows says so. Through
     // `set_scrollbar_mode`, so the base theme the scrollbars read is updated too.
     Theme::set_scrollbar_mode(ScrollbarMode::Always, cx);
+}
+
+/// Applies `preference` with the accent already in force, and saves it.
+pub fn set_theme_preference(preference: ThemePreference, cx: &mut App) {
+    let accent = cx.try_global::<Accent>().copied().unwrap_or_default().0;
+    apply_theme(preference, accent, cx);
+    match config::default_config_path() {
+        Ok(path) => {
+            if let Err(error) = config::store_theme_preference(&path, preference) {
+                tracing::error!(%error, "theme changed but could not be persisted");
+            }
+        }
+        Err(error) => tracing::error!(%error, "theme changed but no config path is available"),
+    }
+}
+
+/// The preference in force.
+pub fn current_preference(cx: &App) -> ThemePreference {
+    cx.try_global::<Preference>().copied().unwrap_or_default().0
+}
+
+/// Follows the operating system's light or dark switch while the preference is System.
+pub fn follow_system_appearance(window: &mut Window) {
+    window
+        .observe_window_appearance(|window, cx| {
+            if current_preference(cx) == ThemePreference::System {
+                let accent = cx.try_global::<Accent>().copied().unwrap_or_default().0;
+                Theme::sync_system_appearance(Some(window), cx);
+                if let Some(parts) = accent {
+                    apply_accent(parts, false, cx);
+                }
+                Theme::set_scrollbar_mode(ScrollbarMode::Always, cx);
+                window.refresh();
+            }
+        })
+        .detach();
 }
 
 /// Flips between light and dark, then persists the explicit choice.

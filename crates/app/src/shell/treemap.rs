@@ -267,8 +267,31 @@ pub fn treemap_page(
             .map(|tile| (tile.tip.clone(), at))
     });
 
+    // Keyboard: Tab reaches the board; arrows step through the focused folder's items,
+    // Enter opens a folder, Backspace goes up, Space selects. The spoken label names the item.
+    let key_focus = look
+        .items
+        .handle(focus, super::item_focus::Item::Tile, look.cx);
+    let spoken = match look.selected.and_then(|node| files.node(node)) {
+        Some(entry) => format!("Treemap. Selected: {}", entry.name().to_string_lossy()),
+        None => "Treemap. Use the arrow keys to move between items.".to_string(),
+    };
+    let key_handle = handle.clone();
+    let focus_ring = p.focus;
     let mut board = div()
         .id("treemap-board")
+        .track_focus(&key_focus)
+        .tab_stop(true)
+        .role(Role::Group)
+        .aria_label(spoken)
+        .focus(move |style| style.border_2().border_color(focus_ring))
+        .on_key_down(move |event: &KeyDownEvent, _, cx| {
+            let key = event.keystroke.key.clone();
+            let handled = key_handle.update(cx, |shell, cx| shell.treemap_key(&key, cx));
+            if handled {
+                cx.stop_propagation();
+            }
+        })
         .relative()
         .w_full()
         .h(px(board_h))

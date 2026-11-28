@@ -7,6 +7,7 @@ mod archive_view;
 mod circles;
 mod compare_ui;
 mod compare_view;
+mod config_watch;
 mod dev_storage_view;
 mod duplicates;
 mod duplicates_view;
@@ -230,6 +231,10 @@ pub struct Shell {
     chart_tweens: RefCell<ChartTweens>,
     /// Keeps the frame loop that runs while a tween moves. Dropping it stops the loop.
     tween_task: Option<Task<()>>,
+    /// Live charts jump to each layout instead of animating. Saved in config.json.
+    reduced_motion: bool,
+    /// Re-reads config.json when it changes on disk. Dropping it stops the watch.
+    config_watch: Option<Task<()>>,
 }
 
 /// A base count moved by `zoom` steps, never below one level.
@@ -255,6 +260,7 @@ pub struct ShellStart {
     pub search_history: Vec<String>,
     pub bookmarks: Vec<PathBuf>,
     pub recent_locations: Vec<PathBuf>,
+    pub reduced_motion: bool,
 }
 
 /// The chart settings read from config.json when the window opens.
@@ -353,6 +359,8 @@ impl Shell {
             live_slot: None,
             chart_tweens: RefCell::new(ChartTweens::default()),
             tween_task: None,
+            reduced_motion: start.reduced_motion,
+            config_watch: None,
         }
     }
 
@@ -363,7 +371,7 @@ impl Shell {
 
     /// Tween access for this frame, present only while a walk's snapshots are on screen.
     pub fn live_tween(&self) -> Option<LiveTween<'_>> {
-        self.live_tree.is_some().then(|| LiveTween {
+        (self.live_tree.is_some() && !self.reduced_motion).then(|| LiveTween {
             tweens: &self.chart_tweens,
             now: std::time::Instant::now(),
         })

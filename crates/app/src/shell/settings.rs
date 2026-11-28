@@ -10,6 +10,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 use timberstat_core::{
+    config::ThemePreference,
     config::{self, UI_SCALE_MAX, UI_SCALE_MIN},
     relayout::RelayoutMode,
 };
@@ -49,11 +50,55 @@ impl Shell {
                         )
                         .description("Scales text and spacing. Saved to config.json."),
                         SettingItem::new(
-                            "Dark theme",
-                            SettingField::switch(
-                                |cx: &App| cx.theme().is_dark(),
-                                |_: bool, cx: &mut App| crate::theme::toggle_theme(cx),
+                            "Theme",
+                            SettingField::dropdown(
+                                vec![
+                                    ("system".into(), "Follow the system".into()),
+                                    ("light".into(), "Light".into()),
+                                    ("dark".into(), "Dark".into()),
+                                    ("high_contrast".into(), "High contrast".into()),
+                                ],
+                                |cx: &App| {
+                                    match crate::theme::current_preference(cx) {
+                                        ThemePreference::System => "system",
+                                        ThemePreference::Light => "light",
+                                        ThemePreference::Dark => "dark",
+                                        ThemePreference::HighContrast => "high_contrast",
+                                    }
+                                    .into()
+                                },
+                                |value: SharedString, cx: &mut App| {
+                                    let preference = match value.as_ref() {
+                                        "light" => ThemePreference::Light,
+                                        "dark" => ThemePreference::Dark,
+                                        "high_contrast" => ThemePreference::HighContrast,
+                                        _ => ThemePreference::System,
+                                    };
+                                    crate::theme::set_theme_preference(preference, cx);
+                                },
                             ),
+                        )
+                        .description(
+                            "Follow the system switches with Windows or the desktop. High contrast \
+                             uses solid colours and a bright focus ring.",
+                        ),
+                        SettingItem::new(
+                            "Reduce motion",
+                            SettingField::switch(
+                                {
+                                    let shell = shell.clone();
+                                    move |app: &App| shell.read(app).reduced_motion
+                                },
+                                {
+                                    let shell = shell.clone();
+                                    move |on: bool, cx: &mut App| {
+                                        shell.update(cx, |shell, cx| shell.set_reduced_motion(on, cx))
+                                    }
+                                },
+                            ),
+                        )
+                        .description(
+                            "Live charts jump to each new layout during a scan instead of animating.",
                         ),
                     ]),
                     SettingGroup::new().title("Scanning").items(vec![
@@ -182,6 +227,31 @@ impl Shell {
     }
 
     /// Applies a UI scale at once and saves it. Out-of-range values are clamped.
+    /// Turns chart animation off or on, and saves it.
+    pub fn set_reduced_motion(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.set_reduced_motion_in_memory(on);
+        match config::default_config_path() {
+            Ok(path) => {
+                if let Err(error) = config::store_reduced_motion(&path, on) {
+                    tracing::error!(%error, "reduced motion changed but could not be saved");
+                }
+            }
+            Err(error) => {
+                tracing::error!(%error, "reduced motion changed but no config path is available")
+            }
+        }
+        cx.notify();
+    }
+
+    /// Applies reduced motion without saving (config reload).
+    pub(super) fn set_reduced_motion_in_memory(&mut self, on: bool) {
+        self.reduced_motion = on;
+        if on {
+            self.tween_task = None;
+            self.chart_tweens.borrow_mut().clear();
+        }
+    }
+
     pub fn set_ui_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
         let scale = config::clamp_ui_scale(scale);
         self.ui_scale = scale;

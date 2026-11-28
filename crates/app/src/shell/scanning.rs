@@ -386,6 +386,12 @@ impl Shell {
     /// snapshot, so the first frame of the new tweens is drawn, and after that only while a
     /// tween still runs. Replacing `tween_task` drops the previous loop.
     fn start_tween_loop(&mut self, cx: &mut Context<Self>) {
+        if self.reduced_motion {
+            // No tweens: each snapshot is drawn once, as it arrives.
+            self.tween_task = None;
+            cx.notify();
+            return;
+        }
         let grace = Instant::now() + TWEEN_DURATION;
         self.tween_task = Some(cx.spawn(async move |this, cx| {
             loop {

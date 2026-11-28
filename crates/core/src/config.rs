@@ -126,6 +126,9 @@ pub struct AppConfig {
     /// Folders scanned recently, newest first.
     #[serde(default)]
     pub recent_locations: Vec<PathBuf>,
+    /// Live charts jump to each new layout instead of animating. Also `HMSTD_REDUCED_MOTION`.
+    #[serde(default)]
+    pub reduced_motion: bool,
 }
 
 /// Recent searches kept in `search_history`.
@@ -187,6 +190,7 @@ impl Default for AppConfig {
             search_history: Vec::new(),
             bookmarks: Vec::new(),
             recent_locations: Vec::new(),
+            reduced_motion: false,
         }
     }
 }
@@ -383,6 +387,12 @@ pub fn store_places(
     let mut config = layered_load(path, None)?;
     config.bookmarks = bookmarks;
     config.recent_locations = recent;
+    save_to(path, &config)
+}
+
+pub fn store_reduced_motion(path: &Path, reduced: bool) -> Result<(), ConfigError> {
+    let mut config = layered_load(path, None)?;
+    config.reduced_motion = reduced;
     save_to(path, &config)
 }
 

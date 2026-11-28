@@ -101,9 +101,10 @@ fn main() -> Result<()> {
                     ..TitleBar::window_options()
                 },
                 cx,
-                |_, cx| {
+                |window, cx| {
+                    theme::follow_system_appearance(window);
                     cx.new(|cx| {
-                        Shell::new(
+                        let mut shell = Shell::new(
                             volumes,
                             log_dir.clone(),
                             layout.clone(),
@@ -117,8 +118,11 @@ fn main() -> Result<()> {
                                 search_history: app_config.search_history.clone(),
                                 bookmarks: app_config.bookmarks.clone(),
                                 recent_locations: app_config.recent_locations.clone(),
+                                reduced_motion: app_config.reduced_motion,
                             },
-                        )
+                        );
+                        shell.watch_config(cx);
+                        shell
                     })
                 },
             ) {
