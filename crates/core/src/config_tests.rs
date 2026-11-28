@@ -77,6 +77,8 @@ fn save_then_load_round_trips_every_theme() {
             exclude_paths: Vec::new(),
             accent_color: None,
             shortcuts: Default::default(),
+            saved_searches: Vec::new(),
+            search_history: Vec::new(),
         };
         save_to(&path, &config).unwrap();
         assert_eq!(layered_load(&path, no_env()).unwrap(), config);
@@ -115,6 +117,8 @@ fn save_replaces_existing_file_and_leaves_no_temporary_file() {
         exclude_paths: Vec::new(),
         accent_color: None,
         shortcuts: Default::default(),
+        saved_searches: Vec::new(),
+        search_history: Vec::new(),
     };
     save_to(&path, &dark).unwrap();
     assert_eq!(layered_load(&path, no_env()).unwrap(), dark);
@@ -240,4 +244,28 @@ fn store_theme_preference_updates_only_theme_and_never_persists_env() {
     let config = layered_load(&path, no_env()).unwrap();
     assert_eq!(config.theme, ThemePreference::Dark);
     assert_eq!(config.schema_version, CURRENT_SCHEMA_VERSION);
+}
+
+#[test]
+fn searches_round_trip_and_history_stays_short_and_unique() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = temp_path(&dir);
+    let mut history = Vec::new();
+    for index in 0..30 {
+        push_history(&mut history, &format!("q{index}"));
+    }
+    push_history(&mut history, "q5");
+    push_history(&mut history, "   ");
+    assert_eq!(history.len(), SEARCH_HISTORY_MAX);
+    assert_eq!(history[0], "q5");
+    assert_eq!(history.iter().filter(|q| *q == "q5").count(), 1);
+
+    let saved = vec![SavedSearch {
+        name: "Big ISOs".into(),
+        query: "ext:iso size:>1gb".into(),
+    }];
+    store_searches(&path, saved.clone(), history.clone()).unwrap();
+    let loaded = layered_load(&path, no_env()).unwrap();
+    assert_eq!(loaded.saved_searches, saved);
+    assert_eq!(loaded.search_history, history);
 }

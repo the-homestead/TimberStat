@@ -212,6 +212,44 @@ fn field_pred(field: &str, value: &str, quoted: bool, at: usize) -> Result<Pred,
                 "unknown attr '{value}': use hidden, readonly or reparse"
             ))),
         },
+        "re" | "regex" | "pathre" => {
+            let pattern = regex::RegexBuilder::new(value)
+                .case_insensitive(true)
+                .size_limit(1 << 20)
+                .build()
+                .map_err(|error| {
+                    bad(format!(
+                        "{field}: is not a valid regular expression: {error}"
+                    ))
+                })?;
+            let pattern = crate::ast::Pattern(pattern);
+            Ok(if field == "pathre" {
+                Pred::PathRegex(pattern)
+            } else {
+                Pred::NameRegex(pattern)
+            })
+        }
+        "hash" => {
+            let (algorithm, hex) = match value.split_once(['=', ':']) {
+                Some((name, hex)) => (Some(name.trim().to_ascii_lowercase()), hex.trim()),
+                None => (None, value.trim()),
+            };
+            if hex.is_empty() || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+                return Err(bad(format!(
+                    "hash: needs a hex digest, such as hash:sha256=ab12..., found '{value}'"
+                )));
+            }
+            if !matches!(hex.len(), 8 | 16 | 32 | 40 | 64 | 128) {
+                return Err(bad(format!(
+                    "hash: a {}-digit digest matches no algorithm (8, 16, 32, 40, 64 or 128 digits)",
+                    hex.len()
+                )));
+            }
+            Ok(Pred::Hash(crate::ast::HashTerm {
+                algorithm,
+                hex: hex.to_ascii_lowercase(),
+            }))
+        }
         "dup" => match value.to_ascii_lowercase().as_str() {
             "yes" | "true" => Ok(Pred::Dup(true)),
             "no" | "false" => Ok(Pred::Dup(false)),

@@ -114,6 +114,34 @@ pub struct AppConfig {
     /// replaces its default key; an empty string removes the key. See the app's keymap.
     #[serde(default)]
     pub shortcuts: std::collections::BTreeMap<String, String>,
+    /// Searches the user saved, in the order they were saved.
+    #[serde(default)]
+    pub saved_searches: Vec<SavedSearch>,
+    /// Recent searches, newest first, at most [`SEARCH_HISTORY_MAX`].
+    #[serde(default)]
+    pub search_history: Vec<String>,
+}
+
+/// Recent searches kept in `search_history`.
+pub const SEARCH_HISTORY_MAX: usize = 20;
+
+/// A query saved under a name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedSearch {
+    pub name: String,
+    pub query: String,
+}
+
+/// Puts `query` at the front of `history`, without repeats, keeping at most
+/// [`SEARCH_HISTORY_MAX`]. Blank queries are not recorded.
+pub fn push_history(history: &mut Vec<String>, query: &str) {
+    let query = query.trim();
+    if query.is_empty() {
+        return;
+    }
+    history.retain(|old| old != query);
+    history.insert(0, query.to_owned());
+    history.truncate(SEARCH_HISTORY_MAX);
 }
 
 impl AppConfig {
@@ -149,6 +177,8 @@ impl Default for AppConfig {
             exclude_paths: Vec::new(),
             accent_color: None,
             shortcuts: Default::default(),
+            saved_searches: Vec::new(),
+            search_history: Vec::new(),
         }
     }
 }
@@ -321,6 +351,18 @@ pub fn store_exclusions(
     let mut config = layered_load(path, None)?;
     config.exclude_extensions = extensions;
     config.exclude_paths = folders;
+    save_to(path, &config)
+}
+
+/// Saves the saved searches and the recent-search history.
+pub fn store_searches(
+    path: &Path,
+    saved: Vec<SavedSearch>,
+    history: Vec<String>,
+) -> Result<(), ConfigError> {
+    let mut config = layered_load(path, None)?;
+    config.saved_searches = saved;
+    config.search_history = history;
     save_to(path, &config)
 }
 

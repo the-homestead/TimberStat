@@ -35,6 +35,32 @@ pub enum Pred {
     /// Member of a duplicate group found by the last duplicate search (`dup:yes`), or not
     /// (`dup:no`). Matches nothing when no search result is supplied; see `duplicates_known`.
     Dup(bool),
+    /// Name matches this regular expression (`re:`), case-insensitive.
+    NameRegex(Pattern),
+    /// Full path matches this regular expression (`pathre:`), case-insensitive.
+    PathRegex(Pattern),
+    /// File content has this digest (`hash:`). The caller computes the digests and supplies
+    /// the matching node ids; see [`crate::Lookups`].
+    Hash(HashTerm),
+}
+
+/// A compiled regular expression. Two patterns are equal when their source text is.
+#[derive(Debug, Clone)]
+pub struct Pattern(pub regex::Regex);
+
+impl PartialEq for Pattern {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.as_str() == other.0.as_str()
+    }
+}
+
+/// A digest to look for. `algorithm` is the name given before `=` (`hash:md5=...`), or
+/// `None` when the caller should tell the algorithm from the digest length.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct HashTerm {
+    pub algorithm: Option<String>,
+    /// Lower-case hex.
+    pub hex: String,
 }
 
 /// A comparison against one value or a closed range.

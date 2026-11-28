@@ -13,6 +13,7 @@ name = "timberstat_search"
 [dependencies]
 timberstat-filesystem = { path = "../filesystem" }
 thiserror.workspace = true
+regex = { version = "1.13.2", default-features = false, features = ["std", "unicode", "perf"] }
 
 [lints]
 workspace = true

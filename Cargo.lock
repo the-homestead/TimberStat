@@ -6988,6 +6988,7 @@ dependencies = [
  "timberstat-export",
  "timberstat-fileops",
  "timberstat-filesystem",
+ "timberstat-hashing",
  "timberstat-ntfs",
  "timberstat-scan-comparison",
  "timberstat-scan-history",
@@ -7182,6 +7183,7 @@ dependencies = [
 name = "timberstat-search"
 version = "0.1.0"
 dependencies = [
+ "regex",
  "thiserror 2.0.21",
  "timberstat-filesystem",
 ]

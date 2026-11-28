@@ -8,7 +8,7 @@
 
 use gpui_kit::component::{
     IconName,
-    button::{Button, ButtonGroup},
+    button::{Button, ButtonGroup, ButtonVariants},
     input::Input,
     *,
 };
@@ -44,7 +44,7 @@ pub(super) fn bar(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
                 .min_w_0()
                 .h_flex()
                 .justify_center()
-                .child(search(shell, p)),
+                .child(search(shell, p, handle.clone())),
         )
         .child(basis(shell, handle.clone()))
 }
@@ -131,7 +131,7 @@ fn drives(shell: &Shell, handle: Entity<Shell>) -> Div {
 }
 
 /// The query field. Errors and warnings float under it instead of pushing the bar taller.
-fn search(shell: &Shell, p: Palette) -> Div {
+fn search(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
     let mut field = div().relative().w_full().max_w(px(520.)).min_w(px(160.));
     if let Some(input) = shell.search_input.as_ref() {
         field = field.child(
@@ -141,14 +141,168 @@ fn search(shell: &Shell, p: Palette) -> Div {
                 .prefix(Icon::new(IconName::Search).text_color(p.muted_foreground)),
         );
     }
-    match notes(&shell.query, p) {
+    let toggle = handle.clone();
+    let menu_button = Button::new("searches-menu")
+        .small()
+        .ghost()
+        .label("Searches")
+        .selected(shell.searches.open)
+        .on_click(move |_, _, cx| toggle.update(cx, |shell, cx| shell.toggle_searches_menu(cx)));
+    let row = div()
+        .h_flex()
+        .gap_1()
+        .items_center()
+        .w_full()
+        .max_w(px(620.));
+    if shell.searches.open {
+        return row.child(field).child(
+            div()
+                .relative()
+                .child(menu_button)
+                .child(deferred(searches_menu(shell, p, handle)).with_priority(2)),
+        );
+    }
+    let field = match notes(&shell.query, shell.hash_search.note.as_deref(), p) {
         Some(notes) => field.child(deferred(notes).with_priority(1)),
         None => field,
-    }
+    };
+    row.child(field).child(menu_button)
 }
 
-fn notes(query: &Query, p: Palette) -> Option<Div> {
+/// Saved searches and recent ones. Clicking a row puts it in the search box.
+fn searches_menu(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
+    let saved = &shell.searches.saved;
+    let history = &shell.searches.history;
+    let current = shell.query.text().trim().to_string();
+    let save = handle.clone();
+    let mut menu = div()
+        .absolute()
+        .top(px(30.))
+        .right_0()
+        .w(px(360.))
+        .v_flex()
+        .gap_1()
+        .p_2()
+        .text_sm()
+        .rounded_md()
+        .border_1()
+        .border_color(p.border)
+        .bg(p.surface)
+        .occlude()
+        .child(
+            Button::new("searches-save")
+                .small()
+                .outline()
+                .label("Save this search")
+                .disabled(current.is_empty() || saved.iter().any(|s| s.query == current))
+                .on_click(move |_, _, cx| {
+                    save.update(cx, |shell, cx| shell.save_current_search(cx))
+                }),
+        )
+        .child(
+            div()
+                .pt_1()
+                .text_xs()
+                .text_color(p.muted_foreground)
+                .child("Saved"),
+        );
+    if saved.is_empty() {
+        menu = menu.child(
+            div()
+                .text_xs()
+                .text_color(p.muted_foreground)
+                .child("None yet."),
+        );
+    }
+    for (index, item) in saved.iter().enumerate() {
+        let apply = handle.clone();
+        let remove = handle.clone();
+        let query = item.query.clone();
+        menu = menu.child(
+            div()
+                .h_flex()
+                .gap_1()
+                .items_center()
+                .child(
+                    div()
+                        .id(("saved-search", index))
+                        .flex_1()
+                        .min_w_0()
+                        .px_1()
+                        .rounded_sm()
+                        .truncate()
+                        .cursor_pointer()
+                        .hover(|style| style.bg(p.background))
+                        .child(item.name.clone())
+                        .on_click(move |_, window, cx| {
+                            let query = query.clone();
+                            apply.update(cx, |shell, cx| shell.apply_search(query, window, cx))
+                        }),
+                )
+                .child(
+                    Button::new(("saved-search-delete", index))
+                        .xsmall()
+                        .ghost()
+                        .label("Remove")
+                        .on_click(move |_, _, cx| {
+                            remove.update(cx, |shell, cx| shell.delete_saved_search(index, cx))
+                        }),
+                ),
+        );
+    }
+    menu = menu.child(
+        div()
+            .pt_1()
+            .text_xs()
+            .text_color(p.muted_foreground)
+            .child("Recent"),
+    );
+    if history.is_empty() {
+        menu = menu.child(
+            div()
+                .text_xs()
+                .text_color(p.muted_foreground)
+                .child("Press Enter in the search box to keep a search here."),
+        );
+    }
+    for (index, query) in history.iter().enumerate() {
+        let apply = handle.clone();
+        let text = query.clone();
+        menu = menu.child(
+            div()
+                .id(("recent-search", index))
+                .px_1()
+                .rounded_sm()
+                .truncate()
+                .cursor_pointer()
+                .hover(|style| style.bg(p.background))
+                .child(query.clone())
+                .on_click(move |_, window, cx| {
+                    let text = text.clone();
+                    apply.update(cx, |shell, cx| shell.apply_search(text, window, cx))
+                }),
+        );
+    }
+    if !history.is_empty() {
+        let clear = handle;
+        menu = menu.child(
+            Button::new("searches-clear-history")
+                .xsmall()
+                .ghost()
+                .label("Clear recent")
+                .on_click(move |_, _, cx| {
+                    clear.update(cx, |shell, cx| shell.clear_search_history(cx))
+                }),
+        );
+    }
+    menu
+}
+
+fn notes(query: &Query, hash_note: Option<&str>, p: Palette) -> Option<Div> {
     let mut lines: Vec<Div> = Vec::new();
+    if let Some(note) = hash_note {
+        lines.push(div().text_color(p.muted_foreground).child(note.to_string()));
+    }
     if let Some(error) = query.error() {
         lines.push(div().text_color(p.danger).child(error.to_string()));
     }

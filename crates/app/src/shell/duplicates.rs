@@ -66,7 +66,12 @@ fn member_ids(report: &DuplicateReport) -> HashSet<NodeId> {
 impl Shell {
     /// The search over the current tree, with the last duplicate result for `dup:` terms.
     pub(super) fn requery(&self, text: &str) -> Query {
-        Query::with_duplicates(text, self.tree.as_deref(), self.dup.members())
+        Query::with_lookups(
+            text,
+            self.tree.as_deref(),
+            self.dup.members(),
+            self.hash_search.matches_for(text),
+        )
     }
 
     /// Starts a duplicate search over the scanned tree. Does nothing while a run is going or

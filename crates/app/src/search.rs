@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use timberstat_filesystem::{FileTree, NodeId};
-use timberstat_search::{Expr, ParseError, compile, features, run_with_duplicates};
+use timberstat_search::{Expr, Lookups, ParseError, compile, features, run_with};
 
 use crate::tiles::Tile;
 
@@ -46,13 +46,24 @@ impl Query {
         files: Option<&FileTree>,
         dups: Option<&HashSet<NodeId>>,
     ) -> Self {
+        Self::with_lookups(text, files, dups, None)
+    }
+
+    /// Like [`Query::with_duplicates`], with the files whose content matched the query's
+    /// `hash:` digests. `None` means the checksum job has not reported for this text.
+    pub fn with_lookups(
+        text: &str,
+        files: Option<&FileTree>,
+        dups: Option<&HashSet<NodeId>>,
+        hashes: Option<&HashSet<NodeId>>,
+    ) -> Self {
         let text = text.trim().to_string();
         let (expr, error) = match compile(&text) {
             Ok(expr) => (expr, None),
             Err(error) => (None, Some(error)),
         };
         let evaluated = match (expr.as_ref(), files) {
-            (Some(expr), Some(files)) => Some(evaluate(expr, files, dups)),
+            (Some(expr), Some(files)) => Some(evaluate(expr, files, dups, hashes)),
             _ => None,
         };
         let (found, warnings, active) = match evaluated {
@@ -127,8 +138,18 @@ struct Found {
 }
 
 /// Runs the query over the tree. Returns what it found and the warnings.
-fn evaluate(expr: &Expr, files: &FileTree, dups: Option<&HashSet<NodeId>>) -> (Found, Vec<String>) {
-    let result = run_with_duplicates(files, expr, now_secs(), dups);
+fn evaluate(
+    expr: &Expr,
+    files: &FileTree,
+    dups: Option<&HashSet<NodeId>>,
+    hashes: Option<&HashSet<NodeId>>,
+) -> (Found, Vec<String>) {
+    let lookups = Lookups {
+        duplicates: dups,
+        hashes,
+        assume_hash: false,
+    };
+    let result = run_with(files, expr, now_secs(), lookups);
     let mut hits = vec![false; files.len()];
     let mut inside = vec![false; files.len()];
     let mut matches = 0;
@@ -168,6 +189,12 @@ fn evaluate(expr: &Expr, files: &FileTree, dups: Option<&HashSet<NodeId>>) -> (F
     }
     if used.attributes && !result.attributes_known {
         warnings.push("attr: this scan recorded no attributes, so it matches nothing.".to_string());
+    }
+    if used.hashes && !result.hashes_known {
+        warnings.push(
+            "hash: the files have not been read yet, so hash: matches nothing until they are."
+                .to_string(),
+        );
     }
     if used.duplicates && !result.duplicates_known {
         warnings.push(

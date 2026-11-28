@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 use timberstat_filesystem::{EntryKind, FileTree, Node, NodeId};
 
-use crate::ast::{Attr, Expr, Pred};
+use crate::ast::{Attr, Expr, HashTerm, Pred};
 
 /// Result of a run. The `*_known` flags say whether the scan recorded that data at
 /// all. When one is false, terms that need it match nothing, and the caller should
@@ -21,6 +21,20 @@ pub struct Evaluation {
     pub attributes_known: bool,
     /// A duplicate search result was supplied. Without one, `dup:` matches nothing.
     pub duplicates_known: bool,
+    /// Digests were supplied for `hash:` terms. Without them, `hash:` matches nothing.
+    pub hashes_known: bool,
+}
+
+/// Results computed outside the tree that some terms read.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Lookups<'a> {
+    /// Node ids in the last duplicate search's groups, for `dup:`.
+    pub duplicates: Option<&'a HashSet<NodeId>>,
+    /// Node ids whose content matched one of the query's `hash:` digests.
+    pub hashes: Option<&'a HashSet<NodeId>>,
+    /// Treat every `hash:` term as matching. Used by [`hash_candidates`] to find the files
+    /// worth hashing; never for results shown to the user.
+    pub assume_hash: bool,
 }
 
 /// Which optional data a query reads, so the caller can warn about missing data.
@@ -30,6 +44,7 @@ pub struct Features {
     pub modified: bool,
     pub attributes: bool,
     pub duplicates: bool,
+    pub hashes: bool,
 }
 
 /// Every node that matches `expr`, in tree order. `now` is Unix seconds, used for age terms.
@@ -48,8 +63,22 @@ pub fn run_with_duplicates(
     now: i64,
     dups: Option<&HashSet<NodeId>>,
 ) -> Evaluation {
+    run_with(
+        tree,
+        expr,
+        now,
+        Lookups {
+            duplicates: dups,
+            ..Lookups::default()
+        },
+    )
+}
+
+/// Like [`run`], with every outside result the terms may read.
+pub fn run_with(tree: &FileTree, expr: &Expr, now: i64, lookups: Lookups<'_>) -> Evaluation {
     let mut known = Evaluation {
-        duplicates_known: dups.is_some(),
+        duplicates_known: lookups.duplicates.is_some(),
+        hashes_known: lookups.hashes.is_some(),
         ..Evaluation::default()
     };
     for index in 0..tree.len() {
@@ -66,10 +95,50 @@ pub fn run_with_duplicates(
         .filter_map(NodeId::from_index)
         .filter(|&id| {
             tree.node(id)
-                .is_some_and(|node| matches(tree, now, dups, expr, id, node))
+                .is_some_and(|node| matches(tree, now, &lookups, expr, id, node))
         })
         .collect();
     known
+}
+
+/// The files that would match if every `hash:` term matched: the only files worth hashing to
+/// answer the query. Folders are left out; a digest is of a file's content.
+pub fn hash_candidates(
+    tree: &FileTree,
+    expr: &Expr,
+    now: i64,
+    dups: Option<&HashSet<NodeId>>,
+) -> Vec<NodeId> {
+    let lookups = Lookups {
+        duplicates: dups,
+        hashes: None,
+        assume_hash: true,
+    };
+    run_with(tree, expr, now, lookups)
+        .ids
+        .into_iter()
+        .filter(|id| tree.node(*id).is_some_and(|n| n.kind() == EntryKind::File))
+        .collect()
+}
+
+/// Every `hash:` term in the query, once each.
+pub fn hash_terms(expr: &Expr) -> Vec<HashTerm> {
+    let mut found = Vec::new();
+    collect_hashes(expr, &mut found);
+    found
+}
+
+fn collect_hashes(expr: &Expr, found: &mut Vec<HashTerm>) {
+    match expr {
+        Expr::And(parts) | Expr::Or(parts) => {
+            for part in parts {
+                collect_hashes(part, found);
+            }
+        }
+        Expr::Not(inner) => collect_hashes(inner, found),
+        Expr::Pred(Pred::Hash(term)) if !found.contains(term) => found.push(term.clone()),
+        Expr::Pred(_) => {}
+    }
 }
 
 /// The optional data `expr` reads.
@@ -92,6 +161,7 @@ fn collect_features(expr: &Expr, found: &mut Features) {
             Pred::Age(_) | Pred::At(_) => found.modified = true,
             Pred::Attr(_) => found.attributes = true,
             Pred::Dup(_) => found.duplicates = true,
+            Pred::Hash(_) => found.hashes = true,
             _ => {}
         },
     }
@@ -100,7 +170,7 @@ fn collect_features(expr: &Expr, found: &mut Features) {
 fn matches(
     tree: &FileTree,
     now: i64,
-    dups: Option<&HashSet<NodeId>>,
+    lookups: &Lookups<'_>,
     expr: &Expr,
     id: NodeId,
     node: &Node,
@@ -108,19 +178,19 @@ fn matches(
     match expr {
         Expr::And(parts) => parts
             .iter()
-            .all(|part| matches(tree, now, dups, part, id, node)),
+            .all(|part| matches(tree, now, lookups, part, id, node)),
         Expr::Or(parts) => parts
             .iter()
-            .any(|part| matches(tree, now, dups, part, id, node)),
-        Expr::Not(inner) => !matches(tree, now, dups, inner, id, node),
-        Expr::Pred(pred) => pred_matches(tree, now, dups, pred, id, node),
+            .any(|part| matches(tree, now, lookups, part, id, node)),
+        Expr::Not(inner) => !matches(tree, now, lookups, inner, id, node),
+        Expr::Pred(pred) => pred_matches(tree, now, lookups, pred, id, node),
     }
 }
 
 fn pred_matches(
     tree: &FileTree,
     now: i64,
-    dups: Option<&HashSet<NodeId>>,
+    lookups: &Lookups<'_>,
     pred: &Pred,
     id: NodeId,
     node: &Node,
@@ -154,7 +224,17 @@ fn pred_matches(
             Attr::ReadOnly => node.metadata().readonly,
             Attr::Reparse => node.metadata().is_reparse_point(),
         },
-        Pred::Dup(want) => dups.is_some_and(|set| set.contains(&id) == *want),
+        Pred::Dup(want) => lookups
+            .duplicates
+            .is_some_and(|set| set.contains(&id) == *want),
+        Pred::NameRegex(pattern) => pattern.0.is_match(&node.name().to_string_lossy()),
+        Pred::PathRegex(pattern) => tree
+            .path_of(id)
+            .is_some_and(|path| pattern.0.is_match(&path.to_string_lossy())),
+        Pred::Hash(_) => {
+            node.kind() == EntryKind::File
+                && (lookups.assume_hash || lookups.hashes.is_some_and(|set| set.contains(&id)))
+        }
     }
 }
 

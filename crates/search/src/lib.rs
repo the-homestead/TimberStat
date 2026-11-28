@@ -22,6 +22,9 @@
 //! | `type:file`, `type:dir`, `type:symlink`, `type:other` | entry kind |
 //! | `attr:hidden`, `attr:readonly`, `attr:reparse` | Windows or Unix attributes |
 //! | `dup:yes`, `dup:no` | Member of the last duplicate search's groups (needs a search run) |
+//! | `re:"^img_\d+\.jpe?g$"` | name matches the regular expression (case-insensitive) |
+//! | `pathre:"\\(cache|temp)\\"` | full path matches the regular expression |
+//! | `hash:ab12...`, `hash:md5=ab12...` | file content has that digest (the caller hashes) |
 //!
 //! Units for sizes are binary (1 kb = 1024 bytes). Age units: `d` days, `w` weeks,
 //! `m` 30-day months, `y` 365-day years.
@@ -32,6 +35,9 @@ mod lexer;
 mod parse;
 mod value;
 
-pub use ast::{Attr, Cmp, Expr, Pred};
-pub use eval::{Evaluation, Features, features, run, run_with_duplicates};
+pub use ast::{Attr, Cmp, Expr, HashTerm, Pattern, Pred};
+pub use eval::{
+    Evaluation, Features, Lookups, features, hash_candidates, hash_terms, run, run_with,
+    run_with_duplicates,
+};
 pub use parse::{ParseError, compile};

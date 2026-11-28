@@ -112,6 +112,8 @@ fn main() -> Result<()> {
                             shell::ShellStart {
                                 scan: scan.clone(),
                                 key_focus: cx.focus_handle(),
+                                saved_searches: app_config.saved_searches.clone(),
+                                search_history: app_config.search_history.clone(),
                             },
                         )
                     })

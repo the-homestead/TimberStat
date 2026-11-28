@@ -30,6 +30,7 @@ mod rings;
 mod scan_actions;
 mod scan_io;
 mod scanning;
+mod search_tools;
 mod settings;
 mod toolbar;
 mod tools;
@@ -191,6 +192,10 @@ pub struct Shell {
     menu: Option<ContextMenu>,
     search_input: Option<Entity<InputState>>,
     _search_sub: Option<Subscription>,
+    /// The `hash:` term's checksum job and its result.
+    hash_search: search_tools::HashSearch,
+    /// Saved searches and the recent-search history, shown beside the search box.
+    searches: search_tools::SearchesUi,
     query: Query,
     /// Dropping the running task cancels it, so it lives here.
     task: Option<Task<()>>,
@@ -239,6 +244,8 @@ pub struct ShellStart {
     pub scan: ScanSettings,
     /// The shell's keyboard focus, so menu actions always reach it.
     pub key_focus: FocusHandle,
+    pub saved_searches: Vec<timberstat_core::config::SavedSearch>,
+    pub search_history: Vec<String>,
 }
 
 /// The chart settings read from config.json when the window opens.
@@ -310,6 +317,12 @@ impl Shell {
             menu: None,
             search_input: None,
             _search_sub: None,
+            hash_search: Default::default(),
+            searches: search_tools::SearchesUi {
+                open: false,
+                saved: start.saved_searches,
+                history: start.search_history,
+            },
             query: Query::default(),
             task: None,
             delete: fileops_ui::DeleteUi::default(),
@@ -365,7 +378,11 @@ impl Shell {
                     let text = input.read(cx).value();
                     shell.query = shell.requery(&text);
                     shell.refresh_tree_state(cx);
+                    shell.sync_hash_search(cx);
                     cx.notify();
+                }
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    shell.remember_search();
                 }
             },
         );
@@ -416,6 +433,9 @@ impl Shell {
         self.focus = NodeId::ROOT;
         self.refresh_extensions(cx);
         self.refresh_dev_storage(cx);
+        // Digests found for the last tree name its node ids, which mean nothing in this one.
+        self.hash_search = Default::default();
+        self.sync_hash_search(cx);
         tracing::info!(
             "{}",
             timberstat_core::timing::line("install tree", started.elapsed())
