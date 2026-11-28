@@ -49,6 +49,9 @@ pub fn now_secs() -> i64 {
 fn base_color(tile: &Tile, group: Hsla, ctx: &Ctx<'_>) -> Hsla {
     use timberstat_core::config::ColorMode;
     let neutral = ctx.p.muted_foreground;
+    if tile.more > 0 {
+        return neutral;
+    }
     match ctx.mode {
         ColorMode::Folder => {
             if tile.is_dir {
@@ -57,7 +60,7 @@ fn base_color(tile: &Tile, group: Hsla, ctx: &Ctx<'_>) -> Hsla {
                 color::file_color(ctx.scheme, &tile.name)
             }
         }
-        ColorMode::Kind => match crate::kinds::kind_of(ctx.tree, tile.node) {
+        ColorMode::Kind => match crate::kinds::display_kind(ctx.tree, tile.node) {
             Some(kind) => kind_color(kind),
             None => neutral,
         },
@@ -145,8 +148,22 @@ fn place(
             let strip = if dim { base.opacity(ctx.dimmed) } else { base };
             header = Some((ctx.header_u, strip));
         }
-        let label_text = (folder || tile.share >= LABEL_SHARE)
+        let label_text = (folder || tile.more > 0 || tile.share >= LABEL_SHARE)
             .then(|| format!("{}  {}", tile.name, format_bytes(tile.bytes)));
+        let tip = if tile.more > 0 {
+            format!(
+                "{} smaller items\n{} together  ·  open the folder to see them",
+                tile.more,
+                format_bytes(tile.bytes)
+            )
+        } else {
+            format!(
+                "{}\n{}  ·  {:.1}% of this folder",
+                tile.name,
+                format_bytes(tile.bytes),
+                tile.share * 100.0
+            )
+        };
         out.push(Drawn {
             node: tile.node,
             rect,
@@ -156,12 +173,7 @@ fn place(
             header,
             ink,
             label: label_text.map(SharedString::from),
-            tip: SharedString::from(format!(
-                "{}\n{}  ·  {:.1}% of this folder",
-                tile.name,
-                format_bytes(tile.bytes),
-                tile.share * 100.0
-            )),
+            tip: SharedString::from(tip),
         });
         if folder {
             let inside = [

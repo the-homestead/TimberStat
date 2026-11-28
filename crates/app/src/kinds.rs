@@ -192,6 +192,29 @@ pub fn kind_of(tree: &FileTree, node: NodeId) -> Option<Kind> {
     (entry.kind() != EntryKind::Directory).then(|| file_kind(&entry.name().to_string_lossy()))
 }
 
+/// The colour kind of `node`: [`kind_of`], or for a folder that names no kind, the kind of its
+/// largest content (followed down the largest child, a few levels deep). A folder of game
+/// archives then reads as Data, not grey.
+pub fn display_kind(tree: &FileTree, node: NodeId) -> Option<Kind> {
+    if let Some(kind) = kind_of(tree, node) {
+        return Some(kind);
+    }
+    let mut at = node;
+    for _ in 0..8 {
+        let largest = tree.children(at).max_by_key(|child| {
+            tree.node(*child).map_or(0, |entry| match entry.kind() {
+                EntryKind::Directory => entry.totals().logical,
+                _ => entry.logical_size(),
+            })
+        })?;
+        if let Some(kind) = kind_of(tree, largest) {
+            return Some(kind);
+        }
+        at = largest;
+    }
+    None
+}
+
 fn needs_project(name: &str) -> bool {
     matches!(
         name.to_ascii_lowercase().as_str(),

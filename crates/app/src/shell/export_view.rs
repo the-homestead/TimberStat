@@ -127,6 +127,12 @@ fn treemap_rows(
 fn push_tiles(files: &FileTree, drawn: &[Tile], depth: u32, out: &mut Vec<ViewRow>) {
     for tile in drawn {
         if let Some(path) = files.path_of(tile.node) {
+            // A folded tile stands for many small items inside the folder its node names.
+            let path = if tile.more > 0 {
+                path.join(format!("({} more items)", tile.more))
+            } else {
+                path
+            };
             out.push(ViewRow {
                 depth,
                 path: path.display().to_string(),

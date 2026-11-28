@@ -84,9 +84,22 @@ pub(super) fn limits(basis: Basis, algorithm: Algorithm, depth: u32) -> Limits {
     Limits {
         basis,
         depth,
-        children: 40,
+        children: 60,
         min_share: 0.0008,
         algorithm,
+    }
+}
+
+/// Smallest tile side worth drawing, in pixels. Smaller items fold into one "more" tile.
+const MIN_TILE_PX: f32 = 22.;
+
+/// `limits`, with the fold threshold set so no tile is smaller than about `MIN_TILE_PX`
+/// square on a board `w` by `h` pixels.
+fn board_limits(basis: Basis, algorithm: Algorithm, depth: u32, w: f32, h: f32) -> Limits {
+    let area = (w.max(40.) * h.max(40.)) as f64;
+    Limits {
+        min_share: (f64::from(MIN_TILE_PX * MIN_TILE_PX) / area).clamp(0.0002, 0.02),
+        ..limits(basis, algorithm, depth)
     }
 }
 
@@ -111,6 +124,8 @@ struct Cached {
     algorithm: Algorithm,
     depth: u32,
     aspect_steps: u32,
+    /// Fold threshold, rounded so a pixel of resize does not rebuild the layout.
+    fold_key: u32,
     tiles: Arc<Vec<Tile>>,
 }
 
@@ -154,12 +169,16 @@ fn cached_tiles(
     state: &mut TreemapState,
     files: &Arc<FileTree>,
     focus: NodeId,
-    aspect: f64,
     basis: Basis,
     algorithm: Algorithm,
     depth: u32,
+    board: (f32, f32),
 ) -> Arc<Vec<Tile>> {
+    // The board's shape in its own units: width over height, kept in a sane range.
+    let aspect = f64::from((board.0.max(40.0) / board.1).clamp(0.25, 8.0));
     let steps = (aspect * ASPECT_STEPS).round().max(1.0) as u32;
+    let limits = board_limits(basis, algorithm, depth, board.0, board.1);
+    let fold_key = (limits.min_share * 1e5).round() as u32;
     if let Some(cached) = &state.cache
         && Arc::ptr_eq(&cached.tree, files)
         && cached.focus == focus
@@ -167,6 +186,7 @@ fn cached_tiles(
         && cached.algorithm == algorithm
         && cached.depth == depth
         && cached.aspect_steps == steps
+        && cached.fold_key == fold_key
     {
         return cached.tiles.clone();
     }
@@ -174,7 +194,7 @@ fn cached_tiles(
         files,
         focus,
         steps as f64 / ASPECT_STEPS,
-        limits(basis, algorithm, depth),
+        limits,
     ));
     state.cache = Some(Cached {
         tree: files.clone(),
@@ -183,6 +203,7 @@ fn cached_tiles(
         algorithm,
         depth,
         aspect_steps: steps,
+        fold_key,
         tiles: tiles.clone(),
     });
     tiles
@@ -228,17 +249,16 @@ pub fn treemap_page(
     let room = look.room;
     // The graph header and gap take the top; the board gets the rest of the widget.
     let board_h = (room.h - CRUMB_PX).max(40.0);
-    let aspect = f64::from((room.w.max(40.0) / board_h).clamp(0.25, 8.0));
     let (tiles, hover) = {
         let mut state = slot.borrow_mut();
         let tiles = cached_tiles(
             &mut state,
             files,
             focus,
-            aspect,
             look.basis,
             look.algorithm,
             look.depth,
+            (room.w, board_h),
         );
         (tiles, state.hover)
     };
@@ -366,7 +386,7 @@ pub fn treemap_page(
         board = board.child(legend);
     }
     if let Some((text, at)) = tip {
-        board = board.child(tooltip(&text, at, p));
+        board = board.child(tooltip(&text, at, (room.w, board_h), p));
     }
     div()
         .v_flex()
@@ -390,7 +410,10 @@ fn legend(
             let mut seen = std::collections::BTreeSet::new();
             let mut stack: Vec<&Tile> = tiles.iter().collect();
             while let Some(tile) = stack.pop() {
-                if let Some(kind) = crate::kinds::kind_of(files, tile.node) {
+                if let Some(kind) = (tile.more == 0)
+                    .then(|| crate::kinds::display_kind(files, tile.node))
+                    .flatten()
+                {
                     seen.insert(kind);
                 }
                 stack.extend(tile.children.iter());
@@ -447,19 +470,30 @@ fn legend(
 
 /// Hover card for one tile: name, size and share of its folder. Placed at the pointer's
 /// place on the board, and flipped to the left near the right edge.
-fn tooltip(text: &SharedString, at: Point<Pixels>, p: Palette) -> Div {
+/// The card flips left near the right edge and above the pointer near the bottom, so the
+/// board's edge never cuts it off.
+fn tooltip(text: &SharedString, at: Point<Pixels>, board: (f32, f32), p: Palette) -> Div {
+    const CARD_W: f32 = 240.;
+    const CARD_H: f32 = 64.;
     let mut lines = text.split('\n');
     let name = lines.next().unwrap_or_default().to_string();
     let detail = lines.next().unwrap_or_default().to_string();
-    let left = if at.x > px(260.) {
-        at.x - px(200.)
+    let (x, y) = (f32::from(at.x), f32::from(at.y));
+    let left = if x + 14. + CARD_W > board.0 {
+        (x - 14. - CARD_W).max(0.)
     } else {
-        at.x + px(14.)
+        x + 14.
+    };
+    let top = if y + 14. + CARD_H > board.1 {
+        (y - 10. - CARD_H).max(0.)
+    } else {
+        y + 14.
     };
     div()
         .absolute()
-        .left(left)
-        .top(at.y + px(14.))
+        .left(px(left))
+        .top(px(top))
+        .max_w(px(CARD_W))
         .v_flex()
         .gap_1()
         .p_2()
