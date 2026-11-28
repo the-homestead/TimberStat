@@ -1,0 +1,23 @@
+[package]
+name = "timberstat-hashing"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "File and folder checksums (CRC32, MD5, SHA-1, SHA-256, SHA-512, BLAKE3, XXH3) and checksum manifests for TimberStat."
+
+[dependencies]
+blake3.workspace = true
+crc32fast = "1.5.6"
+md-5 = "0.11.0"
+sha1 = "0.11.0"
+sha2 = "0.11.2"
+thiserror.workspace = true
+twox-hash = "2.1.5"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
