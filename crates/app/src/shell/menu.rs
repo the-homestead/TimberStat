@@ -34,6 +34,18 @@ pub(super) fn ensure_popup(shell: &mut Shell, window: &mut Window, cx: &mut Cont
         _ => None,
     };
     let is_archive = !is_dir && shell.node_is_archive(node);
+    // Several marked items, this one among them: the file operations act on all of them.
+    let many = shell.targets_for(node).len();
+    let marked_count = shell.nav.marked.len();
+    let suffix = if many > 1 {
+        format!(" ({many} items)")
+    } else {
+        String::new()
+    };
+    let bookmarked = is_dir
+        && shell
+            .path_of_node(node)
+            .is_some_and(|path| shell.nav.bookmarks.contains(&path));
     let shell_ref = cx.entity().downgrade();
 
     let popup = PopupMenu::build(window, cx, move |mut popup, _, _| {
@@ -87,6 +99,27 @@ pub(super) fn ensure_popup(shell: &mut Shell, window: &mut Window, cx: &mut Cont
                         PopupMenuItem::new("Extract to…")
                             .on_click(act(|s, n, cx| s.extract_node(n, false, cx))),
                     );
+            }
+            if is_dir && !bookmarked {
+                popup = popup.item(
+                    PopupMenuItem::new("Bookmark folder")
+                        .on_click(act(|s, n, cx| s.bookmark_node(n, cx))),
+                );
+            }
+            popup = popup
+                .item(
+                    PopupMenuItem::new("Mark all in this folder")
+                        .on_click(act(|s, _, cx| s.mark_all_here(cx))),
+                )
+                .item(
+                    PopupMenuItem::new("Invert marks in this folder")
+                        .on_click(act(|s, _, cx| s.invert_marks_here(cx))),
+                );
+            if marked_count > 0 {
+                popup = popup.item(
+                    PopupMenuItem::new(format!("Clear marks ({marked_count})"))
+                        .on_click(act(|s, _, cx| s.clear_marks(cx))),
+                );
             }
             if is_dir {
                 popup = popup.item(
@@ -155,21 +188,26 @@ pub(super) fn ensure_popup(shell: &mut Shell, window: &mut Window, cx: &mut Cont
         if node != NodeId::ROOT && !imported {
             popup = popup
                 .separator()
-                .item(PopupMenuItem::new("Copy to…").on_click(act(|s, n, cx| {
-                    s.begin_transfer(n, TransferKindUi::Copy, cx)
-                })))
-                .item(PopupMenuItem::new("Move to…").on_click(act(|s, n, cx| {
-                    s.begin_transfer(n, TransferKindUi::Move, cx)
-                })))
+                .item(
+                    PopupMenuItem::new(format!("Copy to…{suffix}")).on_click(act(|s, n, cx| {
+                        s.begin_transfer(n, TransferKindUi::Copy, cx)
+                    })),
+                )
+                .item(
+                    PopupMenuItem::new(format!("Move to…{suffix}")).on_click(act(|s, n, cx| {
+                        s.begin_transfer(n, TransferKindUi::Move, cx)
+                    })),
+                )
                 .item(PopupMenuItem::new("Rename…").on_click(act(|s, n, cx| s.begin_rename(n, cx))))
                 .separator()
                 .item(
-                    PopupMenuItem::new(format!("Delete ({})", platform::TRASH_NAME)).on_click(act(
-                        |s, n, cx| s.begin_delete(n, DeleteMode::RecycleBin, cx),
-                    )),
+                    PopupMenuItem::new(format!("Delete ({}){suffix}", platform::TRASH_NAME))
+                        .on_click(act(|s, n, cx| {
+                            s.begin_delete(n, DeleteMode::RecycleBin, cx)
+                        })),
                 )
                 .item(
-                    PopupMenuItem::new("Delete permanently")
+                    PopupMenuItem::new(format!("Delete permanently{suffix}"))
                         .on_click(act(|s, n, cx| s.begin_delete(n, DeleteMode::Permanent, cx))),
                 );
         }

@@ -52,6 +52,12 @@ actions!(
         ImportScan,
         VerifyChecksums,
         RestoreFromBin,
+        GoBack,
+        GoForward,
+        OpenPlaces,
+        MarkAllHere,
+        InvertMarks,
+        ClearMarks,
         Quit
     ]
 );
@@ -71,7 +77,16 @@ fn signature(shell: &Shell, dark: bool) -> String {
         shell.scan_root.is_some(),
         shell.tree.is_some(),
         shell.scan_io.imported
+    ) + &format!(
+        "|{}{}{}",
+        shell.nav.can_go_back(),
+        shell.nav.can_go_forward(),
+        shell.nav.marked.is_empty()
     )
+}
+
+fn loaded_tree(shell: &Shell) -> bool {
+    shell.tree.is_some() && !shell.scan_io.imported
 }
 
 fn preset_item(shell: &Shell, preset: WorkspacePreset) -> MenuItem {
@@ -153,6 +168,17 @@ fn menus(shell: &Shell, dark: bool) -> Vec<OwnedMenu> {
         MenuItem::separator(),
         MenuItem::action("Dark theme", ToggleDarkTheme).checked(dark),
     ]);
+    let mut view_items = view_items;
+    view_items.insert(0, MenuItem::separator());
+    view_items.insert(0, MenuItem::action("Places…", OpenPlaces));
+    view_items.insert(
+        0,
+        MenuItem::action("Forward", GoForward).disabled(!shell.nav.can_go_forward()),
+    );
+    view_items.insert(
+        0,
+        MenuItem::action("Back", GoBack).disabled(!shell.nav.can_go_back()),
+    );
     let view = Menu {
         name: "View".into(),
         items: view_items,
@@ -163,6 +189,9 @@ fn menus(shell: &Shell, dark: bool) -> Vec<OwnedMenu> {
         items: vec![
             MenuItem::action("Command palette…", crate::OpenCommandPalette),
             MenuItem::action("Find files…", FindFiles),
+            MenuItem::action("Mark all in folder", MarkAllHere).disabled(!loaded_tree(shell)),
+            MenuItem::action("Invert marks in folder", InvertMarks).disabled(!loaded_tree(shell)),
+            MenuItem::action("Clear marks", ClearMarks).disabled(shell.nav.marked.is_empty()),
             MenuItem::action("Verify checksum manifest…", VerifyChecksums),
             MenuItem::action(
                 format!("Restore from {}…", crate::platform::TRASH_NAME),
@@ -243,6 +272,12 @@ pub(super) fn bind(root: Div, cx: &mut Context<Shell>) -> Div {
             cx.listener(|s: &mut Shell, _: &VerifyChecksums, _, c| s.verify_manifest_prompt(c)),
         )
         .on_action(cx.listener(|s: &mut Shell, _: &RestoreFromBin, _, c| s.open_restore(c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &GoBack, _, c| s.go_back(c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &GoForward, _, c| s.go_forward(c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &OpenPlaces, _, c| s.toggle_places(c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &MarkAllHere, _, c| s.mark_all_here(c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &InvertMarks, _, c| s.invert_marks_here(c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &ClearMarks, _, c| s.clear_marks(c)))
         .on_action(cx.listener(|s: &mut Shell, _: &OpenLogFolder, _, _| {
             if let Err(error) = crate::open::open_folder(&s.log_dir) {
                 tracing::error!(%error, "could not open the log folder");

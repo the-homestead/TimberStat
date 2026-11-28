@@ -114,6 +114,8 @@ fn main() -> Result<()> {
                                 key_focus: cx.focus_handle(),
                                 saved_searches: app_config.saved_searches.clone(),
                                 search_history: app_config.search_history.clone(),
+                                bookmarks: app_config.bookmarks.clone(),
+                                recent_locations: app_config.recent_locations.clone(),
                             },
                         )
                     })

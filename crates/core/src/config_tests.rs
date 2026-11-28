@@ -79,6 +79,8 @@ fn save_then_load_round_trips_every_theme() {
             shortcuts: Default::default(),
             saved_searches: Vec::new(),
             search_history: Vec::new(),
+            bookmarks: Vec::new(),
+            recent_locations: Vec::new(),
         };
         save_to(&path, &config).unwrap();
         assert_eq!(layered_load(&path, no_env()).unwrap(), config);
@@ -119,6 +121,8 @@ fn save_replaces_existing_file_and_leaves_no_temporary_file() {
         shortcuts: Default::default(),
         saved_searches: Vec::new(),
         search_history: Vec::new(),
+        bookmarks: Vec::new(),
+        recent_locations: Vec::new(),
     };
     save_to(&path, &dark).unwrap();
     assert_eq!(layered_load(&path, no_env()).unwrap(), dark);
@@ -268,4 +272,16 @@ fn searches_round_trip_and_history_stays_short_and_unique() {
     let loaded = layered_load(&path, no_env()).unwrap();
     assert_eq!(loaded.saved_searches, saved);
     assert_eq!(loaded.search_history, history);
+}
+
+#[test]
+fn places_round_trip() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = temp_path(&dir);
+    let bookmarks = vec![PathBuf::from("C:/Games")];
+    let recent = vec![PathBuf::from("D:/"), PathBuf::from("C:/Users")];
+    store_places(&path, bookmarks.clone(), recent.clone()).unwrap();
+    let loaded = layered_load(&path, no_env()).unwrap();
+    assert_eq!(loaded.bookmarks, bookmarks);
+    assert_eq!(loaded.recent_locations, recent);
 }

@@ -172,6 +172,7 @@ fn tree(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
                     (room(shell, WidgetKind::Tree).h - STATUS_PX - 4.0).max(0.0),
                     shell.menu.is_none() && shell.delete.is_closed(),
                     shell.tree_sort,
+                    std::sync::Arc::new(shell.nav.marked.clone()),
                 )),
         )
 }

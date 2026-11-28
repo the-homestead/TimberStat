@@ -65,6 +65,7 @@ impl Render for Shell {
             .children(menu_overlay(self, p, handle.clone()))
             .children(fileops_ui::overlays(self, p, handle.clone()))
             .children(super::tools::overlay(self, p, handle.clone()))
+            .children(super::navigation::places_overlay(self, p, handle.clone()))
             .children(palette::overlay(self, p, handle))
     }
 }
@@ -208,6 +209,12 @@ fn status_bar(shell: &Shell, p: Palette, handle: Entity<Shell>) -> StatusBar {
         Tag::secondary().child("Walk")
     };
     let _ = p;
+    let marked = shell.nav.marked.len();
+    let text = if marked > 0 {
+        format!("{text}  ·  {marked} marked (Ctrl+click to change)")
+    } else {
+        text
+    };
     StatusBar::new()
         .left(Label::new(text))
         .right(workspace_bar::switcher(shell, handle))

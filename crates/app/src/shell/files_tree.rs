@@ -186,6 +186,7 @@ pub fn files_view(
     height: f32,
     tooltips: bool,
     sort: Sort,
+    marked: std::sync::Arc<std::collections::BTreeSet<NodeId>>,
 ) -> Div {
     let on_disk = explore::allocated_known(&files);
     // The list needs a definite pixel height. Percentage heights through the absolute boxes
@@ -221,7 +222,6 @@ pub fn files_view(
         .h(px(list_h))
         .child(tree(state, move |ix, entry, selected, _window, _cx| {
             // The line owns all horizontal spacing, so the item adds none.
-            let mut row = ListItem::new(ix).selected(selected).pl(px(0.)).pr(px(0.));
             let node = entry
                 .item()
                 .id
@@ -231,17 +231,35 @@ pub fn files_view(
             let Some(node) = node else {
                 // The "more not shown" line and the loading placeholder have no node.
                 let label = entry.item().label.to_string();
-                return row.child(line(
-                    div().text_color(p.muted_foreground).child(label),
-                    [div(), div(), div(), div(), div(), div()],
-                    p,
-                ));
+                return ListItem::new(ix)
+                    .selected(selected)
+                    .pl(px(0.))
+                    .pr(px(0.))
+                    .child(line(
+                        div().text_color(p.muted_foreground).child(label),
+                        [div(), div(), div(), div(), div(), div()],
+                        p,
+                    ));
             };
+            let is_marked = marked.contains(&node);
+            let mut row = ListItem::new(ix)
+                .selected(selected || is_marked)
+                .pl(px(0.))
+                .pr(px(0.));
             let icon = icon_for(&files, node, entry.is_expanded());
             let handle_click = handle.clone();
-            row = row.on_click(move |_, _, cx| {
-                handle_click.update(cx, |shell, cx| shell.tree_select(node, cx));
+            // Ctrl+click marks several items; a plain click selects or opens one.
+            row = row.on_click(move |event: &ClickEvent, _, cx| {
+                if event.modifiers().secondary(cx) {
+                    handle_click.update(cx, |shell, cx| shell.toggle_mark(node, cx));
+                } else {
+                    handle_click.update(cx, |shell, cx| {
+                        shell.clear_marks(cx);
+                        shell.tree_select(node, cx)
+                    });
+                }
             });
+            let drag = drag_payload(&files, &marked, node);
             row.child(tree_cells(
                 &files,
                 node,
@@ -252,6 +270,7 @@ pub fn files_view(
                 RowInteraction {
                     handle: handle.clone(),
                     tooltips,
+                    drag,
                 },
             ))
         }));
@@ -298,6 +317,29 @@ fn icon_for(files: &FileTree, node: NodeId, expanded: bool) -> AnyElement {
 struct RowInteraction {
     handle: Entity<Shell>,
     tooltips: bool,
+    /// What dragging this row carries: the marked items when the row is one of them.
+    drag: super::navigation::DraggedItems,
+}
+
+fn drag_payload(
+    files: &FileTree,
+    marked: &std::collections::BTreeSet<NodeId>,
+    node: NodeId,
+) -> super::navigation::DraggedItems {
+    let nodes: Vec<NodeId> = if marked.len() > 1 && marked.contains(&node) {
+        marked.iter().copied().collect()
+    } else {
+        vec![node]
+    };
+    let label = if nodes.len() == 1 {
+        files
+            .node(node)
+            .map(|entry| entry.name().to_string_lossy().into_owned())
+            .unwrap_or_default()
+    } else {
+        format!("{} items", nodes.len())
+    };
+    super::navigation::DraggedItems { nodes, label }
 }
 
 /// One tree row. Hovering it shows the full path, logical size, allocated size and the
@@ -315,7 +357,13 @@ fn tree_cells(
     let Some(entry) = files.node(id) else {
         return row;
     };
-    let RowInteraction { handle, tooltips } = interaction;
+    let RowInteraction {
+        handle,
+        tooltips,
+        drag,
+    } = interaction;
+    let is_dir = entry.kind() == EntryKind::Directory;
+    let drop_handle = handle.clone();
     let bytes = explore::bytes_of(files, id, Basis::Logical);
     let path = files
         .path_of(id)
@@ -341,6 +389,22 @@ fn tree_cells(
             cx.stop_propagation();
         },
     );
+    // Drag a row onto a folder row: Move (Ctrl: Copy) opens with that folder filled in.
+    if id != NodeId::ROOT {
+        wrapper = wrapper.on_drag(drag, |items, _, _, cx| {
+            cx.new(|_| super::navigation::DragCard(items.label.clone()))
+        });
+    }
+    if is_dir {
+        wrapper = wrapper
+            .drag_over::<super::navigation::DraggedItems>(move |style, _, _, _| {
+                style.bg(p.focus.opacity(0.2))
+            })
+            .on_drop(move |items: &super::navigation::DraggedItems, window, cx| {
+                let copy = window.modifiers().secondary(cx);
+                drop_handle.update(cx, |shell, cx| shell.drop_on_folder(items, id, copy, cx));
+            });
+    }
     if tooltips {
         wrapper = wrapper.tooltip(move |window, cx| {
             gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)

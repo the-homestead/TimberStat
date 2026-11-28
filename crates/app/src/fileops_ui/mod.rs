@@ -156,10 +156,11 @@ impl Shell {
             return;
         };
         self.menu = None;
+        let roots = self.targets_for(node);
         let generation = self.delete.begin(mode);
         let job = cx.background_executor().spawn(async move {
             let base = tree_base(&scan_root);
-            build_delete_plan(&files, &[node], &base)
+            build_delete_plan(&files, &roots, &base)
         });
         self.delete.task = Some(cx.spawn(async move |this, cx| {
             let outcome = job.await;

@@ -120,6 +120,12 @@ pub struct AppConfig {
     /// Recent searches, newest first, at most [`SEARCH_HISTORY_MAX`].
     #[serde(default)]
     pub search_history: Vec<String>,
+    /// Folders the user bookmarked, shown under Places.
+    #[serde(default)]
+    pub bookmarks: Vec<PathBuf>,
+    /// Folders scanned recently, newest first.
+    #[serde(default)]
+    pub recent_locations: Vec<PathBuf>,
 }
 
 /// Recent searches kept in `search_history`.
@@ -179,6 +185,8 @@ impl Default for AppConfig {
             shortcuts: Default::default(),
             saved_searches: Vec::new(),
             search_history: Vec::new(),
+            bookmarks: Vec::new(),
+            recent_locations: Vec::new(),
         }
     }
 }
@@ -363,6 +371,18 @@ pub fn store_searches(
     let mut config = layered_load(path, None)?;
     config.saved_searches = saved;
     config.search_history = history;
+    save_to(path, &config)
+}
+
+/// Saves the bookmarks and the recent scan locations.
+pub fn store_places(
+    path: &Path,
+    bookmarks: Vec<PathBuf>,
+    recent: Vec<PathBuf>,
+) -> Result<(), ConfigError> {
+    let mut config = layered_load(path, None)?;
+    config.bookmarks = bookmarks;
+    config.recent_locations = recent;
     save_to(path, &config)
 }
 

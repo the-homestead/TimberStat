@@ -148,12 +148,32 @@ fn search(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
         .label("Searches")
         .selected(shell.searches.open)
         .on_click(move |_, _, cx| toggle.update(cx, |shell, cx| shell.toggle_searches_menu(cx)));
+    let back = handle.clone();
+    let forward = handle.clone();
     let row = div()
         .h_flex()
         .gap_1()
         .items_center()
         .w_full()
-        .max_w(px(620.));
+        .max_w(px(680.))
+        .child(
+            Button::new("nav-back")
+                .small()
+                .ghost()
+                .label("‹")
+                .tooltip("Back (Alt+Left)")
+                .disabled(!shell.nav.can_go_back())
+                .on_click(move |_, _, cx| back.update(cx, |shell, cx| shell.go_back(cx))),
+        )
+        .child(
+            Button::new("nav-forward")
+                .small()
+                .ghost()
+                .label("›")
+                .tooltip("Forward (Alt+Right)")
+                .disabled(!shell.nav.can_go_forward())
+                .on_click(move |_, _, cx| forward.update(cx, |shell, cx| shell.go_forward(cx))),
+        );
     if shell.searches.open {
         return row.child(field).child(
             div()

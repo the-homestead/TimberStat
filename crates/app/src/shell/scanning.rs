@@ -143,6 +143,7 @@ impl Shell {
         let cancel = timberstat_scanner::CancelToken::new();
         let options = self.scan_options();
         self.clear_tree();
+        self.remember_location(&root);
         self.phase = Phase::Walking {
             root: root.clone(),
             entries: entries.clone(),

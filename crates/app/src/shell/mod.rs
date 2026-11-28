@@ -23,6 +23,7 @@ pub(crate) mod keymap;
 mod live;
 mod menu;
 mod menubar;
+mod navigation;
 mod palette;
 mod render;
 mod results;
@@ -196,6 +197,8 @@ pub struct Shell {
     hash_search: search_tools::HashSearch,
     /// Saved searches and the recent-search history, shown beside the search box.
     searches: search_tools::SearchesUi,
+    /// Marked items, back/forward history, bookmarks and recent folders.
+    nav: navigation::NavigationUi,
     query: Query,
     /// Dropping the running task cancels it, so it lives here.
     task: Option<Task<()>>,
@@ -246,6 +249,8 @@ pub struct ShellStart {
     pub key_focus: FocusHandle,
     pub saved_searches: Vec<timberstat_core::config::SavedSearch>,
     pub search_history: Vec<String>,
+    pub bookmarks: Vec<PathBuf>,
+    pub recent_locations: Vec<PathBuf>,
 }
 
 /// The chart settings read from config.json when the window opens.
@@ -318,6 +323,7 @@ impl Shell {
             search_input: None,
             _search_sub: None,
             hash_search: Default::default(),
+            nav: navigation::NavigationUi::new(start.bookmarks, start.recent_locations),
             searches: search_tools::SearchesUi {
                 open: false,
                 saved: start.saved_searches,
@@ -436,6 +442,7 @@ impl Shell {
         // Digests found for the last tree name its node ids, which mean nothing in this one.
         self.hash_search = Default::default();
         self.sync_hash_search(cx);
+        self.nav.reset_for_tree();
         tracing::info!(
             "{}",
             timberstat_core::timing::line("install tree", started.elapsed())
@@ -443,6 +450,13 @@ impl Shell {
     }
 
     pub fn focus_on(&mut self, node: NodeId, cx: &mut Context<Self>) {
+        let from = self.focus;
+        self.record_navigation(from, node);
+        self.focus_without_history(node, cx);
+    }
+
+    /// Moves the focus without touching Back/Forward. Used by Back and Forward themselves.
+    pub(super) fn focus_without_history(&mut self, node: NodeId, cx: &mut Context<Self>) {
         self.focus = node;
         self.refresh_extensions(cx);
         self.selected = None;

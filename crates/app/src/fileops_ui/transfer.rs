@@ -61,6 +61,8 @@ pub struct TransferUi {
     pub(super) stage: TransferStage,
     pub(super) kind: TransferKindUi,
     pub(super) node: Option<NodeId>,
+    /// More items moved or copied with `node` (marked items). Rename needs exactly one.
+    pub(super) others: Vec<NodeId>,
     pub(super) source: String,
     pub(super) dest_text: String,
     pub(super) dest_error: Option<String>,
@@ -87,6 +89,7 @@ impl Default for TransferUi {
             stage: TransferStage::Closed,
             kind: TransferKindUi::Copy,
             node: None,
+            others: Vec::new(),
             source: String::new(),
             dest_text: String::new(),
             dest_error: None,
@@ -139,6 +142,7 @@ impl TransferUi {
         self.stage = TransferStage::Editing;
         self.kind = kind;
         self.node = Some(node);
+        self.others.clear();
         self.source = source;
         self.name_text = name;
     }
@@ -148,12 +152,21 @@ impl TransferUi {
         self.clear();
         self.stage = TransferStage::Closed;
         self.node = None;
+        self.others.clear();
         self.source.clear();
     }
 }
 
 /// True when the destination already holds an item with the name the operation would use.
+/// With several items, true when any of them would land on a taken name.
 pub(super) fn target_taken(plan: &TransferPlan, rename: Option<&str>) -> bool {
+    if rename.is_none() && plan.items().len() > 1 {
+        return plan.items().iter().any(|item| {
+            item.path
+                .file_name()
+                .is_some_and(|name| fs::symlink_metadata(plan.dest_dir().join(name)).is_ok())
+        });
+    }
     let Some(item) = plan.items().first() else {
         return false;
     };
@@ -202,6 +215,21 @@ impl Shell {
         kind: TransferKindUi,
         cx: &mut Context<Self>,
     ) {
+        let mut targets = self.targets_for(node);
+        targets.retain(|other| *other != node);
+        self.begin_transfer_many(node, targets, kind, None, cx);
+    }
+
+    /// Opens the copy or move dialog for `node` and `others`, with `dest` filled in when given
+    /// (a drop on a folder). Nothing moves until the preview is confirmed.
+    pub(in crate::shell) fn begin_transfer_many(
+        &mut self,
+        node: NodeId,
+        others: Vec<NodeId>,
+        kind: TransferKindUi,
+        dest: Option<PathBuf>,
+        cx: &mut Context<Self>,
+    ) {
         if self.is_busy() || node == NodeId::ROOT || self.scan_io.imported {
             return;
         }
@@ -217,8 +245,16 @@ impl Shell {
             return;
         };
         self.menu = None;
-        self.transfer
-            .begin(kind, node, source.display().to_string(), name);
+        let source = if others.is_empty() {
+            source.display().to_string()
+        } else {
+            format!("{} and {} more item(s)", source.display(), others.len())
+        };
+        self.transfer.begin(kind, node, source, name);
+        self.transfer.others = others;
+        if let Some(dest) = dest {
+            self.transfer.dest_text = dest.display().to_string();
+        }
         cx.notify();
     }
 
@@ -241,6 +277,12 @@ impl Shell {
             return;
         }
         let collision = self.transfer.collision;
+        if collision == Collision::Rename && !self.transfer.others.is_empty() {
+            self.transfer.name_error =
+                Some("A new name applies to one item. Choose Skip or Replace for several.".into());
+            cx.notify();
+            return;
+        }
         let rename =
             (collision == Collision::Rename).then(|| self.transfer.name_text.trim().to_owned());
         if let Some(name) = rename.as_deref()
@@ -259,13 +301,16 @@ impl Shell {
         };
         let kind = self.transfer.kind.engine();
         let generation = self.transfer.generation;
+        let roots: Vec<NodeId> = std::iter::once(node)
+            .chain(self.transfer.others.iter().copied())
+            .collect();
         self.transfer.dest_error = None;
         self.transfer.name_error = None;
         self.transfer.stage = TransferStage::Planning;
         let dest_path = PathBuf::from(&dest);
         let job = cx.background_executor().spawn(async move {
             let base = tree_base(&scan_root);
-            let mut plan = plan_transfer(&files, &[node], &base, &dest_path, kind)
+            let mut plan = plan_transfer(&files, &roots, &base, &dest_path, kind)
                 .map_err(|error| error.to_string())?;
             if let Some(name) = rename.as_deref() {
                 plan.set_name(0, name).map_err(|error| error.to_string())?;

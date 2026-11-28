@@ -7,7 +7,8 @@ use std::collections::{BTreeMap, HashMap};
 use gpui_kit::*;
 
 use super::menubar::{
-    FindFiles, OpenScanFolder, OpenSettings, StartDuplicates, StopScan, ToggleDarkTheme,
+    FindFiles, GoBack, GoForward, OpenPlaces, OpenScanFolder, OpenSettings, StartDuplicates,
+    StopScan, ToggleDarkTheme,
 };
 
 /// One bindable command: its id in config, its default keys, and how to build its binding.
@@ -22,6 +23,27 @@ pub struct Command {
 /// Every command that can take a key, in the order they are listed.
 pub fn commands() -> Vec<Command> {
     vec![
+        Command {
+            id: "go_back",
+            default_keys: "alt-left",
+            bind: |keys: &str, cx: &App| {
+                KeyBinding::load(keys, Box::new(GoBack), None, false, None, cx).ok()
+            },
+        },
+        Command {
+            id: "go_forward",
+            default_keys: "alt-right",
+            bind: |keys: &str, cx: &App| {
+                KeyBinding::load(keys, Box::new(GoForward), None, false, None, cx).ok()
+            },
+        },
+        Command {
+            id: "places",
+            default_keys: "ctrl-b",
+            bind: |keys: &str, cx: &App| {
+                KeyBinding::load(keys, Box::new(OpenPlaces), None, false, None, cx).ok()
+            },
+        },
         Command {
             id: "command_palette",
             default_keys: "ctrl-shift-p",

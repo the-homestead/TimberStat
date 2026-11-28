@@ -314,7 +314,11 @@ pub fn treemap_page(
                 let (at, count) = (event.position(), event.click_count());
                 let node = slot.borrow().hit_at(at);
                 if let Some(node) = node {
-                    handle.update(cx, |shell, cx| shell.click_node(node, count, cx));
+                    if event.modifiers().secondary(cx) {
+                        handle.update(cx, |shell, cx| shell.toggle_mark(node, cx));
+                    } else {
+                        handle.update(cx, |shell, cx| shell.click_node(node, count, cx));
+                    }
                 }
             }
         })
