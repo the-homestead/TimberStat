@@ -10,7 +10,7 @@ use config::{Config, Environment, File, FileFormat};
 use serde::{Deserialize, Serialize};
 
 use crate::error::ConfigError;
-use crate::view_depth::DEFAULT_VIEW_DEPTH;
+use crate::view_depth::{DEFAULT_VIEW_DEPTH, clamp_view_depth};
 use crate::workspace::WorkspaceLayout;
 
 /// Smallest and largest UI scale a config file may ask for. Values outside are clamped.
@@ -372,6 +372,25 @@ pub fn store_workspace_layout(path: &Path, layout: &WorkspaceLayout) -> Result<(
 pub fn store_ui_scale(path: &Path, scale: f32) -> Result<(), ConfigError> {
     let mut config = layered_load(path, None)?;
     config.ui_scale = clamp_ui_scale(scale);
+    save_to(path, &config)
+}
+
+/// Saves the custom accent colour. `None` restores the theme's own accent.
+pub fn store_accent_color(path: &Path, accent: Option<(u8, u8, u8)>) -> Result<(), ConfigError> {
+    let mut config = layered_load(path, None)?;
+    config.accent_color = accent.map(|(r, g, b)| format!("#{r:02x}{g:02x}{b:02x}"));
+    save_to(path, &config)
+}
+
+/// Saves the sunburst ring count and treemap depth, clamped to the supported range.
+pub fn store_view_depths(
+    path: &Path,
+    sunburst_rings: u32,
+    treemap_depth: u32,
+) -> Result<(), ConfigError> {
+    let mut config = layered_load(path, None)?;
+    config.sunburst_rings = clamp_view_depth(sunburst_rings);
+    config.treemap_depth = clamp_view_depth(treemap_depth);
     save_to(path, &config)
 }
 

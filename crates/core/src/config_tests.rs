@@ -334,3 +334,21 @@ fn tree_column_widths_default_and_round_trip_without_touching_theme() {
     assert_eq!(loaded.tree_column_widths, widths);
     assert_eq!(loaded.theme, ThemePreference::Dark);
 }
+
+#[test]
+fn accent_and_view_depths_round_trip_without_touching_other_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = temp_path(&dir);
+    store_theme_preference(&path, ThemePreference::Dark).unwrap();
+    store_accent_color(&path, Some((0x12, 0xab, 0x34))).unwrap();
+    store_view_depths(&path, 99, 0).unwrap();
+
+    let loaded = layered_load(&path, no_env()).unwrap();
+    assert_eq!(loaded.accent_color.as_deref(), Some("#12ab34"));
+    assert_eq!(loaded.sunburst_rings, crate::view_depth::MAX_VIEW_DEPTH);
+    assert_eq!(loaded.treemap_depth, 1);
+    assert_eq!(loaded.theme, ThemePreference::Dark);
+
+    store_accent_color(&path, None).unwrap();
+    assert_eq!(layered_load(&path, no_env()).unwrap().accent_color, None);
+}

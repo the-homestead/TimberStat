@@ -63,6 +63,27 @@ pub fn current_preference(cx: &App) -> ThemePreference {
     cx.try_global::<Preference>().copied().unwrap_or_default().0
 }
 
+/// The custom accent in force, or `None` when the theme's own accent is used.
+pub fn current_accent(cx: &App) -> Option<(u8, u8, u8)> {
+    cx.try_global::<Accent>().copied().unwrap_or_default().0
+}
+
+/// Applies and persists a custom accent. `None` restores the theme's own accent.
+pub fn set_accent_color(accent: Option<(u8, u8, u8)>, cx: &mut App) {
+    let preference = current_preference(cx);
+    apply_theme(preference, accent, cx);
+    match config::default_config_path() {
+        Ok(path) => {
+            if let Err(error) = config::store_accent_color(&path, accent) {
+                tracing::error!(%error, "accent colour changed but could not be saved");
+            }
+        }
+        Err(error) => {
+            tracing::error!(%error, "accent colour changed but no config path is available")
+        }
+    }
+}
+
 /// Follows the operating system's light or dark switch while the preference is System.
 pub fn follow_system_appearance(window: &mut Window) {
     window

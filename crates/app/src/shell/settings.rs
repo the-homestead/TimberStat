@@ -5,7 +5,10 @@
 use gpui_kit::component::{
     WindowExt as _,
     button::Button,
-    setting::{NumberFieldOptions, SettingField, SettingGroup, SettingItem, SettingPage, Settings},
+    setting::{
+        NumberFieldOptions, SelectIndex, SettingField, SettingGroup, SettingItem, SettingPage,
+        Settings,
+    },
     *,
 };
 use gpui_kit::*;
@@ -13,14 +16,25 @@ use timberstat_core::{
     config::ThemePreference,
     config::{self, UI_SCALE_MAX, UI_SCALE_MIN},
     relayout::RelayoutMode,
+    view_depth::MAX_VIEW_DEPTH,
 };
 
-use super::Shell;
+use super::{Shell, widgets::Palette};
 
 impl Shell {
     /// Opens the settings dialog. Its fields read the live shell state on every build, so a change
     /// shows at once.
     pub(super) fn open_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_settings_at(0, window, cx);
+    }
+
+    /// Opens Settings on `page`, used by the Tools shortcut entry.
+    pub(super) fn open_settings_at(
+        &mut self,
+        page: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let shell = cx.entity();
         let log_dir = self.log_dir.clone();
         window.open_dialog(cx, move |dialog, _, _| {
@@ -28,8 +42,14 @@ impl Shell {
             let write_shell = shell.clone();
             let relayout_read = shell.clone();
             let relayout_write = shell.clone();
+            let shortcuts_shell = shell.clone();
             let log_dir = log_dir.clone();
-            let panel = Settings::new("settings").pages(vec![
+            let panel = Settings::new("settings")
+                .default_selected_index(SelectIndex {
+                    page_ix: page,
+                    group_ix: None,
+                })
+                .pages(vec![
                 SettingPage::new("General").default_open(true).groups(vec![
                     SettingGroup::new().title("Appearance").items(vec![
                         SettingItem::new(
@@ -81,6 +101,34 @@ impl Shell {
                         .description(
                             "Follow the system switches with Windows or the desktop. High contrast \
                              uses solid colours and a bright focus ring.",
+                        ),
+                        SettingItem::new(
+                            "Accent colour",
+                            SettingField::input(
+                                |cx: &App| {
+                                    crate::theme::current_accent(cx)
+                                        .map(|(r, g, b)| format!("#{r:02x}{g:02x}{b:02x}"))
+                                        .unwrap_or_default()
+                                        .into()
+                                },
+                                |value: SharedString, cx: &mut App| {
+                                    let text = value.trim();
+                                    let accent = if text.is_empty() {
+                                        None
+                                    } else {
+                                        config::parse_hex_color(text)
+                                    };
+                                    // Invalid text is not a colour: keep the current accent rather
+                                    // than turning it off by accident.
+                                    if text.is_empty() || accent.is_some() {
+                                        crate::theme::set_accent_color(accent, cx);
+                                    }
+                                },
+                            ),
+                        )
+                        .description(
+                            "Custom #RRGGBB for controls, links and selection. Empty restores the \
+                             theme accent; invalid values are ignored.",
                         ),
                         SettingItem::new(
                             "Treemap colours",
@@ -189,6 +237,52 @@ impl Shell {
                             "Full paths separated by semicolons: D:\\Games; C:\\Temp. Everything \
                              beneath them is left out. Applies from the next scan.",
                         ),
+                        SettingItem::new(
+                            "Sunburst rings",
+                            SettingField::number_input(
+                                NumberFieldOptions {
+                                    min: 1.0,
+                                    max: f64::from(MAX_VIEW_DEPTH),
+                                    step: 1.0,
+                                },
+                                {
+                                    let shell = shell.clone();
+                                    move |app: &App| f64::from(shell.read(app).rings_base)
+                                },
+                                {
+                                    let shell = shell.clone();
+                                    move |value: f64, cx: &mut App| {
+                                        shell.update(cx, |shell, cx| {
+                                            shell.set_sunburst_rings(value as u32, cx)
+                                        });
+                                    }
+                                },
+                            ),
+                        )
+                        .description("Folder levels drawn as rings before zooming."),
+                        SettingItem::new(
+                            "Treemap depth",
+                            SettingField::number_input(
+                                NumberFieldOptions {
+                                    min: 1.0,
+                                    max: f64::from(MAX_VIEW_DEPTH),
+                                    step: 1.0,
+                                },
+                                {
+                                    let shell = shell.clone();
+                                    move |app: &App| f64::from(shell.read(app).depth_base)
+                                },
+                                {
+                                    let shell = shell.clone();
+                                    move |value: f64, cx: &mut App| {
+                                        shell.update(cx, |shell, cx| {
+                                            shell.set_treemap_depth(value as u32, cx)
+                                        });
+                                    }
+                                },
+                            ),
+                        )
+                        .description("Folder levels nested before zooming. Saved to config.json."),
                     ]),
                     SettingGroup::new().title("Live charts").item(
                         SettingItem::new(
@@ -212,6 +306,22 @@ impl Shell {
                         ),
                     ),
                 ]),
+                SettingPage::new("Shortcuts")
+                    .description("Change, remove or restore keys. Changes save immediately.")
+                    .groups(vec![SettingGroup::new().title("Key bindings").item(
+                        SettingItem::new(
+                            "Bindings",
+                            SettingField::render({
+                                let shell = shortcuts_shell.clone();
+                                move |_, _window, cx: &mut App| {
+                                    let shell = shell.clone();
+                                    let p = Palette::from_app(cx);
+                                    super::shortcuts::panel(shell.read(cx), p, shell)
+                                }
+                            }),
+                        )
+                        .description("Capture a key with Change. Escape cancels a capture."),
+                    )]),
                 SettingPage::new("Diagnostics").groups(vec![
                     SettingGroup::new().title("Logs").item(SettingItem::new(
                         "Log files",
@@ -232,8 +342,8 @@ impl Shell {
             ]);
             dialog
                 .title("Settings")
-                .w(px(640.))
-                .h(px(460.))
+                .w(px(820.))
+                .h(px(640.))
                 .child(panel)
         });
     }
@@ -255,7 +365,34 @@ impl Shell {
         cx.notify();
     }
 
-    /// Applies a UI scale at once and saves it. Out-of-range values are clamped.
+    fn save_view_depths(&mut self, cx: &mut Context<Self>) {
+        match config::default_config_path() {
+            Ok(path) => {
+                if let Err(error) =
+                    config::store_view_depths(&path, self.rings_base, self.depth_base)
+                {
+                    tracing::error!(%error, "chart depths changed but could not be saved");
+                }
+            }
+            Err(error) => {
+                tracing::error!(%error, "chart depths changed but no config path is available")
+            }
+        }
+        cx.notify();
+    }
+
+    /// Sets the sunburst ring count before zooming, and saves both chart depths.
+    pub fn set_sunburst_rings(&mut self, rings: u32, cx: &mut Context<Self>) {
+        self.rings_base = timberstat_core::view_depth::clamp_view_depth(rings);
+        self.save_view_depths(cx);
+    }
+
+    /// Sets the treemap nesting depth before zooming, and saves both chart depths.
+    pub fn set_treemap_depth(&mut self, depth: u32, cx: &mut Context<Self>) {
+        self.depth_base = timberstat_core::view_depth::clamp_view_depth(depth);
+        self.save_view_depths(cx);
+    }
+
     /// Sets what the treemap's colours mean, and saves it.
     pub fn set_color_mode(
         &mut self,

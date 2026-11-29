@@ -1,4 +1,4 @@
-//! The keyboard shortcut list and editor (`?`, or Tools → Keyboard shortcuts…).
+//! The keyboard shortcut editor inside Settings (`?`, or Tools → Keyboard shortcuts…).
 //!
 //! Every bindable command is listed with its key. Change captures the next key combination
 //! pressed; Remove leaves the command without a key; Default drops the override. Changes are
@@ -10,7 +10,6 @@ use std::collections::BTreeMap;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     scroll::*,
-    tag::Tag,
     *,
 };
 use gpui_kit::*;
@@ -24,7 +23,6 @@ use super::{
 
 #[derive(Default)]
 pub struct ShortcutsUi {
-    pub(super) open: bool,
     /// The id whose new key is being captured.
     pub(super) capturing: Option<&'static str>,
     /// `shortcuts` as saved in config.json.
@@ -52,23 +50,7 @@ impl ShortcutsUi {
 impl Shell {
     pub(super) fn open_shortcuts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
-        self.shortcuts.open = true;
-        self.shortcuts.capturing = None;
-        self.shortcuts.note = None;
-        let focus = self
-            .shortcuts
-            .focus
-            .get_or_insert_with(|| cx.focus_handle())
-            .clone();
-        focus.focus(window, cx);
-        cx.notify();
-    }
-
-    pub(super) fn close_shortcuts(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.shortcuts.open = false;
-        self.shortcuts.capturing = None;
-        self.key_focus.focus(window, cx);
-        cx.notify();
+        self.open_settings_at(1, window, cx);
     }
 
     fn start_capture(&mut self, id: &'static str, window: &mut Window, cx: &mut Context<Self>) {
@@ -80,12 +62,14 @@ impl Shell {
         cx.notify();
     }
 
-    /// A key pressed while the editor has focus. Escape cancels a capture, or closes the list.
-    fn shortcut_key(&mut self, keystroke: &Keystroke, window: &mut Window, cx: &mut Context<Self>) {
+    /// A key pressed while the editor has focus. Escape cancels a capture.
+    fn shortcut_key(
+        &mut self,
+        keystroke: &Keystroke,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(id) = self.shortcuts.capturing else {
-            if keystroke.key == "escape" {
-                self.close_shortcuts(window, cx);
-            }
             return;
         };
         if keystroke.key == "escape" {
@@ -171,12 +155,9 @@ fn keys_text(keystroke: &Keystroke) -> String {
     out
 }
 
-/// The shortcut list, when open.
-pub(super) fn overlay(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Option<Div> {
+/// The shortcut editor, embedded in the Settings dialog.
+pub(super) fn panel(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
     let ui = &shell.shortcuts;
-    if !ui.open {
-        return None;
-    }
     let clashes = conflicts(&ui.overrides);
     let mut rows = div().v_flex().gap_1();
     for (index, command) in commands().into_iter().enumerate() {
@@ -283,19 +264,7 @@ pub(super) fn overlay(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Optio
             .w_full()
             .child(div().size_full().overflow_y_scrollbar().pr_2().child(rows)),
     );
-    let close = handle.clone();
-    body = body.child(
-        div().h_flex().justify_end().child(
-            Button::new("shortcuts-close")
-                .outline()
-                .label("Close")
-                .on_click(move |_, window, cx| {
-                    close.update(cx, |shell, cx| shell.close_shortcuts(window, cx))
-                }),
-        ),
-    );
-    let mut frame =
-        super::fileops_ui::dialog_frame("Keyboard shortcuts", Tag::secondary().child("?"), body, p);
+    let mut frame = body;
     if let Some(focus) = &ui.focus {
         let keys = handle;
         frame = frame
@@ -306,5 +275,5 @@ pub(super) fn overlay(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Optio
                 cx.stop_propagation();
             });
     }
-    Some(frame)
+    frame
 }

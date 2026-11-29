@@ -67,7 +67,6 @@ impl Render for Shell {
             .children(fileops_ui::overlays(self, p, handle.clone()))
             .children(super::tools::overlay(self, p, handle.clone()))
             .children(super::navigation::places_overlay(self, p, handle.clone()))
-            .children(super::shortcuts::overlay(self, p, handle.clone()))
             .children(palette::overlay(self, p, handle))
     }
 }
