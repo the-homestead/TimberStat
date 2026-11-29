@@ -135,11 +135,23 @@ fn line<E: Styled + IntoElement>(
         // Rows keep the same 8px spacer; only the header's spacers are drag targets.
         let divider = div().w(px(8.0)).h_full().flex_shrink_0();
         if resizable {
+            let drag_handle = handle.clone();
+            let release_handle = handle.clone();
+            let release_outside_handle = handle.clone();
             let handle = handle.clone();
             row = row.child(
                 divider
                     .id(("tree-column-resize", idx))
+                    .test_support()
                     .cursor(CursorStyle::ResizeLeftRight)
+                    // Drag moves stay with this handle even after the pointer leaves it.
+                    .on_drag_move::<super::tree_columns::TreeColumnDrag>(
+                        move |event: &DragMoveEvent<super::tree_columns::TreeColumnDrag>, _, cx| {
+                            drag_handle.update(cx, |shell, cx| {
+                                shell.tree_column_drag(f32::from(event.event.position.x), cx)
+                            });
+                        },
+                    )
                     .on_drag(super::tree_columns::TreeColumnDrag, |_, _, _, cx| {
                         cx.new(|_| super::tree_columns::ColumnDragPreview)
                     })
@@ -147,7 +159,10 @@ fn line<E: Styled + IntoElement>(
                         if event.click_count == 2 {
                             handle.update(cx, |shell, cx| shell.tree_column_reset(idx, cx));
                         } else {
-                            handle.update(cx, |shell, _cx| {
+                            handle.update(cx, |shell, cx| {
+                                if shell.tree_columns.dragging() {
+                                    shell.tree_column_end_drag(cx);
+                                }
                                 shell
                                     .tree_columns
                                     .start_drag(idx, f32::from(event.position.x));
@@ -155,6 +170,13 @@ fn line<E: Styled + IntoElement>(
                             cx.notify(handle.entity_id());
                         }
                         cx.stop_propagation();
+                    })
+                    .on_mouse_up(MouseButton::Left, move |_, _, cx| {
+                        release_handle.update(cx, |shell, cx| shell.tree_column_end_drag(cx));
+                    })
+                    .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
+                        release_outside_handle
+                            .update(cx, |shell, cx| shell.tree_column_end_drag(cx));
                     }),
             );
         } else {
@@ -256,20 +278,6 @@ pub fn files_view(
         .left_0()
         .right_0()
         .h(px(list_h))
-        .on_mouse_move({
-            let handle = handle.clone();
-            move |event: &MouseMoveEvent, _, cx| {
-                handle.update(cx, |shell, cx| {
-                    shell.tree_column_drag(f32::from(event.position.x), cx)
-                });
-            }
-        })
-        .on_mouse_up(MouseButton::Left, {
-            let handle = handle.clone();
-            move |_, _, cx| {
-                handle.update(cx, |shell, cx| shell.tree_column_end_drag(cx));
-            }
-        })
         .child(tree(state, move |ix, entry, selected, _window, _cx| {
             // The line owns all horizontal spacing, so the item adds none.
             let node = entry
@@ -538,3 +546,7 @@ fn tree_cell_row(files: &FileTree, id: NodeId, geom: RowGeom) -> Div {
     )
     .text_sm()
 }
+
+#[cfg(test)]
+#[path = "files_tree_tests.rs"]
+mod tests;

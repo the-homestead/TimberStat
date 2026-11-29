@@ -31,6 +31,8 @@ tracing.workspace = true
 timberstat-hashing = { path = "../hashing" }
 
 [dev-dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.14", features = ["test-support"] }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14", features = ["test-support"] }
 tempfile.workspace = true
 
 [build-dependencies]

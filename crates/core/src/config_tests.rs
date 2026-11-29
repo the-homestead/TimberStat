@@ -83,6 +83,7 @@ fn save_then_load_round_trips_every_theme() {
             recent_locations: Vec::new(),
             reduced_motion: false,
             color_mode: ColorMode::Kind,
+            tree_column_widths: default_tree_column_widths(),
         };
         save_to(&path, &config).unwrap();
         assert_eq!(layered_load(&path, no_env()).unwrap(), config);
@@ -127,6 +128,7 @@ fn save_replaces_existing_file_and_leaves_no_temporary_file() {
         recent_locations: Vec::new(),
         reduced_motion: false,
         color_mode: ColorMode::Kind,
+        tree_column_widths: default_tree_column_widths(),
     };
     save_to(&path, &dark).unwrap();
     assert_eq!(layered_load(&path, no_env()).unwrap(), dark);
@@ -314,4 +316,21 @@ fn color_mode_cycles_and_round_trips() {
         layered_load(&path, no_env()).unwrap().color_mode,
         ColorMode::Age
     );
+}
+
+#[test]
+fn tree_column_widths_default_and_round_trip_without_touching_theme() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = temp_path(&dir);
+    assert_eq!(
+        layered_load(&path, no_env()).unwrap().tree_column_widths,
+        DEFAULT_TREE_COLUMN_WIDTHS
+    );
+
+    store_theme_preference(&path, ThemePreference::Dark).unwrap();
+    let widths = vec![84.0, 96.0, 104.0, 68.0, 132.0, 72.0];
+    store_tree_column_widths(&path, &widths).unwrap();
+    let loaded = layered_load(&path, no_env()).unwrap();
+    assert_eq!(loaded.tree_column_widths, widths);
+    assert_eq!(loaded.theme, ThemePreference::Dark);
 }
