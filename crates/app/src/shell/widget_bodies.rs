@@ -371,7 +371,6 @@ pub(super) fn look<'a>(shell: &'a Shell, kind: WidgetKind, cx: &'a App) -> treem
         tooltips: shell.menu.is_none() && shell.delete.is_closed(),
         kind,
         rings: shell.rings_now(),
-        depth: shell.depth_now(),
         zoom: shell.zoom,
         live: shell.live_tween(),
         algorithm: treemap::algorithm_for(kind),

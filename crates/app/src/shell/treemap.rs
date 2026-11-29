@@ -54,8 +54,6 @@ pub struct Look<'a> {
     pub kind: WidgetKind,
     /// Rings the sunburst draws, from the config and the zoom step.
     pub rings: u32,
-    /// Levels of folders the treemap nests, from the config and the zoom step.
-    pub depth: u32,
     /// The zoom step the user is at, shown in the graph header.
     pub zoom: i32,
     /// Keyboard focus handles for the items drawn, and the app context that creates them.
@@ -91,9 +89,11 @@ pub(super) fn limits(basis: Basis, algorithm: Algorithm, depth: u32) -> Limits {
 /// Wheel travel, in pixels, for one zoom step.
 const WHEEL_STEP_PX: f32 = 40.;
 
-/// Shortest side a tile is drawn with: room for a name and a size. Smaller items fold into
-/// one "more" tile, so everything on the board can be read without hovering.
-pub(super) const MIN_SIDE_PX: f32 = 34.;
+/// Tiles narrower or shorter than this are specks and are not drawn. Everything else is,
+/// down to single files, like WizTree.
+pub(super) const MIN_PX: f32 = 2.;
+/// The treemap draws every level down to files; the depth setting is for the sunburst.
+const FULL_DEPTH: u32 = 64;
 /// Gap between a folder's edge and its contents, so each folder reads as one group.
 pub(super) const PAD_PX: f32 = 3.;
 
@@ -118,7 +118,7 @@ impl Request {
                 h: f64::from(self.board.1 * 4),
                 header: f64::from(HEADER_PX),
                 pad: f64::from(PAD_PX),
-                min_side: f64::from(MIN_SIDE_PX),
+                min_px: f64::from(MIN_PX),
             }),
             min_share: 0.0,
             ..limits(self.basis, self.algorithm, self.depth)
@@ -258,7 +258,7 @@ pub fn treemap_page(
             focus,
             basis: look.basis,
             algorithm: look.algorithm,
-            depth: look.depth,
+            depth: FULL_DEPTH,
             board: (
                 (room.w.max(40.) / 4.).round() as u32,
                 (board_h / 4.).round() as u32,
@@ -281,7 +281,6 @@ pub fn treemap_page(
             scheme: color::scheme(),
             dimmed: DIMMED,
             mode: look.color_mode,
-            tree: files,
             now: paint::now_secs(),
         },
     );
@@ -455,7 +454,7 @@ fn legend(
             seen.into_iter()
                 .map(|kind| {
                     let label = if kind.is_reclaimable() {
-                        format!("{} (can be rebuilt)", kind.label())
+                        format!("{} (reclaimable)", kind.label())
                     } else {
                         kind.label().to_owned()
                     };

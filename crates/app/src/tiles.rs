@@ -28,6 +28,13 @@ pub struct Tile {
     pub more: u32,
     /// The drive's free space, drawn beside the focused folder's contents on a drive root.
     pub free: bool,
+    /// The folder has a name strip, and its children sit inside the strip and padding. A
+    /// folder too small for one draws its children across its whole box.
+    pub header: bool,
+    /// What the tile holds, for colouring by kind. Worked out once per layout.
+    pub kind: Option<crate::kinds::Kind>,
+    /// Last modification, for colouring by age. `None` for folders and unknown times.
+    pub modified: Option<i64>,
 }
 
 /// The board in pixels, so the layout can keep every tile readable.
@@ -39,8 +46,9 @@ pub struct Board {
     pub header: f64,
     /// Gap between a folder's edge and its contents.
     pub pad: f64,
-    /// No tile is drawn with a side shorter than this; smaller items fold into "more".
-    pub min_side: f64,
+    /// Tiles smaller than this on either side are not drawn: they would not show as more than
+    /// a speck. Everything larger is drawn, down to single files.
+    pub min_px: f64,
 }
 
 /// How far the nesting goes and how much is drawn.
@@ -106,48 +114,39 @@ fn place(
     if (all.is_empty() && free.is_none()) || box_w <= 0.0 || box_h <= 0.0 {
         return Vec::new();
     }
-    let min_side = limits.board.map_or(0.0, |board| board.min_side);
-    // Largest first: keep children while they are big enough, fold the tail into one tile.
+    // Largest first. In the CSV export (no board) the tail folds into one "more" row; on the
+    // board every item is drawn.
     let total: f64 =
         all.iter().map(|child| child.bytes as f64).sum::<f64>() + free.unwrap_or(0) as f64;
-    let mut keep = all
-        .iter()
-        .enumerate()
-        .take_while(|(index, child)| {
-            *index < limits.children
-                && parent_share * child.bytes as f64 / total >= limits.min_share
-        })
-        .count()
-        .max(1)
-        .min(all.len());
+    let mut keep = if limits.board.is_some() {
+        all.len()
+    } else {
+        all.iter()
+            .enumerate()
+            .take_while(|(index, child)| {
+                *index < limits.children
+                    && parent_share * child.bytes as f64 / total >= limits.min_share
+            })
+            .count()
+            .max(1)
+            .min(all.len())
+    };
     // Folding one item would only rename it.
     if all.len() - keep == 1 {
         keep = all.len();
     }
-    // Then fold more until every kept tile is at least `min_side` on its short side, so each
-    // can carry a readable name. Squarify keeps the largest items squarest, so the cut
-    // always comes off the small end.
-    let (keep, boxes) = loop {
-        let values = values_for(&all, keep, free);
-        let boxes = partition::lay_out(
-            limits.algorithm,
-            &values,
-            Rect {
-                x: 0.0,
-                y: 0.0,
-                w: box_w,
-                h: box_h,
-            },
-            limits.depth - depth_left,
-        );
-        let cramped = boxes[..keep]
-            .iter()
-            .any(|placed| placed.w.min(placed.h) < min_side);
-        if !cramped || keep <= 1 {
-            break (keep, boxes);
-        }
-        keep -= 1;
-    };
+    let min_px = limits.board.map_or(0.0, |board| board.min_px);
+    let boxes = partition::lay_out(
+        limits.algorithm,
+        &values_for(&all, keep, free),
+        Rect {
+            x: 0.0,
+            y: 0.0,
+            w: box_w,
+            h: box_h,
+        },
+        limits.depth - depth_left,
+    );
     let folded = &all[keep..];
     let folded_bytes: u64 = folded.iter().map(|child| child.bytes).sum();
     let unit = |placed: &Rect| Rect {
@@ -162,18 +161,22 @@ fn place(
     for (child, placed) in all[..keep].iter().zip(boxes.by_ref()) {
         let rect = unit(&placed);
         let share = parent_share * rect.area();
-        if rect.area() <= 0.0 {
+        // A speck: too small to see, so it is not drawn (its folder's colour shows there).
+        if rect.area() <= 0.0 || placed.w < min_px || placed.h < min_px {
             continue;
         }
-        // The folder's content box: inside its name strip and padding.
+        // A name strip where one fits; otherwise the children use the whole box.
+        let header = limits.board.is_some_and(|board| {
+            child.is_dir && placed.h >= board.header * 2.0 && placed.w >= 48.0
+        });
         let inner = match limits.board {
-            Some(board) => (
+            Some(board) if header => (
                 placed.w - 2.0 * board.pad,
                 placed.h - board.header - board.pad,
             ),
-            None => (placed.w, placed.h),
+            _ => (placed.w, placed.h),
         };
-        let room = inner.0.min(inner.1) >= min_side.max(1e-9);
+        let room = inner.0.min(inner.1) >= min_px.max(1e-9);
         let children = if child.is_dir && depth_left > 1 && room {
             place(
                 files,
@@ -197,6 +200,12 @@ fn place(
             children,
             more: 0,
             free: false,
+            header,
+            kind: crate::kinds::display_kind(files, child.node),
+            modified: (!child.is_dir)
+                .then(|| files.node(child.node))
+                .flatten()
+                .and_then(|node| node.metadata().modified_unix_secs),
         };
         collapse_chain(&mut tile);
         out.push(tile);
@@ -220,6 +229,9 @@ fn place(
                 children: Vec::new(),
                 more: folded.len() as u32,
                 free: false,
+                header: false,
+                kind: None,
+                modified: None,
             });
         }
     }
@@ -235,6 +247,9 @@ fn place(
             children: Vec::new(),
             more: 0,
             free: true,
+            header: false,
+            kind: None,
+            modified: None,
         });
     }
     out
@@ -420,7 +435,7 @@ mod tests {
     }
 
     #[test]
-    fn on_a_pixel_board_every_tile_is_readable_and_the_drive_gets_free_space() {
+    fn on_a_pixel_board_every_item_is_drawn_and_the_drive_gets_free_space() {
         let dir = tempfile::tempdir().unwrap();
         write(&dir.path().join("huge/a.bin"), 900_000);
         for index in 0..40 {
@@ -443,24 +458,85 @@ mod tests {
             h: 500.0,
             header: 18.0,
             pad: 3.0,
-            min_side: 34.0,
+            min_px: 2.0,
         };
         let limits = Limits {
             board: Some(board),
             ..ALL
         };
         let tiles = nested_with_free(&tree, NodeId::ROOT, 1.0, limits, Some(300_000));
-        for tile in tiles.iter().filter(|tile| tile.more == 0 && !tile.free) {
-            let (w, h) = (tile.rect.w * board.w, tile.rect.h * board.h);
-            assert!(w.min(h) >= 34.0 - 1e-6, "{} is {w:.0}x{h:.0} px", tile.name);
-        }
         assert!(
-            tiles.iter().any(|tile| tile.more > 0),
-            "the small folders fold"
+            tiles.iter().all(|tile| tile.more == 0),
+            "nothing is folded on the board"
         );
+        let folders = tiles
+            .iter()
+            .filter(|tile| tile.name.starts_with("folder"))
+            .count();
+        assert_eq!(folders, 40, "every small folder is drawn");
         let free = tiles.iter().find(|tile| tile.free).unwrap();
         assert_eq!(free.bytes, 300_000);
         let covered: f64 = tiles.iter().map(|tile| tile.share).sum();
         assert!((covered - 1.0).abs() < 1e-9, "no gaps: {covered}");
+    }
+}
+
+#[cfg(test)]
+mod timing {
+    use std::ffi::OsString;
+
+    use super::*;
+    use timberstat_filesystem::{EntryKind, Metadata, NewEntry};
+
+    /// Layout cost on a large tree: `cargo test -p timberstat-app layout_time -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn layout_time_on_a_million_files() {
+        let mut tree = FileTree::with_root(NewEntry::directory(
+            OsString::from("root"),
+            Metadata::default(),
+        ));
+        for d in 0..1000u64 {
+            let folder = tree
+                .add_child(
+                    NodeId::ROOT,
+                    NewEntry::directory(OsString::from(format!("d{d}")), Metadata::default()),
+                )
+                .unwrap();
+            for f in 0..1000u64 {
+                let entry = NewEntry {
+                    name: OsString::from(format!("f{f}.bin")),
+                    kind: EntryKind::File,
+                    logical_size: 1 + (d * 7919 + f * 104_729) % 100_000,
+                    physical_size: None,
+                    identity: None,
+                    hardlink_duplicate: false,
+                    unreadable: false,
+                    metadata: Metadata::default(),
+                };
+                tree.add_child(folder, entry).unwrap();
+            }
+        }
+        tree.roll_up();
+        let limits = Limits {
+            basis: Basis::Logical,
+            depth: 64,
+            children: 60,
+            min_share: 0.0,
+            algorithm: Algorithm::Squarify,
+            board: Some(Board {
+                w: 1600.0,
+                h: 900.0,
+                header: 18.0,
+                pad: 3.0,
+                min_px: 2.0,
+            }),
+        };
+        let started = std::time::Instant::now();
+        let tiles = nested(&tree, NodeId::ROOT, 1.0, limits);
+        fn count(tiles: &[Tile]) -> usize {
+            tiles.iter().map(|t| 1 + count(&t.children)).sum()
+        }
+        println!("{} tiles in {:?}", count(&tiles), started.elapsed());
     }
 }

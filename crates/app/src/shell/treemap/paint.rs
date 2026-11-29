@@ -39,9 +39,8 @@ pub struct Ctx<'a> {
     pub pad_u: (f32, f32),
     pub scheme: &'a color::Scheme,
     pub dimmed: f32,
-    /// What the colours mean, and what that needs: the tree and the time now.
+    /// What the colours mean, and the time now for colouring by age.
     pub mode: timberstat_core::config::ColorMode,
-    pub tree: &'a timberstat_filesystem::FileTree,
     pub now: i64,
 }
 
@@ -67,7 +66,7 @@ fn base_color(tile: &Tile, group: Hsla, ctx: &Ctx<'_>) -> Hsla {
                 color::file_color(ctx.scheme, &tile.name)
             }
         }
-        ColorMode::Kind => match crate::kinds::display_kind(ctx.tree, tile.node) {
+        ColorMode::Kind => match tile.kind {
             Some(kind) => kind_color(kind),
             None => neutral,
         },
@@ -75,11 +74,7 @@ fn base_color(tile: &Tile, group: Hsla, ctx: &Ctx<'_>) -> Hsla {
             if tile.is_dir {
                 return neutral;
             }
-            let modified = ctx
-                .tree
-                .node(tile.node)
-                .and_then(|node| node.metadata().modified_unix_secs);
-            match crate::kinds::age_step(modified, ctx.now) {
+            match crate::kinds::age_step(tile.modified, ctx.now) {
                 Some(step) => age_color(step, ctx.p.focus),
                 None => neutral,
             }
@@ -192,11 +187,13 @@ fn place(
             (
                 fade(lighten(tone.body, lift)),
                 None,
-                Some((
-                    ctx.header_u,
-                    fade(lighten(tone.strip, lift)),
-                    fade(tone.accent),
-                )),
+                tile.header.then(|| {
+                    (
+                        ctx.header_u,
+                        fade(lighten(tone.strip, lift)),
+                        fade(tone.accent),
+                    )
+                }),
             )
         } else {
             // Cushion: light from the top left, so each file reads as a raised tile.
@@ -245,12 +242,17 @@ fn place(
         });
         if folder {
             let (pad_x, pad_y) = ctx.pad_u;
-            let inside = [
-                rect[0] + pad_x,
-                rect[1] + ctx.header_u,
-                (rect[2] - 2.0 * pad_x).max(0.0),
-                (rect[3] - ctx.header_u - pad_y).max(0.0),
-            ];
+            // Mirrors the layout: inside the strip and padding, or the whole box without one.
+            let inside = if tile.header {
+                [
+                    rect[0] + pad_x,
+                    rect[1] + ctx.header_u,
+                    (rect[2] - 2.0 * pad_x).max(0.0),
+                    (rect[3] - ctx.header_u - pad_y).max(0.0),
+                ]
+            } else {
+                rect
+            };
             place(&tile.children, inside, Some(group_color), ctx, out);
         }
     }
@@ -322,7 +324,11 @@ pub fn paint(bounds: Bounds<Pixels>, drawn: &[Drawn], window: &mut Window, cx: &
             }
             continue;
         }
-        // A file tile: name, then the size under it when there is room for both lines.
+        // A file tile: name, then the size under it when there is room for both lines. Most
+        // tiles are too small for any text; skip shaping for those.
+        if rect.size.width < px(28.) || rect.size.height < line_height + px(4.) {
+            continue;
+        }
         let avail = rect.size.width - px(8.);
         let origin = rect.origin + point(px(4.), px(3.));
         if let Some(text) = &tile.label
