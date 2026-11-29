@@ -430,11 +430,7 @@ pub fn treemap_page(
 
 /// What the colours mean, in the board's bottom-left corner. Kind mode lists only the kinds
 /// on screen; Age mode lists every step. Folder mode needs no legend.
-fn legend(
-    tiles: &[Tile],
-    mode: timberstat_core::config::ColorMode,
-    p: Palette,
-) -> Option<Div> {
+fn legend(tiles: &[Tile], mode: timberstat_core::config::ColorMode, p: Palette) -> Option<Div> {
     use timberstat_core::config::ColorMode;
     let entries: Vec<(Hsla, String)> = match mode {
         ColorMode::Folder => return None,
