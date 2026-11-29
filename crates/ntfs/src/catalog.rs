@@ -23,6 +23,8 @@ pub struct CatalogEntry {
     /// Other directories that also hold a name for this file (hard links).
     links: Vec<u64>,
     pub is_dir: bool,
+    pub modified_unix_secs: Option<i64>,
+    pub windows_attributes: Option<u32>,
     pub data: Option<DataInfo>,
     /// True once the unnamed `$DATA` piece at VCN 0 was seen. Only that piece carries
     /// the real logical and allocated sizes.
@@ -80,11 +82,19 @@ impl Catalog {
             rank: NO_NAME,
             links: Vec::new(),
             is_dir: false,
+            modified_unix_secs: None,
+            windows_attributes: None,
             data: None,
             sized: false,
             listed: Vec::new(),
         });
         entry.is_dir |= record.is_dir;
+        if entry.modified_unix_secs.is_none() {
+            entry.modified_unix_secs = record.modified_unix_secs;
+        }
+        if entry.windows_attributes.is_none() {
+            entry.windows_attributes = record.windows_attributes;
+        }
         for name in record.names {
             let rank = rank_of(name.namespace);
             if rank < entry.rank {
@@ -146,7 +156,7 @@ impl Catalog {
             identity: None,
             hardlink_duplicate: false,
             unreadable: false,
-            metadata: plain_metadata(),
+            metadata: Metadata::default(),
         });
 
         // Dense map from record number to its node; `None` means not placed yet.
@@ -191,7 +201,7 @@ impl Catalog {
                         identity: None,
                         hardlink_duplicate: false,
                         unreadable: broken,
-                        metadata: plain_metadata(),
+                        metadata: entry.metadata(),
                     },
                 )?;
                 placed_as[slot] = Some(node);
@@ -240,12 +250,14 @@ fn rank_of(namespace: u8) -> u8 {
     }
 }
 
-fn plain_metadata() -> Metadata {
-    Metadata {
-        modified_unix_secs: None,
-        readonly: false,
-        unix_mode: None,
-        windows_attributes: None,
+impl CatalogEntry {
+    fn metadata(&self) -> Metadata {
+        Metadata {
+            modified_unix_secs: self.modified_unix_secs,
+            readonly: self.windows_attributes.is_some_and(|bits| bits & 0x1 != 0),
+            unix_mode: None,
+            windows_attributes: self.windows_attributes,
+        }
     }
 }
 
@@ -395,5 +407,21 @@ mod tests {
             }
         );
         assert!(tree.node(NodeId::ROOT).unwrap().totals().complete);
+    }
+
+    #[test]
+    fn standard_information_reaches_the_tree_metadata() {
+        let mut record = file_record("dated.txt", sized(10), 0);
+        record.modified_unix_secs = Some(951_782_400);
+        record.windows_attributes = Some(0x1 | 0x2); // readonly + hidden
+        let mut catalog = Catalog::new();
+        catalog.insert(13, record);
+        let (tree, _) = catalog.into_tree("C:").unwrap();
+        let node = tree.node(NodeId::from_index(1).unwrap()).unwrap();
+        let metadata = node.metadata();
+        assert_eq!(metadata.modified_unix_secs, Some(951_782_400));
+        assert_eq!(metadata.windows_attributes, Some(0x3));
+        assert!(metadata.readonly);
+        assert!(metadata.is_hidden_attribute());
     }
 }

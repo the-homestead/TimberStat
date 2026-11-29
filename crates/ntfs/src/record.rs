@@ -6,6 +6,7 @@ use crate::{
     runlist::{self, Run},
 };
 
+const ATTR_STANDARD_INFORMATION: u32 = 0x10;
 const ATTR_ATTRIBUTE_LIST: u32 = 0x20;
 const ATTR_FILE_NAME: u32 = 0x30;
 const ATTR_DATA: u32 = 0x80;
@@ -60,6 +61,10 @@ pub struct Record {
     /// Base record number for extension records; 0 for base records.
     pub base: u64,
     pub names: Vec<NameEntry>,
+    /// Last modification time from `$STANDARD_INFORMATION`, seconds since the Unix epoch.
+    pub modified_unix_secs: Option<i64>,
+    /// Raw `FILE_ATTRIBUTE_*` bits from `$STANDARD_INFORMATION`.
+    pub windows_attributes: Option<u32>,
     pub data: Option<DataInfo>,
     /// Runs of the unnamed `$DATA` when non-resident. Needed to find the MFT itself.
     pub data_runs: Option<Vec<Run>>,
@@ -104,6 +109,11 @@ pub fn parse_record(buf: &mut [u8], bytes_per_sector: usize) -> Result<Option<Re
         let name_len = bytes::u8_at(attr, 9, "attribute name length")?;
 
         match attr_type {
+            ATTR_STANDARD_INFORMATION if !non_resident => {
+                let (modified, attributes) = parse_standard_information(attr)?;
+                record.modified_unix_secs = modified;
+                record.windows_attributes = attributes;
+            }
             ATTR_ATTRIBUTE_LIST => {
                 record.has_attribute_list = true;
                 record.attribute_list = if non_resident {
@@ -181,6 +191,17 @@ fn parse_attribute_list(attr: &[u8]) -> Result<Vec<ListEntry>, NtfsError> {
     Ok(entries)
 }
 
+fn parse_standard_information(attr: &[u8]) -> Result<(Option<i64>, Option<u32>), NtfsError> {
+    let modified = filetime_to_unix(bytes::u64_at(attr, 16, "standard information modified")?);
+    let attributes = bytes::u32_at(attr, 56, "standard information attributes")?;
+    Ok((modified, Some(attributes)))
+}
+
+/// Converts a Windows FILETIME (100 ns ticks since 1601) to Unix seconds.
+fn filetime_to_unix(filetime: u64) -> Option<i64> {
+    (filetime != 0).then(|| (filetime / 10_000_000) as i64 - 11_644_473_600)
+}
+
 fn parse_file_name(attr: &[u8]) -> Result<Option<NameEntry>, NtfsError> {
     let value_len = bytes::u32_at(attr, 16, "name value length")? as usize;
     let value_offset = usize::from(bytes::u16_at(attr, 20, "name value offset")?);
@@ -223,4 +244,16 @@ fn parse_data(attr: &[u8], non_resident: bool) -> Result<(DataInfo, Option<Vec<R
         "runlist",
     )?)?;
     Ok((DataInfo { logical, allocated }, Some(runs)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::filetime_to_unix;
+
+    #[test]
+    fn filetime_converts_a_known_date_and_treats_zero_as_unknown() {
+        // 2000-02-29 00:00:00 UTC.
+        assert_eq!(filetime_to_unix(125_962_560_000_000_000), Some(951_782_400));
+        assert_eq!(filetime_to_unix(0), None);
+    }
 }
