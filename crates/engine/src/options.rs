@@ -139,12 +139,13 @@ mod tests {
             .unwrap();
         tree.roll_up();
 
+        // Relative paths: starts_with compares components, so this matches on every platform.
         let options = ScanOptions {
-            exclude: vec![PathBuf::from("R:\\gone")],
+            exclude: vec![PathBuf::from("root").join("gone")],
             exclude_extensions: vec!["iso".to_string()],
             ..ScanOptions::default()
         };
-        prune_excluded(&mut tree, Path::new("R:\\"), &options);
+        prune_excluded(&mut tree, Path::new("root"), &options);
         let total = tree.node(NodeId::ROOT).unwrap().totals().logical;
         assert_eq!(total, 10, "only a.txt is left");
     }
