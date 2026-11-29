@@ -21,6 +21,12 @@ mod tests {
     fn snapshots_sit_under_the_app_data_folder() {
         let dir = snapshot_dir().expect("a per-user data folder on this platform");
         assert!(dir.ends_with(SNAPSHOT_DIR_NAME));
-        assert!(dir.to_string_lossy().contains(crate::config::APP_NAME));
+        // The directories crate lowercases the app name on Linux (XDG), keeps it on Windows
+        // and macOS, so compare case-insensitively.
+        assert!(
+            dir.to_string_lossy()
+                .to_lowercase()
+                .contains(&crate::config::APP_NAME.to_lowercase())
+        );
     }
 }
