@@ -156,7 +156,7 @@ fn keys_text(keystroke: &Keystroke) -> String {
 }
 
 /// The shortcut editor, embedded in the Settings dialog.
-pub(super) fn panel(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
+pub(super) fn panel(shell: &Shell, p: Palette, handle: Entity<Shell>) -> AnyElement {
     let ui = &shell.shortcuts;
     let clashes = conflicts(&ui.overrides);
     let mut rows = div().v_flex().gap_1();
@@ -178,57 +178,72 @@ pub(super) fn panel(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
         let reset = handle.clone();
         rows = rows.child(
             div()
-                .h_flex()
-                .gap_2()
-                .items_center()
+                .v_flex()
+                .gap_1()
+                .py_1()
                 .text_sm()
-                .child(div().flex_1().min_w_0().truncate().child(command.label))
-                .children(command.browse.then(|| {
-                    div()
-                        .text_xs()
-                        .text_color(p.muted_foreground)
-                        .child("not while typing")
-                }))
                 .child(
                     div()
-                        .w(px(170.))
-                        .flex_shrink_0()
-                        .px_2()
-                        .rounded_sm()
-                        .border_1()
-                        .border_color(if clash { p.danger } else { p.border })
-                        .text_color(if capturing { p.warning } else { p.foreground })
-                        .font_family("monospace")
-                        .child(shown),
+                        .h_flex()
+                        .gap_2()
+                        .items_center()
+                        .child(div().flex_1().min_w_0().truncate().child(command.label))
+                        .children(command.browse.then(|| {
+                            div()
+                                .text_xs()
+                                .text_color(p.muted_foreground)
+                                .child("not while typing")
+                        }))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(80.))
+                                .px_2()
+                                .rounded_sm()
+                                .border_1()
+                                .border_color(if clash { p.danger } else { p.border })
+                                .text_color(if capturing { p.warning } else { p.foreground })
+                                .font_family("monospace")
+                                .truncate()
+                                .child(shown),
+                        ),
                 )
                 .child(
-                    Button::new(("shortcut-change", index))
-                        .xsmall()
-                        .outline()
-                        .label("Change")
-                        .on_click(move |_, window, cx| {
-                            change.update(cx, |shell, cx| shell.start_capture(id, window, cx))
-                        }),
-                )
-                .child(
-                    Button::new(("shortcut-remove", index))
-                        .xsmall()
-                        .ghost()
-                        .label("Remove")
-                        .disabled(keys.is_empty())
-                        .on_click(move |_, _, cx| {
-                            remove.update(cx, |shell, cx| shell.remove_shortcut(id, cx))
-                        }),
-                )
-                .child(
-                    Button::new(("shortcut-reset", index))
-                        .xsmall()
-                        .ghost()
-                        .label("Default")
-                        .disabled(!changed)
-                        .on_click(move |_, _, cx| {
-                            reset.update(cx, |shell, cx| shell.reset_shortcut(id, cx))
-                        }),
+                    div()
+                        .h_flex()
+                        .gap_1()
+                        .justify_end()
+                        .child(
+                            Button::new(("shortcut-change", index))
+                                .debug_selector(|| format!("shortcut-change-{index}"))
+                                .xsmall()
+                                .outline()
+                                .label("Change")
+                                .on_click(move |_, window, cx| {
+                                    change
+                                        .update(cx, |shell, cx| shell.start_capture(id, window, cx))
+                                }),
+                        )
+                        .child(
+                            Button::new(("shortcut-remove", index))
+                                .xsmall()
+                                .ghost()
+                                .label("Remove")
+                                .disabled(keys.is_empty())
+                                .on_click(move |_, _, cx| {
+                                    remove.update(cx, |shell, cx| shell.remove_shortcut(id, cx))
+                                }),
+                        )
+                        .child(
+                            Button::new(("shortcut-reset", index))
+                                .xsmall()
+                                .ghost()
+                                .label("Default")
+                                .disabled(!changed)
+                                .on_click(move |_, _, cx| {
+                                    reset.update(cx, |shell, cx| shell.reset_shortcut(id, cx))
+                                }),
+                        ),
                 ),
         );
     }
@@ -264,7 +279,10 @@ pub(super) fn panel(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
             .w_full()
             .child(div().size_full().overflow_y_scrollbar().pr_2().child(rows)),
     );
-    let mut frame = body;
+    let mut frame = div()
+        .id("shortcut-panel")
+        .debug_selector(|| "shortcut-panel".into())
+        .child(body);
     if let Some(focus) = &ui.focus {
         let keys = handle;
         frame = frame
@@ -275,5 +293,9 @@ pub(super) fn panel(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
                 cx.stop_propagation();
             });
     }
-    frame
+    frame.into_any_element()
 }
+
+#[cfg(test)]
+#[path = "shortcuts_tests.rs"]
+mod tests;

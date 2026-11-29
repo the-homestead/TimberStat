@@ -5,10 +5,7 @@
 use gpui_kit::component::{
     WindowExt as _,
     button::Button,
-    setting::{
-        NumberFieldOptions, SelectIndex, SettingField, SettingGroup, SettingItem, SettingPage,
-        Settings,
-    },
+    setting::{SelectIndex, SettingField, SettingGroup, SettingItem, SettingPage, Settings},
     *,
 };
 use gpui_kit::*;
@@ -20,6 +17,25 @@ use timberstat_core::{
 };
 
 use super::{Shell, widgets::Palette};
+
+fn ui_scale_choices() -> Vec<(SharedString, SharedString)> {
+    let steps = ((UI_SCALE_MAX - UI_SCALE_MIN) / 0.05).round() as usize;
+    (0..=steps)
+        .map(|index| {
+            let value = UI_SCALE_MIN + index as f32 * 0.05;
+            (
+                format!("{value:.2}").into(),
+                format!("{:.0}%", value * 100.0).into(),
+            )
+        })
+        .collect()
+}
+
+fn depth_choices() -> Vec<(SharedString, SharedString)> {
+    (1..=MAX_VIEW_DEPTH)
+        .map(|depth| (depth.to_string().into(), depth.to_string().into()))
+        .collect()
+}
 
 impl Shell {
     /// Opens the settings dialog. Its fields read the live shell state on every build, so a change
@@ -54,21 +70,21 @@ impl Shell {
                     SettingGroup::new().title("Appearance").items(vec![
                         SettingItem::new(
                             "UI scale",
-                            SettingField::number_input(
-                                NumberFieldOptions {
-                                    min: f64::from(UI_SCALE_MIN),
-                                    max: f64::from(UI_SCALE_MAX),
-                                    step: 0.05,
+                            SettingField::dropdown(
+                                ui_scale_choices(),
+                                move |app: &App| {
+                                    format!("{:.2}", read_shell.read(app).ui_scale).into()
                                 },
-                                move |app: &App| f64::from(read_shell.read(app).ui_scale),
-                                move |value: f64, cx: &mut App| {
-                                    write_shell.update(cx, |shell, cx| {
-                                        shell.set_ui_scale(value as f32, cx)
-                                    });
+                                move |value: SharedString, cx: &mut App| {
+                                    if let Ok(scale) = value.parse::<f32>() {
+                                        write_shell.update(cx, |shell, cx| {
+                                            shell.set_ui_scale(scale, cx)
+                                        });
+                                    }
                                 },
                             ),
                         )
-                        .description("Scales text and spacing. Saved to config.json."),
+                        .description("Scales text and spacing, from 60% to 150%."),
                         SettingItem::new(
                             "Theme",
                             SettingField::dropdown(
@@ -239,22 +255,20 @@ impl Shell {
                         ),
                         SettingItem::new(
                             "Sunburst rings",
-                            SettingField::number_input(
-                                NumberFieldOptions {
-                                    min: 1.0,
-                                    max: f64::from(MAX_VIEW_DEPTH),
-                                    step: 1.0,
+                            SettingField::dropdown(
+                                depth_choices(),
+                                {
+                                    let shell = shell.clone();
+                                    move |app: &App| shell.read(app).rings_base.to_string().into()
                                 },
                                 {
                                     let shell = shell.clone();
-                                    move |app: &App| f64::from(shell.read(app).rings_base)
-                                },
-                                {
-                                    let shell = shell.clone();
-                                    move |value: f64, cx: &mut App| {
-                                        shell.update(cx, |shell, cx| {
-                                            shell.set_sunburst_rings(value as u32, cx)
-                                        });
+                                    move |value: SharedString, cx: &mut App| {
+                                        if let Ok(rings) = value.parse::<u32>() {
+                                            shell.update(cx, |shell, cx| {
+                                                shell.set_sunburst_rings(rings, cx)
+                                            });
+                                        }
                                     }
                                 },
                             ),
@@ -262,22 +276,20 @@ impl Shell {
                         .description("Folder levels drawn as rings before zooming."),
                         SettingItem::new(
                             "Treemap depth",
-                            SettingField::number_input(
-                                NumberFieldOptions {
-                                    min: 1.0,
-                                    max: f64::from(MAX_VIEW_DEPTH),
-                                    step: 1.0,
+                            SettingField::dropdown(
+                                depth_choices(),
+                                {
+                                    let shell = shell.clone();
+                                    move |app: &App| shell.read(app).depth_base.to_string().into()
                                 },
                                 {
                                     let shell = shell.clone();
-                                    move |app: &App| f64::from(shell.read(app).depth_base)
-                                },
-                                {
-                                    let shell = shell.clone();
-                                    move |value: f64, cx: &mut App| {
-                                        shell.update(cx, |shell, cx| {
-                                            shell.set_treemap_depth(value as u32, cx)
-                                        });
+                                    move |value: SharedString, cx: &mut App| {
+                                        if let Ok(depth) = value.parse::<u32>() {
+                                            shell.update(cx, |shell, cx| {
+                                                shell.set_treemap_depth(depth, cx)
+                                            });
+                                        }
                                     }
                                 },
                             ),
@@ -309,18 +321,15 @@ impl Shell {
                 SettingPage::new("Shortcuts")
                     .description("Change, remove or restore keys. Changes save immediately.")
                     .groups(vec![SettingGroup::new().title("Key bindings").item(
-                        SettingItem::new(
-                            "Bindings",
-                            SettingField::render({
-                                let shell = shortcuts_shell.clone();
-                                move |_, _window, cx: &mut App| {
-                                    let shell = shell.clone();
-                                    let p = Palette::from_app(cx);
-                                    super::shortcuts::panel(shell.read(cx), p, shell)
-                                }
-                            }),
-                        )
-                        .description("Capture a key with Change. Escape cancels a capture."),
+                        SettingItem::render({
+                            let shell = shortcuts_shell.clone();
+                            move |_, _, cx: &mut App| {
+                                let shell = shell.clone();
+                                let p = Palette::from_app(cx);
+                                super::shortcuts::panel(shell.read(cx), p, shell)
+                            }
+                        })
+                        .keywords(["shortcuts", "key bindings", "keybinds"]),
                     )]),
                 SettingPage::new("Diagnostics").groups(vec![
                     SettingGroup::new().title("Logs").item(SettingItem::new(
