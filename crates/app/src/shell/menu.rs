@@ -2,6 +2,7 @@
 //! keyboard highlight, Escape and click-outside dismissal come from the component. This file
 //! builds its items for the clicked node and places it where the pointer was.
 
+use gpui_kit::base::POPUP_PRIORITY;
 use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::*;
 use timberstat_fileops::DeleteMode;
@@ -245,14 +246,25 @@ pub(super) fn menu_overlay(shell: &Shell, _p: Palette, handle: Entity<Shell>) ->
                 close.update(cx, |shell, cx| shell.close_menu(cx))
             })
             .child(
-                div()
-                    .absolute()
-                    .left(menu.at.x)
-                    .top(menu.at.y)
-                    // Clicks on the popup must not reach the layer, or it would close first.
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-                    .child(popup),
+                deferred(
+                    anchored()
+                        .position(menu.at)
+                        .offset(point(px(14.), px(14.)))
+                        .child(
+                            div()
+                                .id("context-menu")
+                                .debug_selector(|| "context-menu".into())
+                                // Clicks on the popup must not reach the layer, or it would close first.
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
+                                .child(popup),
+                        ),
+                )
+                .with_priority(POPUP_PRIORITY),
             ),
     )
 }
+
+#[cfg(test)]
+#[path = "menu_tests.rs"]
+mod tests;

@@ -418,8 +418,10 @@ pub fn treemap_page(
     if let Some(legend) = legend(&tiles, look.color_mode, p) {
         board = board.child(legend);
     }
-    if let Some((text, at)) = tip {
-        board = board.child(tooltip(&text, at, (room.w, board_h), p));
+    // The hover is kept relative to the board; the card needs the window position.
+    let board_origin = slot.borrow().board.get().map(|bounds| bounds.origin);
+    if let (Some((text, at)), Some(origin)) = (tip, board_origin) {
+        board = board.child(tooltip(&text, origin + at, p));
     }
     div()
         .v_flex()
@@ -493,45 +495,11 @@ fn legend(tiles: &[Tile], mode: timberstat_core::config::ColorMode, p: Palette) 
     Some(row)
 }
 
-/// Hover card for one tile: name, size and share of its folder. Placed at the pointer's
-/// place on the board, and flipped to the left near the right edge.
-/// The card flips left near the right edge and above the pointer near the bottom, so the
-/// board's edge never cuts it off.
-fn tooltip(text: &SharedString, at: Point<Pixels>, board: (f32, f32), p: Palette) -> Div {
-    const CARD_W: f32 = 240.;
-    const CARD_H: f32 = 64.;
+/// Hover card for one tile at `at`, a window position: name, size and share of its folder.
+/// See [`super::widgets::floating_card`].
+fn tooltip(text: &SharedString, at: Point<Pixels>, p: Palette) -> Deferred {
     let mut lines = text.split('\n');
     let name = lines.next().unwrap_or_default().to_string();
-    let detail = lines.next().unwrap_or_default().to_string();
-    let (x, y) = (f32::from(at.x), f32::from(at.y));
-    let left = if x + 14. + CARD_W > board.0 {
-        (x - 14. - CARD_W).max(0.)
-    } else {
-        x + 14.
-    };
-    let top = if y + 14. + CARD_H > board.1 {
-        (y - 10. - CARD_H).max(0.)
-    } else {
-        y + 14.
-    };
-    div()
-        .absolute()
-        .left(px(left))
-        .top(px(top))
-        .max_w(px(CARD_W))
-        .v_flex()
-        .gap_1()
-        .p_2()
-        .min_w(px(180.))
-        .rounded_md()
-        .border_1()
-        .border_color(p.border)
-        .bg(p.surface)
-        .child(
-            div()
-                .text_sm()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(name),
-        )
-        .child(div().text_xs().text_color(p.muted_foreground).child(detail))
+    let detail: Vec<String> = lines.map(str::to_string).collect();
+    super::widgets::floating_card(at, super::widgets::hover_card_body(name, detail, p))
 }

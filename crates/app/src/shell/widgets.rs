@@ -122,3 +122,42 @@ pub fn message_block(title: &str, detail: &str, p: Palette) -> Div {
 pub fn entries_text(count: u64) -> String {
     format!("{} entries so far", format_count(count))
 }
+
+/// A hover card that follows the pointer and always stays inside the window: drawn after
+/// everything else, so a widget's clipping cannot cut it, and flipped to the other side of
+/// the pointer when it would cross the window's right or bottom edge. `at` is in window
+/// coordinates.
+pub fn floating_card(at: Point<Pixels>, card: Div) -> Deferred {
+    deferred(
+        anchored()
+            .position(at)
+            .offset(point(px(14.), px(14.)))
+            .child(card),
+    )
+    .with_priority(3)
+}
+
+/// The body of a hover card: a bold first line, then muted detail lines.
+pub fn hover_card_body(title: String, lines: Vec<String>, p: Palette) -> Div {
+    let mut card = div()
+        .v_flex()
+        .gap_1()
+        .p_2()
+        .min_w(px(180.))
+        .max_w(px(320.))
+        .rounded_md()
+        .border_1()
+        .border_color(p.border)
+        .bg(p.surface)
+        .shadow_md()
+        .child(
+            div()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title),
+        );
+    for line in lines {
+        card = card.child(div().text_xs().text_color(p.muted_foreground).child(line));
+    }
+    card
+}

@@ -93,6 +93,8 @@ pub fn sunburst_page(
     let room = look.room;
     let basis = look.basis;
     let levels = look.rings;
+    // Where the disc was last painted, for placing the hover card in window coordinates.
+    let disc_origin = bounds_cell.get().map(|bounds| bounds.origin);
     let arcs = sunburst_arcs(files, focus, basis, levels);
     // While a walk runs, each arc moves from the span it was shown at to its new span.
     let spans = look
@@ -201,7 +203,8 @@ pub fn sunburst_page(
             }
         });
     if let Some((node, at)) = hover
-        && let Some(tip) = sunburst_tip(files, node, focus_total, basis, at, p)
+        && let Some(origin) = disc_origin
+        && let Some(tip) = sunburst_tip(files, node, focus_total, basis, origin + at, p)
     {
         disc = disc.child(tip);
     }
@@ -248,7 +251,8 @@ pub fn sunburst_page(
         )
 }
 
-/// Hover card for one sunburst arc: name, size, share of the focused folder, and kind.
+/// Hover card for one sunburst arc at `at`, a window position: name, size, share of the
+/// focused folder, and kind. See [`super::widgets::floating_card`].
 fn sunburst_tip(
     files: &FileTree,
     node: NodeId,
@@ -256,7 +260,7 @@ fn sunburst_tip(
     basis: Basis,
     at: Point<Pixels>,
     p: Palette,
-) -> Option<Div> {
+) -> Option<Deferred> {
     let entry = files.node(node)?;
     let is_dir = entry.kind() == EntryKind::Directory;
     let bytes = explore::bytes_of(files, node, basis);
@@ -267,42 +271,14 @@ fn sunburst_tip(
     };
     let name = entry.name().to_string_lossy().into_owned();
     let kind = if is_dir { "Folder" } else { "File" };
-    // Flip the card to the left of the pointer near the right edge, so it stays on the disc.
-    let left = if at.x > px(260.) {
-        at.x - px(200.)
-    } else {
-        at.x + px(14.)
-    };
-    Some(
-        div()
-            .absolute()
-            .left(left)
-            .top(at.y + px(14.))
-            .v_flex()
-            .gap_1()
-            .p_2()
-            .min_w(px(180.))
-            .rounded_md()
-            .border_1()
-            .border_color(p.border)
-            .bg(p.surface)
-            .child(
-                div()
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(name),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(p.muted_foreground)
-                    .child(format!(
-                        "{}  ·  {share:.1}% of this folder",
-                        format_bytes(bytes)
-                    )),
-            )
-            .child(div().text_xs().text_color(p.muted_foreground).child(kind)),
-    )
+    let lines = vec![
+        format!("{}  ·  {share:.1}% of this folder", format_bytes(bytes)),
+        kind.to_string(),
+    ];
+    Some(super::widgets::floating_card(
+        at,
+        super::widgets::hover_card_body(name, lines, p),
+    ))
 }
 
 /// Paints the rings. Each arc is an annular sector: outer arc out, inner arc back.
