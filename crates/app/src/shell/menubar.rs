@@ -75,6 +75,7 @@ actions!(
         DepthLess,
         DepthMore,
         ZoomReset,
+        MenuSection,
         Quit
     ]
 );
@@ -127,25 +128,75 @@ fn preset_item(shell: &Shell, preset: WorkspacePreset) -> MenuItem {
 fn widget_item(shell: &Shell, kind: WidgetKind) -> MenuItem {
     let shown = shell.layout.is_shown(kind);
     let item = match kind {
-        WidgetKind::Tree => MenuItem::action(kind.name(), ToggleTree),
-        WidgetKind::Summary => MenuItem::action(kind.name(), ToggleSummary),
-        WidgetKind::Extensions => MenuItem::action(kind.name(), ToggleExtensions),
-        WidgetKind::Treemap => MenuItem::action(kind.name(), ToggleTreemap),
-        WidgetKind::Sunburst => MenuItem::action(kind.name(), ToggleSunburst),
-        WidgetKind::Pie => MenuItem::action(kind.name(), TogglePie),
-        WidgetKind::Duplicates => MenuItem::action(kind.name(), ToggleDuplicates),
-        WidgetKind::Compare => MenuItem::action(kind.name(), ToggleCompare),
-        WidgetKind::Archive => MenuItem::action(kind.name(), ToggleArchive),
-        WidgetKind::DevStorage => MenuItem::action(kind.name(), ToggleDevStorage),
-        WidgetKind::SliceDice => MenuItem::action(kind.name(), ToggleSliceDice),
-        WidgetKind::BinaryTreemap => MenuItem::action(kind.name(), ToggleBinaryTreemap),
-        WidgetKind::Icicle => MenuItem::action(kind.name(), ToggleIcicle),
-        WidgetKind::CirclePacking => MenuItem::action(kind.name(), ToggleCirclePacking),
-        WidgetKind::Heatmap => MenuItem::action(kind.name(), ToggleHeatmap),
-        WidgetKind::Timeline => MenuItem::action(kind.name(), ToggleTimeline),
-        WidgetKind::Composition => MenuItem::action(kind.name(), ToggleComposition),
+        WidgetKind::Tree => MenuItem::action(kind.title(), ToggleTree),
+        WidgetKind::Summary => MenuItem::action(kind.title(), ToggleSummary),
+        WidgetKind::Extensions => MenuItem::action(kind.title(), ToggleExtensions),
+        WidgetKind::Treemap => MenuItem::action(kind.title(), ToggleTreemap),
+        WidgetKind::Sunburst => MenuItem::action(kind.title(), ToggleSunburst),
+        WidgetKind::Pie => MenuItem::action(kind.title(), TogglePie),
+        WidgetKind::Duplicates => MenuItem::action(kind.title(), ToggleDuplicates),
+        WidgetKind::Compare => MenuItem::action(kind.title(), ToggleCompare),
+        WidgetKind::Archive => MenuItem::action(kind.title(), ToggleArchive),
+        WidgetKind::DevStorage => MenuItem::action(kind.title(), ToggleDevStorage),
+        WidgetKind::SliceDice => MenuItem::action(kind.title(), ToggleSliceDice),
+        WidgetKind::BinaryTreemap => MenuItem::action(kind.title(), ToggleBinaryTreemap),
+        WidgetKind::Icicle => MenuItem::action(kind.title(), ToggleIcicle),
+        WidgetKind::CirclePacking => MenuItem::action(kind.title(), ToggleCirclePacking),
+        WidgetKind::Heatmap => MenuItem::action(kind.title(), ToggleHeatmap),
+        WidgetKind::Timeline => MenuItem::action(kind.title(), ToggleTimeline),
+        WidgetKind::Composition => MenuItem::action(kind.title(), ToggleComposition),
     };
     item.checked(shown)
+}
+
+/// A muted section heading inside a menu. It is deliberately disabled: it labels the group and
+/// cannot be invoked.
+fn section(label: &str) -> MenuItem {
+    MenuItem::action(label, MenuSection).disabled(true)
+}
+
+fn widgets_menu(shell: &Shell) -> Menu {
+    let files = [
+        WidgetKind::Tree,
+        WidgetKind::Summary,
+        WidgetKind::Extensions,
+    ];
+    let data = [
+        WidgetKind::Duplicates,
+        WidgetKind::Compare,
+        WidgetKind::Archive,
+        WidgetKind::DevStorage,
+    ];
+    let charts = [
+        WidgetKind::Treemap,
+        WidgetKind::Sunburst,
+        WidgetKind::Pie,
+        WidgetKind::SliceDice,
+        WidgetKind::BinaryTreemap,
+        WidgetKind::Icicle,
+        WidgetKind::CirclePacking,
+    ];
+    let insights = [
+        WidgetKind::Heatmap,
+        WidgetKind::Timeline,
+        WidgetKind::Composition,
+    ];
+    let mut items = vec![section("Files")];
+    items.extend(files.into_iter().map(|kind| widget_item(shell, kind)));
+    items.push(MenuItem::separator());
+    items.push(section("Data"));
+    items.extend(data.into_iter().map(|kind| widget_item(shell, kind)));
+    items.push(MenuItem::separator());
+    items.push(section("Charts"));
+    items.extend(charts.into_iter().map(|kind| widget_item(shell, kind)));
+    items.push(MenuItem::separator());
+    items.push(section("Insights"));
+    items.extend(insights.into_iter().map(|kind| widget_item(shell, kind)));
+    Menu {
+        name: "Widgets".into(),
+        items,
+        disabled: false,
+    }
 }
 
 fn menus(shell: &Shell, dark: bool) -> Vec<OwnedMenu> {
@@ -171,34 +222,27 @@ fn menus(shell: &Shell, dark: bool) -> Vec<OwnedMenu> {
         ],
         disabled: false,
     };
-    let mut view_items: Vec<MenuItem> = WORKSPACE_PRESETS
-        .into_iter()
-        .map(|preset| preset_item(shell, preset))
-        .collect();
-    view_items.push(MenuItem::separator());
-    view_items.extend(
-        WidgetKind::ALL
+    let workspaces = Menu {
+        name: "Workspaces".into(),
+        items: WORKSPACE_PRESETS
             .into_iter()
-            .map(|kind| widget_item(shell, kind)),
-    );
-    view_items.extend([
+            .map(|preset| preset_item(shell, preset))
+            .collect(),
+        disabled: false,
+    };
+    let view_items = vec![
+        MenuItem::action("Back", GoBack).disabled(!shell.nav.can_go_back()),
+        MenuItem::action("Forward", GoForward).disabled(!shell.nav.can_go_forward()),
+        MenuItem::action("Places…", OpenPlaces),
+        MenuItem::separator(),
+        MenuItem::submenu(workspaces),
+        MenuItem::submenu(widgets_menu(shell)),
         MenuItem::separator(),
         MenuItem::action("Reset layout", ResetLayout),
         MenuItem::action("Manage workspaces…", ManageWorkspaces),
         MenuItem::separator(),
         MenuItem::action("Dark theme", ToggleDarkTheme).checked(dark),
-    ]);
-    let mut view_items = view_items;
-    view_items.insert(0, MenuItem::separator());
-    view_items.insert(0, MenuItem::action("Places…", OpenPlaces));
-    view_items.insert(
-        0,
-        MenuItem::action("Forward", GoForward).disabled(!shell.nav.can_go_forward()),
-    );
-    view_items.insert(
-        0,
-        MenuItem::action("Back", GoBack).disabled(!shell.nav.can_go_back()),
-    );
+    ];
     let view = Menu {
         name: "View".into(),
         items: view_items,
@@ -432,3 +476,7 @@ pub(super) fn bind(root: Div, cx: &mut Context<Shell>) -> Div {
         )
         .on_action(cx.listener(|_: &mut Shell, _: &Quit, _, c| c.quit()))
 }
+
+#[cfg(test)]
+#[path = "menubar_tests.rs"]
+mod tests;
