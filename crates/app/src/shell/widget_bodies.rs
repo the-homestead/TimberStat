@@ -175,6 +175,7 @@ fn tree(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
                     files,
                     p,
                     handle,
+                    shell.tree_column_widths(),
                     files_tree::FilesLook {
                         height: (room(shell, WidgetKind::Tree).h - STATUS_PX - 4.0).max(0.0),
                         tooltips: shell.menu.is_none() && shell.delete.is_closed(),

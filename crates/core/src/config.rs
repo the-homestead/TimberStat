@@ -18,6 +18,8 @@ pub const UI_SCALE_MIN: f32 = 0.6;
 pub const UI_SCALE_MAX: f32 = 1.5;
 /// Starting point: smaller than GPUI's 16px rem, since the default text read too large.
 pub const DEFAULT_UI_SCALE: f32 = 0.85;
+/// Starting widths of the Files tree columns: name, percent, size, on-disk, items, modified (px).
+pub const DEFAULT_TREE_COLUMN_WIDTHS: [f32; 6] = [60.0, 72.0, 72.0, 56.0, 118.0, 56.0];
 
 /// Clamps a UI scale to the supported range. A non-finite value falls back to the default.
 pub fn clamp_ui_scale(value: f32) -> f32 {
@@ -106,6 +108,10 @@ pub struct AppConfig {
     /// Folders every walk leaves out, with everything beneath them. Empty by default.
     #[serde(default)]
     pub exclude_paths: Vec<PathBuf>,
+    /// Widths of the six columns of the Files tree row (in px). Set in config.json or with
+    /// `HMSTD_TREE_COLUMN_WIDTHS`. Defaults to `[60., 72., 72., 56., 118., 56.]`.
+    #[serde(default = "default_tree_column_widths")]
+    pub tree_column_widths: Vec<f32>,
     /// Accent colour as `#RRGGBB`, used for focus rings, selection and links. `None` keeps the
     /// theme's own accent. A value that is not a six-digit hex colour is ignored.
     #[serde(default)]
@@ -218,6 +224,7 @@ impl Default for AppConfig {
             relayout: RelayoutMode::default(),
             exclude_extensions: Vec::new(),
             exclude_paths: Vec::new(),
+            tree_column_widths: default_tree_column_widths(),
             accent_color: None,
             shortcuts: Default::default(),
             saved_searches: Vec::new(),
@@ -401,6 +408,14 @@ pub fn store_exclusions(
     save_to(path, &config)
 }
 
+/// Saves the Files tree column widths. Reads the file without environment overrides, replaces
+/// only the widths, and saves, so a one-run resize is not persisted.
+pub fn store_tree_column_widths(path: &Path, widths: &[f32]) -> Result<(), ConfigError> {
+    let mut config = layered_load(path, None)?;
+    config.tree_column_widths = widths.to_vec();
+    save_to(path, &config)
+}
+
 /// Saves the saved searches and the recent-search history.
 pub fn store_searches(
     path: &Path,
@@ -462,6 +477,10 @@ mod tests;
 
 fn default_ui_scale() -> f32 {
     DEFAULT_UI_SCALE
+}
+
+fn default_tree_column_widths() -> Vec<f32> {
+    DEFAULT_TREE_COLUMN_WIDTHS.to_vec()
 }
 
 fn default_view_depth() -> u32 {

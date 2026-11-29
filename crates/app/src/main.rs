@@ -122,6 +122,7 @@ fn main() -> Result<()> {
                                 reduced_motion: app_config.reduced_motion,
                                 color_mode: app_config.color_mode,
                                 shortcuts: app_config.shortcuts.clone(),
+                                tree_column_widths: app_config.tree_column_widths.clone(),
                             },
                         );
                         shell.watch_config(cx);

@@ -38,6 +38,7 @@ mod settings;
 mod shortcuts;
 mod toolbar;
 mod tools;
+mod tree_columns;
 mod tree_control;
 mod treemap;
 mod views;
@@ -73,6 +74,7 @@ use timberstat_scanner::CancelToken;
 
 use crate::{explore::Basis, scan::ScanSummary, search::Query};
 use live::{ChartTweens, LiveTween, SnapshotSlot};
+use tree_columns::TreeColumns;
 use workspace::DragStart;
 
 const PROGRESS_REFRESH: Duration = Duration::from_millis(200);
@@ -242,6 +244,8 @@ pub struct Shell {
     shortcuts: shortcuts::ShortcutsUi,
     /// Re-reads config.json when it changes on disk. Dropping it stops the watch.
     config_watch: Option<Task<()>>,
+    /// Widths of the Files tree's columns. Saved in config.json.
+    tree_columns: TreeColumns,
 }
 
 /// A base count moved by `zoom` steps, never below one level.
@@ -270,6 +274,8 @@ pub struct ShellStart {
     pub reduced_motion: bool,
     pub color_mode: timberstat_core::config::ColorMode,
     pub shortcuts: std::collections::BTreeMap<String, String>,
+    /// Widths of the Files tree's columns, read from config.json.
+    pub tree_column_widths: Vec<f32>,
 }
 
 /// The chart settings read from config.json when the window opens.
@@ -373,6 +379,7 @@ impl Shell {
             drive_free: None,
             shortcuts: shortcuts::ShortcutsUi::new(start.shortcuts),
             config_watch: None,
+            tree_columns: TreeColumns::from_saved(&start.tree_column_widths),
         }
     }
 

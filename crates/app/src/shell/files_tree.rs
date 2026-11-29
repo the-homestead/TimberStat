@@ -105,12 +105,6 @@ fn row_item(files: &FileTree, row: &Row, view: &TreeView) -> TreeItem {
 /// Column widths shared by the header and every row, in pixels.
 /// The name column never gets narrower than this; a narrow widget clips the right columns.
 const COL_NAME_MIN: f32 = 110.;
-const COL_PERCENT: f32 = 60.;
-const COL_SIZE: f32 = 72.;
-const COL_ON_DISK: f32 = 72.;
-const COL_ITEMS: f32 = 56.;
-const COL_MODIFIED: f32 = 118.;
-const COL_EXTENSION: f32 = 56.;
 
 /// Height of the column header above the folder tree, in pixels.
 const TREE_HEADER_PX: f32 = 24.0;
@@ -118,19 +112,16 @@ const TREE_HEADER_PX: f32 = 24.0;
 const LINE_INSET: f32 = 8.0;
 /// Extra indent per tree level, in pixels.
 const INDENT_PX: f32 = 14.0;
-/// Number column widths, left to right: % of parent, size, on-disk, items, modified, extension.
-const COL_WIDTHS: [f32; 6] = [
-    COL_PERCENT,
-    COL_SIZE,
-    COL_ON_DISK,
-    COL_ITEMS,
-    COL_MODIFIED,
-    COL_EXTENSION,
-];
-
 /// One tree line: the name cell, then the six number cells. The header and every row are built
 /// here, so their columns always line up.
-fn line<E: Styled + IntoElement>(name: E, cells: [E; 6], p: Palette) -> Div {
+fn line<E: Styled + IntoElement>(
+    name: E,
+    cells: [E; 6],
+    widths: &[f32],
+    handle: &Entity<Shell>,
+    p: Palette,
+    resizable: bool,
+) -> Div {
     let mut row = div()
         .h_flex()
         .w_full()
@@ -139,7 +130,36 @@ fn line<E: Styled + IntoElement>(name: E, cells: [E; 6], p: Palette) -> Div {
         .pl(px(LINE_INSET))
         .pr(px(LINE_INSET + super::widget_bodies::SCROLL_GUTTER_PX))
         .child(name.flex_1().min_w(px(COL_NAME_MIN)).overflow_hidden());
-    for (cell, width) in cells.into_iter().zip(COL_WIDTHS) {
+    for (idx, cell) in cells.into_iter().enumerate() {
+        let width = widths[idx];
+        // Rows keep the same 8px spacer; only the header's spacers are drag targets.
+        let divider = div().w(px(8.0)).h_full().flex_shrink_0();
+        if resizable {
+            let handle = handle.clone();
+            row = row.child(
+                divider
+                    .id(("tree-column-resize", idx))
+                    .cursor(CursorStyle::ResizeLeftRight)
+                    .on_drag(super::tree_columns::TreeColumnDrag, |_, _, _, cx| {
+                        cx.new(|_| super::tree_columns::ColumnDragPreview)
+                    })
+                    .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, _, cx| {
+                        if event.click_count == 2 {
+                            handle.update(cx, |shell, cx| shell.tree_column_reset(idx, cx));
+                        } else {
+                            handle.update(cx, |shell, _cx| {
+                                shell
+                                    .tree_columns
+                                    .start_drag(idx, f32::from(event.position.x));
+                            });
+                            cx.notify(handle.entity_id());
+                        }
+                        cx.stop_propagation();
+                    }),
+            );
+        } else {
+            row = row.child(divider);
+        }
         row = row.child(
             cell.flex_shrink_0()
                 .w(px(width))
@@ -192,6 +212,7 @@ pub fn files_view(
     files: Arc<FileTree>,
     p: Palette,
     handle: Entity<Shell>,
+    widths: [f32; super::tree_columns::COLUMNS],
     look: FilesLook,
 ) -> Div {
     let FilesLook {
@@ -215,7 +236,10 @@ pub fn files_view(
             sort_header("Modified", Column::Modified, sort, &handle),
             sort_header("Ext", Column::Extension, sort, &handle),
         ],
+        &widths,
+        &handle,
         p,
+        true,
     )
     .absolute()
     .top_0()
@@ -232,6 +256,20 @@ pub fn files_view(
         .left_0()
         .right_0()
         .h(px(list_h))
+        .on_mouse_move({
+            let handle = handle.clone();
+            move |event: &MouseMoveEvent, _, cx| {
+                handle.update(cx, |shell, cx| {
+                    shell.tree_column_drag(f32::from(event.position.x), cx)
+                });
+            }
+        })
+        .on_mouse_up(MouseButton::Left, {
+            let handle = handle.clone();
+            move |_, _, cx| {
+                handle.update(cx, |shell, cx| shell.tree_column_end_drag(cx));
+            }
+        })
         .child(tree(state, move |ix, entry, selected, _window, _cx| {
             // The line owns all horizontal spacing, so the item adds none.
             let node = entry
@@ -250,7 +288,10 @@ pub fn files_view(
                     .child(line(
                         div().text_color(p.muted_foreground).child(label),
                         [div(), div(), div(), div(), div(), div()],
+                        &widths,
+                        &handle,
                         p,
+                        false,
                     ));
             };
             let is_marked = marked.contains(&node);
@@ -272,13 +313,18 @@ pub fn files_view(
                 }
             });
             let drag = drag_payload(&files, &marked, node);
+            let geom = RowGeom {
+                icon,
+                on_disk,
+                depth: entry.depth(),
+                p,
+                widths,
+                handle: handle.clone(),
+            };
             row.child(tree_cells(
                 &files,
                 node,
-                icon,
-                on_disk,
-                entry.depth(),
-                p,
+                geom,
                 RowInteraction {
                     handle: handle.clone(),
                     tooltips,
@@ -333,6 +379,16 @@ struct RowInteraction {
     drag: super::navigation::DraggedItems,
 }
 
+/// How a row is drawn: its icon, nesting depth, palette and the current column widths.
+struct RowGeom {
+    icon: AnyElement,
+    on_disk: bool,
+    depth: usize,
+    p: Palette,
+    widths: [f32; super::tree_columns::COLUMNS],
+    handle: Entity<Shell>,
+}
+
 fn drag_payload(
     files: &FileTree,
     marked: &std::collections::BTreeSet<NodeId>,
@@ -356,16 +412,9 @@ fn drag_payload(
 
 /// One tree row. Hovering it shows the full path, logical size, allocated size and the
 /// modification time.
-fn tree_cells(
-    files: &FileTree,
-    id: NodeId,
-    icon: AnyElement,
-    on_disk: bool,
-    depth: usize,
-    p: Palette,
-    interaction: RowInteraction,
-) -> Div {
-    let row = tree_cell_row(files, id, icon, on_disk, depth, p);
+fn tree_cells(files: &FileTree, id: NodeId, geom: RowGeom, interaction: RowInteraction) -> Div {
+    let RowGeom { on_disk, p, .. } = geom;
+    let row = tree_cell_row(files, id, geom);
     let Some(entry) = files.node(id) else {
         return row;
     };
@@ -426,17 +475,18 @@ fn tree_cells(
 }
 
 /// One tree row's cells, aligned under the header.
-fn tree_cell_row(
-    files: &FileTree,
-    id: NodeId,
-    icon: AnyElement,
-    on_disk: bool,
-    depth: usize,
-    p: Palette,
-) -> Div {
+fn tree_cell_row(files: &FileTree, id: NodeId, geom: RowGeom) -> Div {
     let Some(entry) = files.node(id) else {
         return div().child("Unknown item");
     };
+    let RowGeom {
+        icon,
+        on_disk,
+        depth,
+        p,
+        widths,
+        handle,
+    } = geom;
     let bytes = explore::bytes_of(files, id, Basis::Logical);
     let share = entry.parent().and_then(|parent| {
         let whole = explore::bytes_of(files, parent, Basis::Logical);
@@ -481,7 +531,10 @@ fn tree_cell_row(
             div().text_color(p.muted_foreground).child(modified_text),
             div().text_color(p.muted_foreground).child(extension_text),
         ],
+        &widths,
+        &handle,
         p,
+        false,
     )
     .text_sm()
 }
