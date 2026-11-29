@@ -415,7 +415,7 @@ pub fn treemap_page(
                 cx.stop_propagation();
             }
         });
-    if let Some(legend) = legend(&tiles, files, look.color_mode, p) {
+    if let Some(legend) = legend(&tiles, look.color_mode, p) {
         board = board.child(legend);
     }
     if let Some((text, at)) = tip {
@@ -432,7 +432,6 @@ pub fn treemap_page(
 /// on screen; Age mode lists every step. Folder mode needs no legend.
 fn legend(
     tiles: &[Tile],
-    files: &FileTree,
     mode: timberstat_core::config::ColorMode,
     p: Palette,
 ) -> Option<Div> {
@@ -443,10 +442,7 @@ fn legend(
             let mut seen = std::collections::BTreeSet::new();
             let mut stack: Vec<&Tile> = tiles.iter().collect();
             while let Some(tile) = stack.pop() {
-                if let Some(kind) = (tile.more == 0)
-                    .then(|| crate::kinds::display_kind(files, tile.node))
-                    .flatten()
-                {
+                if let Some(kind) = tile.kind {
                     seen.insert(kind);
                 }
                 stack.extend(tile.children.iter());
