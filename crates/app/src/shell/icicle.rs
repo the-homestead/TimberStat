@@ -2,9 +2,9 @@
 //! sunburst, and each row is one level deeper. Hover shows name and size, click selects,
 //! double-click enters a folder, and right-click opens the tile menu.
 
-use gpui_kit::component::{tooltip::Tooltip, *};
+use gpui_kit::component::*;
 use gpui_kit::*;
-use timberstat_filesystem::{EntryKind, FileTree, NodeId};
+use timberstat_filesystem::{FileTree, NodeId};
 
 use super::{
     Shell,
@@ -35,7 +35,6 @@ pub fn icicle_page(
     let children_of = |node: &NodeId| explore::sized_children(files, *node, ICICLE_CHILDREN, basis);
     let arcs = layout::sunburst(&top, ICICLE_ROWS, ICICLE_MIN_SPAN, &children_of);
     let boxes = partition::icicle(&arcs, ICICLE_ROWS);
-    let focus_total = explore::bytes_of(files, focus, basis);
 
     let board_h = (look.room.h - CRUMB_PX).max(40.0);
     let mut board = div()
@@ -49,7 +48,6 @@ pub fn icicle_page(
         .bg(p.surface);
     let ctx = BoxCtx {
         files,
-        focus_total,
         handle: &handle,
         p,
         look: &look,
@@ -68,7 +66,6 @@ pub fn icicle_page(
 /// What every box of one icicle draws from.
 struct BoxCtx<'a, 'b> {
     files: &'a FileTree,
-    focus_total: u64,
     handle: &'a Entity<Shell>,
     p: Palette,
     look: &'a Look<'b>,
@@ -82,27 +79,14 @@ fn icicle_box(
     rect: layout::Rect,
     index: usize,
 ) -> Stateful<Div> {
-    let (files, focus_total, handle, p, look) =
-        (ctx.files, ctx.focus_total, ctx.handle, ctx.p, ctx.look);
+    let (files, handle, p, look) = (ctx.files, ctx.handle, ctx.p, ctx.look);
     let node = arc.item;
     let bytes = explore::bytes_of(files, node, look.basis);
     let name = files
         .node(node)
         .map(|entry| entry.name().to_string_lossy().into_owned())
         .unwrap_or_default();
-    let is_dir = files
-        .node(node)
-        .is_some_and(|entry| entry.kind() == EntryKind::Directory);
-    let share = if focus_total > 0 {
-        bytes as f64 * 100.0 / focus_total as f64
-    } else {
-        0.0
-    };
-    let tip = format!(
-        "{name}\n{}  ·  {share:.1}% of this folder\n{}",
-        format_bytes(bytes),
-        if is_dir { "Folder" } else { "File" }
-    );
+
     let base = p.chart[arc.slot % p.chart.len()].opacity(1.0 - 0.15 * (arc.depth - 1) as f32);
     let fill = if look.query.is_active() && !look.query.shows(node) {
         base.opacity(DIMMED)
@@ -136,9 +120,17 @@ fn icicle_box(
                 .truncate()
                 .child(label),
         );
-    if look.tooltips {
-        view = view.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx));
-    }
+    let move_handle = handle.clone();
+    let leave_handle = handle.clone();
+    view = view
+        .on_mouse_move(move |event: &MouseMoveEvent, _, cx| {
+            move_handle.update(cx, |shell, cx| shell.hover_node(node, event.position, cx));
+        })
+        .on_hover(move |hovered: &bool, _, cx| {
+            if !*hovered {
+                leave_handle.update(cx, |shell, cx| shell.leave_node(cx));
+            }
+        });
     let click_handle = handle.clone();
     let menu_handle = handle.clone();
     view.on_click(move |event: &ClickEvent, _, cx| {

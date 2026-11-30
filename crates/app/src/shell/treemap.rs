@@ -278,6 +278,7 @@ pub fn treemap_page(
             hovered: hover.map(|(node, _)| node),
             header_u,
             pad_u: (PAD_PX / room.w.max(40.), PAD_PX / board_h),
+            algorithm: look.algorithm,
             scheme: color::scheme(),
             dimmed: DIMMED,
             mode: look.color_mode,

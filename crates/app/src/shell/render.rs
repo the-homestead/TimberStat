@@ -10,7 +10,7 @@ use gpui_kit::*;
 use timberstat_ntfs::SummaryProgress;
 
 use super::{
-    Phase, Shell, fileops_ui, menu::menu_overlay, menubar, palette, results::*, toolbar,
+    Phase, Shell, fileops_ui, menu::menu_overlay, menubar, palette, results::*, toolbar, widgets,
     widgets::*, workspace, workspace_bar,
 };
 use crate::platform;
@@ -68,6 +68,11 @@ impl Render for Shell {
             .children(super::tools::overlay(self, p, handle.clone()))
             .children(super::navigation::places_overlay(self, p, handle.clone()))
             .children(palette::overlay(self, p, handle))
+            .children(self.node_hover.and_then(|(node, at)| {
+                self.tree.as_ref().map(|files| {
+                    widgets::floating_card(at, widgets::node_hover_card(files, node, self.basis, p))
+                })
+            }))
     }
 }
 

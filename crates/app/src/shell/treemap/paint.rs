@@ -37,6 +37,7 @@ pub struct Ctx<'a> {
     pub header_u: f32,
     /// The padding around a folder's contents as fractions of the board width and height.
     pub pad_u: (f32, f32),
+    pub algorithm: crate::partition::Algorithm,
     pub scheme: &'a color::Scheme,
     pub dimmed: f32,
     /// What the colours mean, and the time now for colouring by age.
@@ -233,7 +234,15 @@ fn place(
             fill,
             shade,
             border,
-            border_px: if hovered || selected { 2.0 } else { 1.0 },
+            border_px: if hovered || selected {
+                2.0
+            } else {
+                match ctx.algorithm {
+                    crate::partition::Algorithm::SliceDice => 0.0,
+                    crate::partition::Algorithm::Binary => 2.0,
+                    crate::partition::Algorithm::Squarify => 1.0,
+                }
+            },
             header,
             ink,
             label: Some(SharedString::from(tile.name.clone())),

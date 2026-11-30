@@ -223,7 +223,6 @@ fn sort_header(
 /// How the Files tree draws this frame.
 pub struct FilesLook {
     pub height: f32,
-    pub tooltips: bool,
     pub sort: Sort,
     /// Items marked with Ctrl+click, drawn as selected.
     pub marked: Arc<std::collections::BTreeSet<NodeId>>,
@@ -239,7 +238,6 @@ pub fn files_view(
 ) -> Div {
     let FilesLook {
         height,
-        tooltips,
         sort,
         marked,
     } = look;
@@ -335,7 +333,6 @@ pub fn files_view(
                 geom,
                 RowInteraction {
                     handle: handle.clone(),
-                    tooltips,
                     drag,
                 },
             ))
@@ -382,7 +379,6 @@ fn icon_for(files: &FileTree, node: NodeId, expanded: bool) -> AnyElement {
 /// Pointer behavior shared by every row. Grouping it keeps the cell builder's arity bounded.
 struct RowInteraction {
     handle: Entity<Shell>,
-    tooltips: bool,
     /// What dragging this row carries: the marked items when the row is one of them.
     drag: super::navigation::DraggedItems,
 }
@@ -421,40 +417,21 @@ fn drag_payload(
 /// One tree row. Hovering it shows the full path, logical size, allocated size and the
 /// modification time.
 fn tree_cells(files: &FileTree, id: NodeId, geom: RowGeom, interaction: RowInteraction) -> Div {
-    let RowGeom { on_disk, p, .. } = geom;
+    let RowGeom { on_disk: _, p, .. } = geom;
     let row = tree_cell_row(files, id, geom);
     let Some(entry) = files.node(id) else {
         return row;
     };
-    let RowInteraction {
-        handle,
-        tooltips,
-        drag,
-    } = interaction;
+    let RowInteraction { handle, drag } = interaction;
     let is_dir = entry.kind() == EntryKind::Directory;
     let drop_handle = handle.clone();
-    let bytes = explore::bytes_of(files, id, Basis::Logical);
-    let path = files
-        .path_of(id)
-        .map_or_else(String::new, |path| path.display().to_string());
-    let allocated = if on_disk {
-        format_bytes(explore::bytes_of(files, id, Basis::Allocated))
-    } else {
-        "not recorded by this scan".to_string()
-    };
-    let modified = entry.metadata().modified_unix_secs.map_or_else(
-        || "not recorded by this scan".to_string(),
-        |secs| format!("{} UTC", tree_model::format_modified(secs)),
-    );
-    let tip = format!(
-        "{path}\nSize: {}\nAllocated: {allocated}\nModified: {modified}",
-        format_bytes(bytes)
-    );
+
+    let menu_handle = handle.clone();
     let mut wrapper = div().id(("tree-row", id.index())).w_full().on_mouse_down(
         MouseButton::Right,
         move |event: &MouseDownEvent, _, cx| {
             let at = event.position;
-            handle.update(cx, |shell, cx| shell.open_menu(id, at, cx));
+            menu_handle.update(cx, |shell, cx| shell.open_menu(id, at, cx));
             cx.stop_propagation();
         },
     );
@@ -474,11 +451,17 @@ fn tree_cells(files: &FileTree, id: NodeId, geom: RowGeom, interaction: RowInter
                 drop_handle.update(cx, |shell, cx| shell.drop_on_folder(items, id, copy, cx));
             });
     }
-    if tooltips {
-        wrapper = wrapper.tooltip(move |window, cx| {
-            gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+    let move_handle = handle.clone();
+    let leave_handle = handle.clone();
+    wrapper = wrapper
+        .on_mouse_move(move |event: &MouseMoveEvent, _, cx| {
+            move_handle.update(cx, |shell, cx| shell.hover_node(id, event.position, cx));
+        })
+        .on_hover(move |hovered: &bool, _, cx| {
+            if !*hovered {
+                leave_handle.update(cx, |shell, cx| shell.leave_node(cx));
+            }
         });
-    }
     div().w_full().child(wrapper.child(row))
 }
 

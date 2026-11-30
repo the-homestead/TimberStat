@@ -3,8 +3,29 @@
 
 use gpui_kit::component::*;
 use gpui_kit::*;
+use timberstat_filesystem::NodeId;
 
-use crate::scan::format_count;
+use super::Shell;
+use crate::{
+    explore::{self, Basis},
+    scan::{format_bytes, format_count},
+};
+
+impl Shell {
+    pub fn hover_node(&mut self, node: NodeId, at: Point<Pixels>, cx: &mut Context<Self>) {
+        if self.node_hover == Some((node, at)) {
+            return;
+        }
+        self.node_hover = Some((node, at));
+        cx.notify();
+    }
+
+    pub fn leave_node(&mut self, cx: &mut Context<Self>) {
+        if self.node_hover.take().is_some() {
+            cx.notify();
+        }
+    }
+}
 
 /// Colours copied out of the theme once per frame, so no borrow of `cx` is held.
 #[derive(Clone, Copy)]
@@ -160,4 +181,50 @@ pub fn hover_card_body(title: String, lines: Vec<String>, p: Palette) -> Div {
         card = card.child(div().text_xs().text_color(p.muted_foreground).child(line));
     }
     card
+}
+
+/// A clean hover card for any tree node: path, kind, sizes, modified time and share.
+pub fn node_hover_card(
+    files: &timberstat_filesystem::FileTree,
+    node: NodeId,
+    basis: Basis,
+    p: Palette,
+) -> Div {
+    let Some(entry) = files.node(node) else {
+        return hover_card_body("Unknown item".into(), Vec::new(), p);
+    };
+    let path = files
+        .path_of(node)
+        .map_or_else(String::new, |path| path.display().to_string());
+    let kind = if entry.kind() == timberstat_filesystem::EntryKind::Directory {
+        "Folder"
+    } else {
+        "File"
+    };
+    let bytes = explore::bytes_of(files, node, basis);
+    let mut lines = vec![kind.to_string(), format!("Size: {}", format_bytes(bytes))];
+    if basis == Basis::Allocated {
+        lines.push(format!(
+            "Logical: {}",
+            format_bytes(explore::bytes_of(files, node, Basis::Logical))
+        ));
+    } else if let Some(allocated) = entry.physical_size() {
+        lines.push(format!("On disk: {}", format_bytes(allocated)));
+    }
+    if let Some(modified) = entry.metadata().modified_unix_secs {
+        lines.push(format!(
+            "Modified: {} UTC",
+            crate::tree_model::format_modified(modified)
+        ));
+    }
+    if let Some(parent) = entry.parent() {
+        let whole = explore::bytes_of(files, parent, basis);
+        if whole > 0 {
+            lines.push(format!(
+                "Share: {:.1}% of parent",
+                bytes as f64 * 100.0 / whole as f64
+            ));
+        }
+    }
+    hover_card_body(path, lines, p)
 }

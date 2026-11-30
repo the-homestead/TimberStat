@@ -157,6 +157,8 @@ pub struct Shell {
     focus: NodeId,
     sunburst_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     sunburst_hover: Option<(NodeId, Point<Pixels>)>,
+    /// The node under the pointer in the tree or a graph, and the pointer's window position.
+    node_hover: Option<(NodeId, Point<Pixels>)>,
     /// Keyboard focus handles for treemap tiles and sunburst legend rows.
     item_focus: item_focus::ItemFocus,
     basis: Basis,
@@ -190,6 +192,12 @@ pub struct Shell {
     layout: WorkspaceLayout,
     workspaces: workspace_manager::WorkspaceUi,
     drag_start: Option<DragStart>,
+    /// The widget being moved, its current target, and the pointer's last position.
+    drag_kind: Option<timberstat_core::workspace::WidgetKind>,
+    drag_target: Option<timberstat_core::workspace::WidgetKind>,
+    drag_pos: Point<Pixels>,
+    /// The layout a move will commit on release. `None` for a live resize.
+    pending_move: Option<WorkspaceLayout>,
     workspace_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     widget_rooms: Rc<RefCell<HashMap<timberstat_core::workspace::WidgetKind, (f32, f32)>>>,
     menu_bar: Option<gpui_kit::Entity<gpui_kit::component::menu::AppMenuBar>>,
@@ -323,6 +331,7 @@ impl Shell {
             focus: NodeId::ROOT,
             sunburst_bounds: Rc::new(Cell::new(None)),
             sunburst_hover: None,
+            node_hover: None,
             item_focus: Default::default(),
             basis: Basis::Logical,
             extension_totals: Arc::new(Vec::new()),
@@ -338,6 +347,10 @@ impl Shell {
             layout,
             workspaces,
             drag_start: None,
+            drag_kind: None,
+            drag_target: None,
+            drag_pos: point(px(0.), px(0.)),
+            pending_move: None,
             workspace_bounds: Rc::new(Cell::new(None)),
             widget_rooms: Rc::new(RefCell::new(HashMap::new())),
             menu_bar: None,

@@ -2,7 +2,7 @@
 //! and a folder's circle encloses its children. Hover shows name and size, click selects,
 //! double-click enters a folder, and right-click opens the tile menu.
 
-use gpui_kit::component::{tooltip::Tooltip, *};
+use gpui_kit::component::*;
 use gpui_kit::*;
 use timberstat_filesystem::{EntryKind, FileTree, NodeId};
 
@@ -47,9 +47,16 @@ pub fn circle_page(
     let packed = packing::layout(&top, CIRCLE_RINGS, &children_of);
     let focus_total = explore::bytes_of(files, focus, basis);
 
-    // The board is a square that fits under the breadcrumb and inside the widget's width.
+    // A square packing board beside a ranked rail. Wide widgets use the rail; narrow ones
+    // keep the whole pane for the board.
     let board_h = (look.room.h - CRUMB_PX).max(40.0);
-    let side = board_h.min(look.room.w).max(60.0);
+    let wide = look.room.w >= 560.0;
+    let side = if wide {
+        board_h.min(look.room.w - 240.0)
+    } else {
+        board_h.min(look.room.w)
+    }
+    .max(60.0);
     let mut board = div()
         .relative()
         .w(px(side))
@@ -64,7 +71,6 @@ pub fn circle_page(
         let ctx = CircleCtx {
             files,
             side,
-            focus_total,
             handle: &handle,
             p,
             look: &look,
@@ -72,18 +78,75 @@ pub fn circle_page(
         board = board.child(circle_view(&ctx, circle, index));
     }
 
-    div()
-        .v_flex()
-        .gap_3()
-        .child(breadcrumb(files, focus, handle.clone(), p))
-        .child(board)
+    let mut rail = div().v_flex().flex_1().min_w_0().gap_2().child(
+        div()
+            .text_xs()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(p.muted_foreground)
+            .child("LARGEST HERE"),
+    );
+    for ((node, slot), bytes) in top.iter().take(8) {
+        let name = files
+            .node(*node)
+            .map(|entry| entry.name().to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let share = if focus_total > 0 {
+            *bytes * 100.0 / focus_total as f64
+        } else {
+            0.0
+        };
+        rail = rail.child(
+            div()
+                .v_flex()
+                .gap_1()
+                .child(
+                    div()
+                        .h_flex()
+                        .gap_2()
+                        .items_center()
+                        .child(
+                            div()
+                                .size(px(9.))
+                                .rounded_sm()
+                                .bg(p.chart[*slot % p.chart.len()]),
+                        )
+                        .child(div().flex_1().min_w_0().truncate().text_sm().child(name))
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(p.muted_foreground)
+                                .child(format_bytes(*bytes as u64)),
+                        ),
+                )
+                .child(
+                    div().h(px(3.)).w_full().rounded_sm().bg(p.border).child(
+                        div()
+                            .h_full()
+                            .w(relative((share / 100.0).clamp(0.0, 1.0) as f32))
+                            .rounded_sm()
+                            .bg(p.chart[*slot % p.chart.len()]),
+                    ),
+                ),
+        );
+    }
+
+    let mut page = div().h_flex().gap_3().child(
+        div()
+            .v_flex()
+            .gap_3()
+            .child(breadcrumb(files, focus, handle.clone(), p))
+            .child(board),
+    );
+    if wide {
+        page = page.child(rail);
+    }
+    page
 }
 
 /// What every circle of one packing draws from.
 struct CircleCtx<'a, 'b> {
     files: &'a FileTree,
     side: f32,
-    focus_total: u64,
     handle: &'a Entity<Shell>,
     p: Palette,
     look: &'a Look<'b>,
@@ -97,21 +160,14 @@ fn circle_view(
     packed: &packing::Packed<Item>,
     index: usize,
 ) -> Stateful<Div> {
-    let (files, side, focus_total, handle, p, look) = (
-        ctx.files,
-        ctx.side,
-        ctx.focus_total,
-        ctx.handle,
-        ctx.p,
-        ctx.look,
-    );
+    let (files, side, handle, p, look) = (ctx.files, ctx.side, ctx.handle, ctx.p, ctx.look);
     let (node, slot) = packed.item;
     let circle = packed.circle;
     let r = circle.r as f32;
     let left = ((circle.x - circle.r + 1.0) / 2.0) as f32;
     let top = ((circle.y - circle.r + 1.0) / 2.0) as f32;
     let bytes = explore::bytes_of(files, node, look.basis);
-    let (name, is_dir) = files
+    let (name, _) = files
         .node(node)
         .map(|entry| {
             (
@@ -120,16 +176,7 @@ fn circle_view(
             )
         })
         .unwrap_or_default();
-    let share = if focus_total > 0 {
-        bytes as f64 * 100.0 / focus_total as f64
-    } else {
-        0.0
-    };
-    let tip = format!(
-        "{name}\n{}  ·  {share:.1}% of this folder\n{}",
-        format_bytes(bytes),
-        if is_dir { "Folder" } else { "File" }
-    );
+
     // Deeper circles are more opaque, so each folder reads as a group inside its parent.
     let base = p.chart[slot % p.chart.len()].opacity((0.2 + 0.25 * packed.depth as f32).min(0.9));
     let fill = if look.query.is_active() && !look.query.shows(node) {
@@ -169,9 +216,17 @@ fn circle_view(
                 .child(format!("{name}  {}", format_bytes(bytes))),
         );
     }
-    if look.tooltips {
-        view = view.tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx));
-    }
+    let move_handle = handle.clone();
+    let leave_handle = handle.clone();
+    view = view
+        .on_mouse_move(move |event: &MouseMoveEvent, _, cx| {
+            move_handle.update(cx, |shell, cx| shell.hover_node(node, event.position, cx));
+        })
+        .on_hover(move |hovered: &bool, _, cx| {
+            if !*hovered {
+                leave_handle.update(cx, |shell, cx| shell.leave_node(cx));
+            }
+        });
     let click_handle = handle.clone();
     let menu_handle = handle.clone();
     view.on_click(move |event: &ClickEvent, _, cx| {

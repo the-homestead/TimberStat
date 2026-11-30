@@ -81,14 +81,31 @@ impl Shell {
     }
 
     /// A press on a widget starts a drag from the frame it has now.
-    pub fn begin_widget_drag(&mut self, pos: Point<Pixels>) {
+    pub fn begin_widget_drag(&mut self, kind: WidgetKind, pos: Point<Pixels>) {
         self.drag_start = Some(DragStart {
             pos,
             layout: self.layout.clone(),
         });
+        self.drag_kind = Some(kind);
+        self.drag_target = None;
+        self.drag_pos = pos;
+        self.pending_move = None;
     }
 
-    /// Moves or resizes the dragged widget to follow the pointer.
+    /// The widget under a workspace fraction, excluding the one being dragged.
+    fn target_at(&self, kind: WidgetKind, x: f32, y: f32) -> Option<WidgetKind> {
+        self.layout.widgets.iter().find_map(|placed| {
+            (placed.kind != kind
+                && x >= placed.frame.x
+                && x <= placed.frame.x + placed.frame.w
+                && y >= placed.frame.y
+                && y <= placed.frame.y + placed.frame.h)
+                .then_some(placed.kind)
+        })
+    }
+
+    /// Moves or resizes the dragged widget to follow the pointer. A move previews its target;
+    /// the layout changes once, on release.
     pub fn drag_widget(&mut self, drag: WidgetDrag, pos: Point<Pixels>, cx: &mut Context<Self>) {
         let (Some(start), Some(bounds)) = (self.drag_start.clone(), self.workspace_bounds.get())
         else {
@@ -98,34 +115,50 @@ impl Shell {
         let height = f32::from(bounds.size.height).max(1.);
         let dx = f32::from(pos.x - start.pos.x) / width;
         let dy = f32::from(pos.y - start.pos.y) / height;
-        let layout = match drag.grip {
+        self.drag_pos = pos;
+        match drag.grip {
             Grip::Move => {
-                // Swap with the widget under the pointer.
                 let x = f32::from(pos.x - bounds.origin.x) / width;
                 let y = f32::from(pos.y - bounds.origin.y) / height;
-                timberstat_core::layout_resize::move_widget(&start.layout, drag.kind, x, y)
+                self.drag_target = self.drag_kind.and_then(|kind| self.target_at(kind, x, y));
+                self.pending_move = Some(timberstat_core::layout_resize::move_widget(
+                    &start.layout,
+                    drag.kind,
+                    x,
+                    y,
+                ));
             }
-            Grip::Resize(edges) => timberstat_core::layout_resize::resize_widget(
-                &start.layout,
-                drag.kind,
-                edges,
-                dx,
-                dy,
-                MIN_WIDTH_PX / width,
-                MIN_HEIGHT_PX / height,
-            ),
-        };
-        self.layout = layout;
-        self.layout_dirty = true;
+            Grip::Resize(edges) => {
+                self.drag_target = None;
+                self.pending_move = None;
+                self.layout = timberstat_core::layout_resize::resize_widget(
+                    &start.layout,
+                    drag.kind,
+                    edges,
+                    dx,
+                    dy,
+                    MIN_WIDTH_PX / width,
+                    MIN_HEIGHT_PX / height,
+                );
+                self.layout_dirty = true;
+            }
+        }
         cx.notify();
     }
 
-    /// The pointer was released: the drag is over, so a changed layout is saved.
+    /// The pointer was released: a move commits its previewed swap once, then the layout is saved.
     pub fn finish_widget_drag(&mut self, cx: &mut Context<Self>) {
+        if let Some(layout) = self.pending_move.take() {
+            self.layout = layout;
+            self.layout_dirty = true;
+        }
         self.drag_start = None;
+        self.drag_kind = None;
+        self.drag_target = None;
         if self.layout_dirty {
             self.save_layout(cx);
         }
+        cx.notify();
     }
 
     fn layout_changed(&mut self, cx: &mut Context<Self>) {
@@ -191,7 +224,44 @@ pub(super) fn area(
             cx,
         ));
     }
-    area
+    area.children(drag_preview(shell, p))
+}
+
+/// The card shown under the pointer while a widget move is being previewed.
+fn drag_preview(shell: &Shell, p: Palette) -> Option<Div> {
+    let kind = shell.drag_kind?;
+    let bounds = shell.workspace_bounds.get()?;
+    let local = shell.drag_pos - bounds.origin;
+    let (width, height) = (180., 92.);
+    let x = (f32::from(local.x) + 14.).clamp(0., (f32::from(bounds.size.width) - width).max(0.));
+    let y = (f32::from(local.y) + 14.).clamp(0., (f32::from(bounds.size.height) - height).max(0.));
+    let target = shell.drag_target.map_or_else(
+        || "Drop on a widget to swap".to_string(),
+        |kind| format!("Swap with {}", kind.title()),
+    );
+    Some(
+        div()
+            .absolute()
+            .left(px(x))
+            .top(px(y))
+            .w(px(width))
+            .h(px(height))
+            .p_3()
+            .rounded_md()
+            .border_1()
+            .border_color(p.focus)
+            .bg(p.surface)
+            .shadow_md()
+            .v_flex()
+            .gap_1()
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(kind.title()),
+            )
+            .child(div().text_xs().text_color(p.muted_foreground).child(target)),
+    )
 }
 
 /// One widget: header, body, and the grips around it.
@@ -249,13 +319,17 @@ fn card(
         .overflow_hidden()
         .rounded_md()
         .border_1()
-        .border_color(p.border)
+        .border_color(if shell.drag_target == Some(kind) {
+            p.focus
+        } else {
+            p.border
+        })
         .bg(p.surface)
         // A press anywhere on the widget brings it to the front and starts a drag from here.
         .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, _, cx| {
             press.update(cx, |shell, cx| {
                 shell.raise_widget(kind, cx);
-                shell.begin_widget_drag(event.position);
+                shell.begin_widget_drag(kind, event.position);
             });
         })
         .child(header)
