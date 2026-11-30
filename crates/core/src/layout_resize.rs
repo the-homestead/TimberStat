@@ -9,29 +9,31 @@
 //! - A saved layout that overlaps or has gaps is settled: overlaps are pushed apart, then
 //!   widgets grow into the gaps.
 
+pub use crate::layout_place::{neighbour_of, place_widget, swap_with_neighbour, zone_at};
+
 use crate::workspace::{Edges, Frame, MIN_SIZE, Placement, WidgetKind, WorkspaceLayout};
 
 /// Edges closer than this (as workspace fractions) are the same edge.
-const EPS: f32 = 1e-4;
+pub(crate) const EPS: f32 = 1e-4;
 /// Passes allowed when settling a saved layout, so a cycle cannot run forever.
 const MAX_PASSES: usize = 256;
 
 type Slots = Vec<(WidgetKind, Frame)>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Axis {
+pub(crate) enum Axis {
     X,
     Y,
 }
 
-fn lo(frame: Frame, axis: Axis) -> f32 {
+pub(crate) fn lo(frame: Frame, axis: Axis) -> f32 {
     match axis {
         Axis::X => frame.x,
         Axis::Y => frame.y,
     }
 }
 
-fn hi(frame: Frame, axis: Axis) -> f32 {
+pub(crate) fn hi(frame: Frame, axis: Axis) -> f32 {
     match axis {
         Axis::X => frame.x + frame.w,
         Axis::Y => frame.y + frame.h,
@@ -39,7 +41,7 @@ fn hi(frame: Frame, axis: Axis) -> f32 {
 }
 
 /// Start and end of the frame across `axis` (the other dimension).
-fn cross(frame: Frame, axis: Axis) -> (f32, f32) {
+pub(crate) fn cross(frame: Frame, axis: Axis) -> (f32, f32) {
     match axis {
         Axis::X => (frame.y, frame.y + frame.h),
         Axis::Y => (frame.x, frame.x + frame.w),
@@ -62,7 +64,7 @@ fn with_span(frame: Frame, axis: Axis, start: f32, end: f32) -> Frame {
     }
 }
 
-fn spans_overlap(a: (f32, f32), b: (f32, f32)) -> bool {
+pub(crate) fn spans_overlap(a: (f32, f32), b: (f32, f32)) -> bool {
     a.0 < b.1 - EPS && b.0 < a.1 - EPS
 }
 
@@ -247,6 +249,36 @@ pub fn move_widget(base: &WorkspaceLayout, kind: WidgetKind, x: f32, y: f32) -> 
         }
     }
     out
+}
+
+/// Places `kind` at an empty point, keeping its size, then settles the layout so it stays tiled.
+pub(crate) fn place_empty(
+    base: &WorkspaceLayout,
+    kind: WidgetKind,
+    own: Frame,
+    x: f32,
+    y: f32,
+) -> WorkspaceLayout {
+    // Free placement snaps to a sixteenth of the workspace, so a dropped pane lands on a
+    // repeatable line instead of wherever the pointer happened to be.
+    const GRID: f32 = 1.0 / 16.0;
+    let snap = |value: f32| (value / GRID).round() * GRID;
+    let frame = Frame::new(
+        (snap(x) - own.w / 2.0).clamp(0.0, 1.0 - own.w),
+        (snap(y) - own.h / 2.0).clamp(0.0, 1.0 - own.h),
+        own.w,
+        own.h,
+    );
+    let mut out = base.clone();
+    if let Some(placed) = out.widgets.iter_mut().find(|placed| placed.kind == kind) {
+        placed.frame = frame;
+    }
+    if let Some(settled) = settle(&out) {
+        return settled;
+    }
+    let mut slots = slots_of(&out);
+    fill_gaps(&mut slots);
+    layout_from(&out, &slots)
 }
 
 /// Removes `kind` and gives its space to its neighbours.

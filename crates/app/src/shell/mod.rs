@@ -46,6 +46,7 @@ mod widget_bodies;
 mod widgets;
 mod workspace;
 mod workspace_bar;
+mod workspace_cards;
 mod workspace_manager;
 mod workspace_menu;
 
@@ -195,6 +196,7 @@ pub struct Shell {
     /// The widget being moved, its current target, and the pointer's last position.
     drag_kind: Option<timberstat_core::workspace::WidgetKind>,
     drag_target: Option<timberstat_core::workspace::WidgetKind>,
+    drag_zone: Option<timberstat_core::workspace::DropZone>,
     drag_pos: Point<Pixels>,
     /// The layout a move will commit on release. `None` for a live resize.
     pending_move: Option<WorkspaceLayout>,
@@ -204,6 +206,10 @@ pub struct Shell {
     menu_signature: String,
     palette: palette::PaletteUi,
     layout_dirty: bool,
+    /// Layout states before the last change, for undo.
+    layout_undo: Vec<WorkspaceLayout>,
+    /// A focus handle per widget header, so the keyboard can move widgets.
+    widget_focus: RefCell<HashMap<timberstat_core::workspace::WidgetKind, FocusHandle>>,
     layout_save: Option<Task<()>>,
     selected: Option<NodeId>,
     menu: Option<ContextMenu>,
@@ -349,6 +355,7 @@ impl Shell {
             drag_start: None,
             drag_kind: None,
             drag_target: None,
+            drag_zone: None,
             drag_pos: point(px(0.), px(0.)),
             pending_move: None,
             workspace_bounds: Rc::new(Cell::new(None)),
@@ -357,6 +364,8 @@ impl Shell {
             menu_signature: String::new(),
             palette: palette::PaletteUi::default(),
             layout_dirty: false,
+            layout_undo: Vec::new(),
+            widget_focus: RefCell::new(HashMap::new()),
             layout_save: None,
             selected: None,
             menu: None,

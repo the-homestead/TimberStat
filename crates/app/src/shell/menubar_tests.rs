@@ -74,6 +74,7 @@ fn view_menu_groups_navigation_workspaces_and_widgets(cx: &mut TestAppContext) {
             "Back",
             "Forward",
             "Places…",
+            "Undo layout",
             "Reset layout",
             "Manage workspaces…",
             "Dark theme"

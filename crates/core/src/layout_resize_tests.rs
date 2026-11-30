@@ -1,4 +1,5 @@
 use super::*;
+use crate::workspace::DropZone;
 
 const MIN: f32 = 0.1;
 
@@ -20,6 +21,15 @@ fn frame_of(layout: &WorkspaceLayout, kind: WidgetKind) -> Frame {
 
 fn close(a: f32, b: f32) -> bool {
     (a - b).abs() < 1e-4
+}
+
+/// True when two frames share an edge and overlap along the other axis.
+fn touches(a: Frame, b: Frame) -> bool {
+    let vertical = (a.x + a.w - b.x).abs() < 1e-3 || (b.x + b.w - a.x).abs() < 1e-3;
+    let horizontal = (a.y + a.h - b.y).abs() < 1e-3 || (b.y + b.h - a.y).abs() < 1e-3;
+    let overlap_y = a.y < b.y + b.h - 1e-3 && b.y < a.y + a.h - 1e-3;
+    let overlap_x = a.x < b.x + b.w - 1e-3 && b.x < a.x + a.w - 1e-3;
+    (vertical && overlap_y) || (horizontal && overlap_x)
 }
 
 fn assert_tiled(layout: &WorkspaceLayout) {
@@ -109,6 +119,68 @@ fn moving_swaps_with_the_widget_under_the_pointer() {
 }
 
 #[test]
+fn five_zone_drops_land_beside_the_target_and_stay_tiled() {
+    let base = WorkspaceLayout::default();
+    let cases = [
+        (
+            WidgetKind::Summary,
+            0.45,
+            0.1,
+            DropZone::Left,
+            WidgetKind::Tree,
+        ),
+        (
+            WidgetKind::Summary,
+            0.65,
+            0.1,
+            DropZone::Right,
+            WidgetKind::Extensions,
+        ),
+        (
+            WidgetKind::Treemap,
+            0.5,
+            0.25,
+            DropZone::Top,
+            WidgetKind::Summary,
+        ),
+        (
+            WidgetKind::Treemap,
+            0.7,
+            0.6,
+            DropZone::Bottom,
+            WidgetKind::Sunburst,
+        ),
+    ];
+    for (target, x, y, zone, _neighbour) in cases {
+        assert_eq!(zone_at(frame_of(&base, target), x, y), Some(zone));
+        let out = place_widget(&base, WidgetKind::Pie, x, y);
+        let pie = frame_of(&out, WidgetKind::Pie);
+        let other = frame_of(&out, target);
+        assert!(
+            touches(pie, other),
+            "{zone:?} did not land beside {target:?}: {pie:?} {other:?}"
+        );
+        assert_tiled(&out);
+    }
+    let swapped = place_widget(&base, WidgetKind::Pie, 0.55, 0.1);
+    assert_eq!(
+        frame_of(&swapped, WidgetKind::Pie),
+        frame_of(&base, WidgetKind::Summary)
+    );
+    assert_tiled(&swapped);
+}
+
+#[test]
+fn dropping_on_empty_space_settles_the_layout() {
+    let gapped = layout(&[
+        (WidgetKind::Tree, Frame::new(0.0, 0.0, 0.4, 1.0)),
+        (WidgetKind::Summary, Frame::new(0.6, 0.0, 0.4, 1.0)),
+    ]);
+    let out = place_widget(&gapped, WidgetKind::Tree, 0.5, 0.5);
+    assert_tiled(&out);
+}
+
+#[test]
 fn every_drag_keeps_the_layout_tiled() {
     let base = WorkspaceLayout::default();
     let corner = Edges {
@@ -128,6 +200,7 @@ fn every_drag_keeps_the_layout_tiled() {
             for gy in 0..10 {
                 let (x, y) = (gx as f32 * 0.1 + 0.05, gy as f32 * 0.1 + 0.05);
                 assert_tiled(&move_widget(&base, kind, x, y));
+                assert_tiled(&place_widget(&base, kind, x, y));
             }
         }
     }

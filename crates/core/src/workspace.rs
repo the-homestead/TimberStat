@@ -155,6 +155,28 @@ pub struct Frame {
     pub h: f32,
 }
 
+/// Where a dragged widget is dropped inside the target widget.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DropZone {
+    Left,
+    Right,
+    Top,
+    Bottom,
+    Center,
+}
+
+impl DropZone {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::Top => "top",
+            Self::Bottom => "bottom",
+            Self::Center => "centre",
+        }
+    }
+}
+
 /// Which sides of a frame a resize drag moves. A corner moves two sides.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Edges {

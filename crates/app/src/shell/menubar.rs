@@ -42,6 +42,7 @@ actions!(
         ToggleTimeline,
         ToggleComposition,
         ResetLayout,
+        UndoLayout,
         ManageWorkspaces,
         ToggleDarkTheme,
         OpenSettings,
@@ -238,6 +239,7 @@ fn menus(shell: &Shell, dark: bool) -> Vec<OwnedMenu> {
         MenuItem::submenu(workspaces),
         MenuItem::submenu(widgets_menu(shell)),
         MenuItem::separator(),
+        MenuItem::action("Undo layout", UndoLayout).disabled(shell.layout_undo.is_empty()),
         MenuItem::action("Reset layout", ResetLayout),
         MenuItem::action("Manage workspaces…", ManageWorkspaces),
         MenuItem::separator(),
@@ -437,6 +439,7 @@ pub(super) fn bind(root: Div, cx: &mut Context<Shell>) -> Div {
             s.toggle_widget(WidgetKind::CirclePacking, c)
         }))
         .on_action(cx.listener(|s: &mut Shell, _: &ResetLayout, _, c| s.reset_layout(c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &UndoLayout, _, c| s.undo_layout(c)))
         .on_action(
             cx.listener(|s: &mut Shell, _: &ManageWorkspaces, window, c| {
                 s.open_manage_workspaces(window, c)
