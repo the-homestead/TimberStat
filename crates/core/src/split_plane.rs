@@ -19,6 +19,11 @@ pub enum SplitAxis {
     Y,
 }
 
+/// A widget and the rectangle it fills.
+type Item = (WidgetKind, Frame);
+/// The widgets a cut divides.
+type Items = Vec<Item>;
+
 /// One node of the split tree.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Node {
@@ -93,14 +98,17 @@ fn remove_leaf(node: &Node, kind: WidgetKind) -> Option<Node> {
             second,
         } => {
             let first = remove_leaf(first, kind);
-            match first {
-                Some(first) => Some(Node::Split {
+            let second = remove_leaf(second, kind);
+            match (first, second) {
+                (Some(first), Some(second)) => Some(Node::Split {
                     axis: *axis,
                     ratio: *ratio,
                     first: Box::new(first),
-                    second: second.clone(),
+                    second: Box::new(second),
                 }),
-                None => Some((**second).clone()),
+                // One side lost its only leaf: the survivor takes the whole rectangle.
+                (Some(only), None) | (None, Some(only)) => Some(only),
+                (None, None) => None,
             }
         }
     }
@@ -165,35 +173,43 @@ fn insert_beside(
 }
 
 /// Builds a tree from rectangles by cutting them apart along guillotine lines.
+///
+/// The frames only choose the cuts — the leaves are what matter, because `to_placements`
+/// rebuilds every frame from the tree. So a layout with no clean guillotine cut (a pinwheel,
+/// say) still has to keep every widget: the fallback splits the list in half instead.
 fn build(items: Vec<(WidgetKind, Frame)>, bounds: Frame) -> Node {
     if items.len() == 1 {
         return Node::Leaf(items[0].0);
     }
-    let Some((axis, line, ratio)) = best_cut(&items, bounds) else {
-        // No clean cut exists: fall back to a horizontal cut through the middle.
-        return Node::Split {
-            axis: SplitAxis::Y,
-            ratio: 0.5,
-            first: Box::new(Node::Leaf(items[0].0)),
-            second: Box::new(Node::Leaf(items[1].0)),
-        };
-    };
-    let mut first = Vec::new();
-    let mut second = Vec::new();
-    for (kind, frame) in &items {
-        let centre = match axis {
-            SplitAxis::X => frame.x + frame.w / 2.0,
-            SplitAxis::Y => frame.y + frame.h / 2.0,
-        };
-        if centre < line {
-            first.push((*kind, *frame));
-        } else {
-            second.push((*kind, *frame));
+    let (axis, line, ratio, first, second) = match best_cut(&items, bounds) {
+        Some((axis, line, ratio)) => {
+            let mut first = Vec::new();
+            let mut second = Vec::new();
+            for (kind, frame) in &items {
+                let centre = match axis {
+                    SplitAxis::X => frame.x + frame.w / 2.0,
+                    SplitAxis::Y => frame.y + frame.h / 2.0,
+                };
+                if centre < line {
+                    first.push((*kind, *frame));
+                } else {
+                    second.push((*kind, *frame));
+                }
+            }
+            (axis, line, ratio, first, second)
         }
-    }
-    if first.is_empty() || second.is_empty() {
-        return Node::Leaf(items[0].0);
-    }
+        // No clean cut: keep every widget by halving the list.
+        None => {
+            let (first, second) = halves(&items);
+            (SplitAxis::Y, bounds.y + bounds.h / 2.0, 0.5, first, second)
+        }
+    };
+    // A cut that leaves one side empty would drop widgets; halve the list instead.
+    let (first, second) = if first.is_empty() || second.is_empty() {
+        halves(&items)
+    } else {
+        (first, second)
+    };
     let (first_bounds, second_bounds) = match axis {
         SplitAxis::X => (
             Frame::new(bounds.x, bounds.y, line - bounds.x, bounds.h),
@@ -210,6 +226,12 @@ fn build(items: Vec<(WidgetKind, Frame)>, bounds: Frame) -> Node {
         first: Box::new(build(first, first_bounds)),
         second: Box::new(build(second, second_bounds)),
     }
+}
+
+/// Splits a list into two non-empty halves, keeping the order.
+fn halves(items: &[(WidgetKind, Frame)]) -> (Items, Items) {
+    let middle = items.len() / 2;
+    (items[..middle].to_vec(), items[middle..].to_vec())
 }
 
 /// The clean cut that divides the items most evenly, or `None` when no cut exists.

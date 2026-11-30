@@ -198,6 +198,8 @@ pub struct Shell {
     drag_target: Option<timberstat_core::workspace::WidgetKind>,
     drag_zone: Option<timberstat_core::workspace::DropZone>,
     drag_pos: Point<Pixels>,
+    /// True once the pointer has actually moved, so a plain click shows no preview.
+    drag_moved: bool,
     /// The layout a move will commit on release. `None` for a live resize.
     pending_move: Option<WorkspaceLayout>,
     workspace_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
@@ -357,6 +359,7 @@ impl Shell {
             drag_target: None,
             drag_zone: None,
             drag_pos: point(px(0.), px(0.)),
+            drag_moved: false,
             pending_move: None,
             workspace_bounds: Rc::new(Cell::new(None)),
             widget_rooms: Rc::new(RefCell::new(HashMap::new())),

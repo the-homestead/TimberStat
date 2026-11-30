@@ -132,7 +132,7 @@ pub(super) fn card(
         card = card.child(grip);
     }
     // The dragged widget lifts off the plane while it moves.
-    if shell.drag_kind == Some(kind) {
+    if shell.drag_moved && shell.drag_kind == Some(kind) {
         card = card.shadow_md();
     }
     card = card.children(drop_zones(shell, kind, p));
@@ -150,7 +150,7 @@ pub(super) fn card(
 
 /// The five drop zones drawn over the target while a move is previewed.
 fn drop_zones(shell: &Shell, kind: WidgetKind, p: Palette) -> Option<Div> {
-    if shell.drag_target != Some(kind) {
+    if !shell.drag_moved || shell.drag_target != Some(kind) {
         return None;
     }
     let active = shell.drag_zone;

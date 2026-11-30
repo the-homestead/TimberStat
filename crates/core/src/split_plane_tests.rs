@@ -55,6 +55,48 @@ fn splitting_a_pane_keeps_the_workspace_tiled_and_puts_the_widget_beside_it() {
 }
 
 #[test]
+fn no_drop_ever_duplicates_a_widget() {
+    let base = default_layout();
+    for dragged in WidgetKind::ALL {
+        if base.frame(dragged).is_none() {
+            continue;
+        }
+        for target in WidgetKind::ALL {
+            if dragged == target || base.frame(target).is_none() {
+                continue;
+            }
+            for zone in [
+                DropZone::Left,
+                DropZone::Right,
+                DropZone::Top,
+                DropZone::Bottom,
+            ] {
+                let mut tree = SplitTree::from_placements(&base.widgets).expect("a tree");
+                assert!(
+                    tree.split_pane(dragged, target, zone),
+                    "{dragged:?} onto {target:?} {zone:?} failed: {:?}",
+                    tree.to_placements()
+                );
+                let out = tree.to_placements();
+                assert_eq!(
+                    out.len(),
+                    base.widgets.len(),
+                    "{dragged:?} onto {target:?} {zone:?} changed the widget count"
+                );
+                let mut kinds: Vec<WidgetKind> = out.iter().map(|placed| placed.kind).collect();
+                kinds.sort_by_key(|kind| kind.name());
+                let mut unique = kinds.clone();
+                unique.dedup();
+                assert_eq!(
+                    kinds, unique,
+                    "{dragged:?} onto {target:?} {zone:?} duplicated a widget"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn the_vacated_pane_collapses_into_its_sibling() {
     let base = default_layout();
     let mut tree = SplitTree::from_placements(&base.widgets).expect("a tree");

@@ -120,9 +120,16 @@ impl Shell {
         true
     }
 
+    /// The widget the drag preview is showing, if a drag is really in progress.
+    pub(super) fn drag_preview_visible(&self) -> Option<WidgetKind> {
+        if !self.drag_moved {
+            return None;
+        }
+        self.drag_kind
+    }
+
     /// A press on a widget starts a drag from the frame it has now.
     pub fn begin_widget_drag(&mut self, kind: WidgetKind, pos: Point<Pixels>) {
-        self.push_layout_undo();
         self.drag_start = Some(DragStart {
             pos,
             layout: self.layout.clone(),
@@ -131,6 +138,7 @@ impl Shell {
         self.drag_target = None;
         self.drag_zone = None;
         self.drag_pos = pos;
+        self.drag_moved = false;
         self.pending_move = None;
     }
 
@@ -157,6 +165,14 @@ impl Shell {
         let height = f32::from(bounds.size.height).max(1.);
         let dx = f32::from(pos.x - start.pos.x) / width;
         let dy = f32::from(pos.y - start.pos.y) / height;
+        // A press that never moves is a click, not a drag: no preview, no drop zones.
+        if (f32::from(pos.x - start.pos.x).abs() >= 3.
+            || f32::from(pos.y - start.pos.y).abs() >= 3.)
+            && !self.drag_moved
+        {
+            self.drag_moved = true;
+            self.push_layout_undo();
+        }
         self.drag_pos = pos;
         match drag.grip {
             Grip::Move => {
@@ -203,6 +219,7 @@ impl Shell {
         self.drag_kind = None;
         self.drag_target = None;
         self.drag_zone = None;
+        self.drag_moved = false;
         if self.layout_dirty {
             self.save_layout(cx);
         }
@@ -229,6 +246,7 @@ pub(super) fn area(
     let bounds_cell = shell.workspace_bounds.clone();
     let drag_handle = handle.clone();
     let release_handle = handle.clone();
+    let release_out_handle = handle.clone();
     let mut area = div()
         .id("workspace")
         .relative()
@@ -250,6 +268,11 @@ pub(super) fn area(
         })
         .on_mouse_up(MouseButton::Left, move |_, _, cx| {
             release_handle.update(cx, |shell, cx| shell.finish_widget_drag(cx));
+        })
+        // A drag can end outside the workspace — over the menu bar or outside the window.
+        // Without this the drag state survives, and the preview card stays on screen.
+        .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
+            release_out_handle.update(cx, |shell, cx| shell.finish_widget_drag(cx));
         });
 
     if shell.layout.widgets.is_empty() {
@@ -278,7 +301,7 @@ pub(super) fn area(
 
 /// The card shown under the pointer while a widget move is being previewed.
 fn drag_preview(shell: &Shell, p: Palette) -> Option<Div> {
-    let kind = shell.drag_kind?;
+    let kind = shell.drag_preview_visible()?;
     let bounds = shell.workspace_bounds.get()?;
     let local = shell.drag_pos - bounds.origin;
     let (width, height) = (150., 68.);
@@ -318,3 +341,7 @@ fn drag_preview(shell: &Shell, p: Palette) -> Option<Div> {
 
 /// Space between neighbouring widgets, in pixels.
 pub(super) const WIDGET_GAP: f32 = 2.0;
+
+#[cfg(test)]
+#[path = "workspace_tests.rs"]
+mod tests;
