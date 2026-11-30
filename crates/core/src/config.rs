@@ -116,6 +116,19 @@ pub struct AppConfig {
     /// theme's own accent. A value that is not a six-digit hex colour is ignored.
     #[serde(default)]
     pub accent_color: Option<String>,
+    /// The theme family the picker selected, such as `ghibli` or `catppuccin-mocha`. `None`
+    /// keeps the application's own look.
+    #[serde(default)]
+    pub theme_family: Option<String>,
+    /// A Catppuccin accent, such as `mauve`. Only Catppuccin flavours use it.
+    #[serde(default)]
+    pub theme_accent: Option<String>,
+    /// A primary-colour preset for the shadcn families, such as `teal`.
+    #[serde(default)]
+    pub theme_primary: Option<String>,
+    /// Corner radius in pixels, from 0 to 32. `None` keeps the theme's own radius.
+    #[serde(default)]
+    pub theme_radius: Option<u8>,
     /// Keyboard shortcuts by command id, such as `"find_files": "ctrl-f"`. An id listed here
     /// replaces its default key; an empty string removes the key. See the app's keymap.
     #[serde(default)]
@@ -226,6 +239,10 @@ impl Default for AppConfig {
             exclude_paths: Vec::new(),
             tree_column_widths: default_tree_column_widths(),
             accent_color: None,
+            theme_family: None,
+            theme_accent: None,
+            theme_primary: None,
+            theme_radius: None,
             shortcuts: Default::default(),
             saved_searches: Vec::new(),
             search_history: Vec::new(),
@@ -484,6 +501,17 @@ pub fn store_reduced_motion(path: &Path, reduced: bool) -> Result<(), ConfigErro
 pub fn store_theme_preference(path: &Path, theme: ThemePreference) -> Result<(), ConfigError> {
     let mut config = layered_load(path, None)?;
     config.theme = theme;
+    save_to(path, &config)
+}
+
+/// Saves the theme picker's selection. Reads the file without environment overrides, replaces
+/// only the theme entries, and saves, so a one-run override is never written.
+pub fn store_theme_selection(
+    path: &Path,
+    selection: &crate::theme_selection::ThemeSelection,
+) -> Result<(), ConfigError> {
+    let mut config = layered_load(path, None)?;
+    selection.write_config(&mut config);
     save_to(path, &config)
 }
 

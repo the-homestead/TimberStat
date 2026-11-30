@@ -318,6 +318,7 @@ impl Shell {
                         ),
                     ),
                 ]),
+                super::settings_theme::themes_page(shell.clone()),
                 SettingPage::new("Shortcuts")
                     .description("Change, remove or restore keys. Changes save immediately.")
                     .groups(vec![SettingGroup::new().title("Key bindings").item(

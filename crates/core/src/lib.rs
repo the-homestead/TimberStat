@@ -15,6 +15,8 @@ pub mod relayout;
 pub mod scan_mode;
 pub mod scan_snapshots;
 pub mod split_plane;
+pub mod theme_palette;
+pub mod theme_selection;
 pub mod timing;
 pub mod tween;
 pub mod view_depth;

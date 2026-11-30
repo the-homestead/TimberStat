@@ -64,7 +64,8 @@ impl Shell {
 
     fn apply_reloaded_config(&mut self, config: AppConfig, cx: &mut Context<Self>) {
         tracing::info!("config.json changed on disk; applying it");
-        crate::theme::apply_theme(config.theme, config.accent_rgb(), cx);
+        let selection = timberstat_core::theme_selection::ThemeSelection::from_config(&config);
+        crate::theme::apply_theme(config.theme, &selection, config.accent_rgb(), cx);
         self.ui_scale = config::clamp_ui_scale(config.ui_scale);
         self.exclude_extensions = config.exclude_extensions;
         self.exclude_paths = config.exclude_paths;

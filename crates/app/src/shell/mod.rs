@@ -35,6 +35,7 @@ mod scan_io;
 mod scanning;
 mod search_tools;
 mod settings;
+mod settings_theme;
 mod shortcuts;
 mod toolbar;
 mod tools;
