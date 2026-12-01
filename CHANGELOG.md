@@ -3,13 +3,154 @@
 All notable changes to TimberStat are documented here. This file is generated from
 Conventional Commits by git-cliff on each release; do not edit it by hand.
 
+## [Unreleased]
+
+### Added
+
+- **tree columns:** Column resize via drag handles and width persistence to config.json (2ab728c)
+- **ui:** Group View menu into category submenus (67bf1dc)
+- **settings:** Enlarge dialog and embed keybind editor (2aef25b)
+- **ntfs:** Keep MFT timestamps and attributes (5c64a0f)
+- **ui:** Preview widget moves and fill chart space (733fdd0)
+- **workspace:** Split-plane layout with five-zone drops (8ca6b1b)
+- **theme:** Palette picker in settings with 30-token palettes (509fb3f)
+- **theme:** Mirror the web customizer's 25-token palette (1ed57b6)
+- **workspace:** Add a widget from the View menu (fc4ab63)
+
+### Fixed
+
+- **tree:** Resize columns through GPUI drag events (4035c9d)
+- **ui:** Keep hover cards and context menus on screen (34d12d8)
+- **settings:** Give shortcut editor full width (d4473a2)
+- **workspace:** Clear the drag state and stop the split tree dropping panes (77a35ab)
+- **theme:** Apply the corner radius across the app (698e4a6)
+
+## [0.2.0] - 2026-11-29
+
+### Added
+
+- **app:** Right-click menu uses gpui-kit's PopupMenu (43d0c35)
+- **dev-storage:** Add review-only developer analysis (acfabd6)
+- **scan-history:** Atomic, versioned scan persistence (Plan 14) (e197e08)
+- **scan-comparison:** Add scan diffs and growth trends (a28a80e)
+- **export:** Add CSV and JSON scan exports (e293195)
+- **cli:** Add headless scan and analysis commands (bae18e1)
+- **app:** Add searchable command palette (a552170)
+- **platform:** Linux paths for shell labels, mount discovery and tests (Plan 17) (09aa2b2)
+- **app:** Menu bar in a gpui-kit TitleBar, Settings component, compact menus (2ac8ff7)
+- **app:** Settings is a gpui-kit modal dialog; menus gain file, search and exit items (be0cd64)
+- **app:** Workspaces move to the bottom status bar (79bcf64)
+- **scan:** Skip System Volume Information; shared timer lines for CLI and GUI (a5abc46)
+- **scan:** Auto scan mode picks the file table for spinning hard disks (dd80aea)
+- **diskprobe:** Native spinning-disk check replaces the PowerShell probe (a629edc)
+- **fast:** One elevated helper per app run, requests through a per-run folder (4b0c614)
+- **palette:** Visualize, switch workspace and toggle panels act directly (76c3072)
+- **app:** Scan comparison widget with snapshots, change highlights and growth trend (123515a)
+- **duplicates:** File compare, duplicate folders, on-disk reclaim (f7405a9)
+- **core:** Archive.preferred_handler config key (per-user) (07679a7)
+- **files:** Sortable columns, modified and extension columns, hidden toggle, type icons, lazy folders, refresh keeps view (90594bd)
+- **fileops:** Change attributes, create symlinks and .lnk shortcuts (398ef7d)
+- **core:** Portable mode keeps config, logs and fast-scan files beside the exe (e1040b3)
+- **perf:** Benchmark suite, synthetic datasets and memory sampling (366cd95)
+- **app:** Save the open scan and reopen saved scans (Plan 14) (bdb8368)
+- **archive:** Wire archive crate into the app and CLI, add archive browser (8de9157)
+- **app:** Export and import scans from the File menu and palette (dfd2350)
+- **workspace:** Developer storage analysis preset and widget (76dba30)
+- **scanner:** Extension exclusion, pause/resume, multi-root merge, subtree refresh (5262ab4)
+- **app:** Sunburst depth, zoom, clickable breadcrumb, refresh and CSV export (fa1b97a)
+- **shell:** Add compare mode and shared graph colours (182f568)
+- **fileops:** Create folder and file, duplicate, keep-times copy (5feae55)
+- **fileops:** In-memory tree sync for create and duplicate (ad2b88d)
+- **app:** File menu: copy name, relative path, metadata, open, create, duplicate, cut/paste (9d047a0)
+- Wire rescued live charts, chart layouts and scanner work into main (ca96cd8)
+- Connect pause, exclusions, multi-root and folder rescan through the engine; fix menu actions (e86ce56)
+- **hashing:** CRC32, XXH3, MD5, SHA-1, SHA-256, SHA-512 and BLAKE3 with GNU, BSD and SFV manifests (1494ff0)
+- **fileops:** Restore items from the Recycle Bin (26cd99b)
+- **ui:** Keyboard focus, shortcuts, high-contrast theme and accent (744aa82)
+- **archive:** Overwrite policy, zip-slip refusal, create refuses existing archives; CLI create/add (3d10cf9)
+- **cli:** Hash any algorithm on files and folders; manifest create and verify (e0d6adf)
+- **app:** Properties with checksums, manifests, archive extract/add, Recycle Bin restore (fb35374)
+- **search:** Regex and checksum terms, saved searches and history (9bf5375)
+- **app:** Multi-select, back/forward, bookmarks and recent folders, drag to move (aff8dfe)
+- **app:** Age heatmap, modification timeline and storage composition widgets (4707c09)
+- **app:** Live config reload, theme choice, reduced motion, keyboard treemap (77c068c)
+- **app:** Colour the treemap by kind or age; full keyboard control with a shortcut editor (eec6114)
+- **treemap:** Readable grouped tiles, cushion shading, wheel zoom, free space block (96ad6ec)
+- **treemap:** Draw every file to full depth; colour files by type, opaque folders by role (bf283f4)
+
+### Fixed
+
+- **app:** Anchor the View menu to the window's top-right (cb4d86c)
+- **archive:** Resolve split imports and visibility; fmt (c652008)
+- **app:** Menu bar is gpui-kit's AppMenuBar inside TitleBar, menus use actions (223a140)
+- **app:** Reload the menu bar after the frame, not during render (543749b)
+- **app:** Settings and workspace panels close on outside press, not a full-window layer (22a0f30)
+- **app:** A drive's disk check counts as busy, so a second click cannot start a scan (59aaa81)
+- **app:** Show the disk-type check as its own scan phase (462205a)
+- **app:** A finished disk check no longer blocks the scan it was for (ddd6df7)
+- **fast:** Helper writes the summary and folder tree as one result file (174428f)
+- **scanner:** Bound the generic walk's job and result queues (e5e51f6)
+- **integrate:** Perf reads method from tree provenance; restore level() test helper after merge (6310405)
+- **scan-history:** Saved scans load back intact; rebuild tree from a scan (Plan 14) (616c810)
+- **app:** Walk reads method from tree provenance (report has no method) (b1467c0)
+- **archive:** Honour selection, password flow, tar and parser fixes (92ff651)
+- **security:** Cap handler output, skip relative PATH entries, diskprobe doc comment (5190ce0)
+- **treemap:** Fold tiny items, no gaps, merged folder chains, tooltip stays on the board (dfe39f3)
+
+### Performance
+
+- Bulk Windows folder listing, off-thread analyses, fast top-N (40cce29)
+- **treemap:** Legend reads the kinds worked out at layout (c4c27db)
+
+### Changed
+
+- [**breaking**] Rename all crates hmstd-* to timberstat-* (ab2b112)
+- **archive:** Split handler detection out of handler.rs (500-line rule) (0377f5e)
+- **engine:** One shared scan and duplicate engine for the CLI and the GUI (3ebc78b)
+- **scan:** Unify method and provenance (b32bcb2)
+
+### Documentation
+
+- **security:** Add SECURITY.md and security review record (26c7f59)
+- **bench:** BENCHMARKS.md with measured results and method (703f256)
+- **archive:** Declare disabled-row fallback for missing external archiver (290b38a)
+- Roadmap status, decisions and performance targets; security re-review (6af92ee)
+
+### Tests
+
+- **scale:** Measure Node size and 1M-entry roll-up and compare (fa72d04)
+- **app:** Pin the Files tree preview's worst-case row count (d8fbede)
+- **core:** Snapshot dir check ignores case; directories lowercases the app name on Linux (1c0f43b)
+- **engine:** Prune test uses relative paths so exclusions match on Linux (0ac2549)
+
+### Build and CI
+
+- Report line coverage with cargo-llvm-cov (38a1709)
+
+### Maintenance
+
+- **cli:** Lock timberstat-core dependency for timing lines (9e9fc8b)
+- Version 0.2.0 (49d73be)
+
+### P5.2
+
+- Add hmstd-archive crate for archive management (list, test, extract, create, add via installed handlers) (64ac742)
+
+### P5.3
+
+- Add review-only storage insights (9d102d7)
+
+### Style
+
+- Cargo fmt on treemap (98cb772)
+
 ## [0.1.0] - 2026-11-26
 
 ### Added
 
 - Add GPUI shell and versioned configuration (Phase 1) (aa20e9f)
 - Add filesystem model, scanner, and volume scanning in the app (6a24f1c)
-- Add NTFS MFT reader (timberstat-ntfs) and name unreadable paths (7d8af64)
+- Add NTFS MFT reader (hmstd-ntfs) and name unreadable paths (7d8af64)
 - Fast NTFS scan in the window, redesigned layout (665b444)
 - Walk progress and partial-result alert, using GPUI Kit components (0556406)
 - Fast scan progress bar, and open the window at normal size (510def6)
