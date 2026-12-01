@@ -1,6 +1,6 @@
 //! The Themes page: the palettes the app can wear, their colors and their corners.
 //!
-//! One grid of theme tiles (the application look, the shadcn families, then Catppuccin
+//! One grid of theme tiles (the shadcn families, the Neutral default first, then Catppuccin
 //! flavours). Then ONE color section whose contents follow the chosen theme:
 //! a Catppuccin flavour offers its own accent swatches; a shadcn family offers its primary
 //! presets; picking no theme leaves a hint. A corner-radius row follows. Every tile is live:
@@ -42,7 +42,7 @@ pub(super) fn themes_page(shell: Entity<Shell>) -> SettingPage {
 }
 
 /// The color a token carries: the palette's own, or the live theme's when there is no palette
-/// (the "Application" tile).
+/// (the Application look with no family chosen).
 fn token_colour(token: Token, palette: Option<Palette>, cx: &App) -> Hsla {
     match palette {
         Some(palette) => rgba(palette.get(token)).into(),
@@ -57,29 +57,20 @@ fn token_colour(token: Token, palette: Option<Palette>, cx: &App) -> Hsla {
     }
 }
 
-/// The palette picker grid: the application look, the shadcn families, then Catppuccin.
+/// The palette picker grid: the shadcn families (Neutral first), then Catppuccin.
 fn palette_grid(_shell: &Entity<Shell>, cx: &App) -> AnyElement {
     let selection = crate::theme::current_selection(cx);
-    let active_family = selection.family.clone();
 
     let mut tiles: Vec<AnyElement> = Vec::new();
 
-    // The "keep the application look" tile.
-    tiles.push(theme_tile(
-        "theme-default".into(),
-        "Application",
-        None,
-        active_family.is_none(),
-        ThemeSelection::default(),
-        cx,
-    ));
-
     // Shadcn families: one tile each, in the mode the family ships (dark families show dark).
+    // Neutral is the application default, so it is also the active tile when no family is set.
     for family in theme_palette::FAMILIES.iter() {
         let family = *family;
         let dark = family.dark.is_dark();
         let palette = if dark { family.dark } else { family.light };
-        let is_active = selection.family.as_deref() == Some(family.id);
+        let is_default = family.id == theme_palette::DEFAULT_FAMILY && selection.family.is_none();
+        let is_active = is_default || selection.family.as_deref() == Some(family.id);
 
         tiles.push(theme_tile(
             format!("family-{}{}", family.id, family.label).into(),

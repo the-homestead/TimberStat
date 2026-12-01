@@ -159,6 +159,9 @@ include!("theme_palette_data.rs");
 /// The prefix a Catppuccin theme id carries, as in `catppuccin-mocha`.
 const CATPPUCCIN_PREFIX: &str = "catppuccin-";
 
+/// The family the app uses when none is chosen. It is the look the app has by default.
+pub const DEFAULT_FAMILY: &str = "neutral";
+
 /// The family `id` names, or `None` when it is not one.
 pub fn family(id: &str) -> Option<&'static ThemeFamily> {
     FAMILIES.iter().find(|family| family.id == id)
