@@ -33,6 +33,9 @@ Get the latest build from [Releases](https://github.com/the-homestead/TimberStat
 | `TimberStat-<version>-windows-x64-portable.zip` | Portable `timberstat.exe`, no install. |
 | `TimberStat-<version>-linux-x64.AppImage` / `.deb` / `-portable.tar.gz` | Linux x64, best effort. |
 
+The Windows app updates itself: it offers newer releases from the footer and installs them when you
+confirm.
+
 Official releases come from version tags. A rolling **beta** pre-release is rebuilt after
 every change to `main` that passes CI. Check downloads against `SHA256SUMS.txt`.
 
@@ -72,7 +75,20 @@ every change to `main` that passes CI. Check downloads against `SHA256SUMS.txt`.
   rescans. Press **?** for every key, and change any of them there.
 - **Honest totals.** Folders that cannot be read are listed, and totals are marked *partial*
   instead of looking complete.
-- Light and dark theme, adjustable UI scale.
+- **Insights.** Review-only cleanup candidates, each with its reason, size and risk. Developer
+  storage (build output, package caches, toolchains) is detected and sized. Nothing is deleted
+  from this view.
+- **Saved scans.** Save a scan and reopen it later from Scan history. Import or export a scan as
+  JSON or CSV.
+- **Compare scans.** Diff two saved scans: what grew, shrank, was added or removed, with size
+  changes and growth trends.
+- **Updates (Windows).** At launch, TimberStat checks GitHub for a newer stable release. A footer
+  entry offers it. Confirming downloads the installer, checks it against `SHA256SUMS.txt`,
+  installs it and restarts.
+- **Command line.** `timberstat-cli` scans, lists large files, hashes, finds duplicates and
+  compares scans without opening the window. See [Command line](#command-line).
+- **Themes.** Light, dark, high-contrast and colour palettes, an accent colour, a corner radius
+  setting, and adjustable UI scale.
 
 ## Search
 
@@ -102,6 +118,28 @@ NOT attr:hidden (dup:yes)      not hidden, and part of a duplicate group
 
 Spaces mean AND. `OR`, `NOT` (or `!`) and parentheses work as you'd expect.
 
+## Command line
+
+`timberstat-cli` runs the same scanner, duplicate search, export and comparison code as the app,
+without a window. Progress goes to stderr and data goes to stdout, or to `--out`.
+
+```text
+timberstat-cli scan <path>... [--format json|csv] [--out <file>] [--overwrite]
+timberstat-cli large <path> --top <N>
+timberstat-cli hash <file|folder> [--algorithm sha256,blake3]
+timberstat-cli dupes <path> [--format json|csv] [--out <file>]
+timberstat-cli compare <scanA.json|scanA.tscan> <scanB.json|scanB.tscan>
+timberstat-cli profile run <inventory|large-files|duplicates> <path>
+timberstat-cli manifest create|verify ...
+timberstat-cli archive handlers|list|test|extract|create|add ...
+```
+
+`scan`, `large` and `dupes` take `--exclude-ext` and `--exclude` (repeatable). Hash algorithms:
+crc32, xxh3, md5, sha1, sha256, sha512, blake3 (the default). Exit codes: 0 success, 1 failure,
+2 usage, 3 partial result, 130 cancelled.
+
+Run it from a checkout with `cargo run --release -p timberstat-cli -- <command>`.
+
 ## Build from source
 
 Needs Rust 1.95 or newer. On Linux, also the GPUI libraries:
@@ -119,7 +157,11 @@ Checks CI runs on every change:
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
+cargo deny check licenses
 ```
+
+CI also builds with Rust 1.95 (the declared minimum), runs the tests on Windows and Ubuntu, and
+publishes a coverage report.
 
 Installers are built with cargo-packager; see [RELEASE.md](RELEASE.md).
 
@@ -152,13 +194,25 @@ Keyboard: Tab moves through the treemap tiles and the sunburst legend rows. Ente
 
 | Path | Purpose |
 |---|---|
-| `crates/app` | Desktop app (GPUI + GPUI Kit) |
-| `crates/scanner`, `crates/ntfs` | Folder walk and NTFS master file table reader |
+| `crates/app` | Desktop app (GPUI + GPUI Kit): window, widgets, dialogs, updates |
+| `crates/cli` | `timberstat-cli`, the command line |
+| `crates/engine` | Scan planning, walks, MFT reads and duplicate search, shared by the app and the CLI |
+| `crates/scanner` | Folder walk |
+| `crates/ntfs` | NTFS master file table reader (Fast NTFS) |
+| `crates/diskprobe` | The one place that calls Windows directly: drive type and elevated launch |
 | `crates/filesystem` | Scanned tree and size roll-up |
 | `crates/search` | Query language |
 | `crates/duplicates` | Duplicate detection |
+| `crates/hashing` | File and folder checksums and manifests |
 | `crates/fileops` | Delete, copy, move and rename |
+| `crates/archive` | List, test, extract, create and add archives through installed handlers |
+| `crates/export` | CSV and versioned JSON exports |
+| `crates/scan-history` | Atomic, versioned scan storage |
+| `crates/scan-comparison` | Scan diffs, size changes and growth trends |
+| `crates/storage-insights` | Review-only cleanup candidates |
+| `crates/dev-storage` | Developer storage detection and sizing |
 | `crates/core` | Configuration, logging, shared types |
+| `crates/perf` | Benchmark suite, not shipped |
 | `docs/` | Architecture, research and plans |
 
 ## License
