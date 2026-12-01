@@ -18,6 +18,8 @@ allow = [
     "0BSD",
     "MPL-2.0",
     "LGPL-2.1-or-later",
+    # Mozilla's CA bundle, pulled in by the update check's TLS stack (webpki-roots).
+    "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.8
 
