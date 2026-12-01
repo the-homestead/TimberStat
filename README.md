@@ -16,7 +16,7 @@ pie chart, find duplicate files, and delete, move, copy or rename right from the
 Written in Rust with [GPUI](https://www.gpui.rs/) and [GPUI Kit](https://gpui-kit.com/).
 
 <p align="center">
-  <img src="./assets/readme/treemap.webp" width="100%" alt="TimberStat after scanning a 224 GiB game folder: folder tree, summary, and a treemap of its contents beside them.">
+  <img src="./assets/readme/treemap-c.webp" width="100%" alt="TimberStat after scanning C: (8.5 million files, 1.3 TiB): folder tree, summary, and a treemap of the drive.">
 </p>
 
 > **Early beta.** Windows is the main platform. Linux builds are best effort. Builds are not
