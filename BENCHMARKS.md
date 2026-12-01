@@ -141,7 +141,7 @@ the numbers above from memory: copy them from the new `summary.json`.
 
 Each item below is not measured yet. No number is claimed for any of them.
 
-| Plan §18 item | State |
+| Item | State |
 |---|---|
 | Cold-cache runs | Not run. Needs a documented cache flush or reboot. Every run here is warm. |
 | NTFS MFT scanner vs generic | Not run. The MFT path needs an elevated session and is not wired to this harness. |

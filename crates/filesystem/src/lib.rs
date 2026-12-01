@@ -1,4 +1,4 @@
-//! Authoritative in-memory filesystem model (ARCHITECTURE §3, Plan §5).
+//! Authoritative in-memory filesystem model.
 //!
 //! The scanner fills this model once; every view (tree, treemap, search, exports)
 //! reads it. Nothing here depends on GPUI, on a platform API, or on the scanner.

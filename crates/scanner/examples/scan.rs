@@ -1,6 +1,6 @@
 //! Headless scan of one directory: `cargo run -p timberstat-scanner --example scan -- <path>`.
 //!
-//! Development aid for Phase 2. The CLI (Phase 7) will supersede it.
+//! Development aid. The timberstat-cli crate supersedes it.
 
 use std::{path::PathBuf, time::Instant};
 

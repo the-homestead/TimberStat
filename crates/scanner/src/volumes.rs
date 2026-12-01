@@ -9,7 +9,7 @@ pub trait VolumeEnumerator {
 ///
 /// Windows: probes drive letters `A:`–`Z:`. Probing an empty removable drive can
 /// make Windows show a "no disk" prompt; a `GetLogicalDrives` bitmask avoids that
-/// and is planned with the Windows platform crate (Phase 3).
+/// and belongs with the Windows platform code.
 ///
 /// Linux: mount points from `/proc/self/mountinfo`, deduplicated, without kernel pseudo
 /// filesystems (proc, sysfs, cgroup, ...). See `mounts_from_mountinfo`.

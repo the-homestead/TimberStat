@@ -88,7 +88,7 @@ comparisons within one session only.
 
 ## Not yet measured
 
-The Plan §18 list has items that no benchmark here covers yet: treemap and radial
+The items below are not covered by any benchmark here yet: treemap and radial
 generation, rendering, search latency, hash throughput, file-operation throughput, UI
 responsiveness, and the NTFS MFT scanner against the generic one (the MFT path needs an
 elevated session and is not run). `BENCHMARKS.md` lists them as not measured.

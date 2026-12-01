@@ -1,4 +1,4 @@
-//! Filesystem scanning for TimberStat (Plan §4, Phase 2).
+//! Filesystem scanning for TimberStat.
 //!
 //! Scanning reads metadata only, never file contents. It never follows symlinks
 //! or junctions. Hard links are charged physically once per file identity.
@@ -26,7 +26,7 @@ use std::path::Path;
 
 /// A way of producing a [`FileTree`](timberstat_filesystem::FileTree) from a directory.
 ///
-/// Phase 2 provides [`GenericScanner`]. The NTFS fast path (Phase 3) implements
+/// [`GenericScanner`] is the portable implementation. The NTFS fast path implements
 /// the same trait and reports its own [`ScanMethod`].
 pub trait FileSystemScanner {
     fn method(&self) -> ScanMethod;

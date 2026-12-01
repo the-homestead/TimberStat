@@ -1,4 +1,4 @@
-//! Platform facts the shell shows to the user (Plan §17).
+//! Platform facts the shell shows to the user.
 //!
 //! Windows wording is unchanged. Linux names the freedesktop or XDG equivalent, or says that a
 //! feature is unavailable and why. Nothing here changes what the code does; the scan and file

@@ -72,7 +72,7 @@ Open items for this surface are tracked as F-01 to F-04 in the review record.
 
 - **Current status.** `timberstat-archive` is a library crate. No other crate in this workspace
   depends on it, so the shipped app does not run archive handlers yet. The points below apply before
-  archive features (Plan section 9) are wired in.
+  archive features are wired in.
 - **How it runs tools.** Archive work calls external programs (7-Zip family, tar/bsdtar, unzip,
   UnRAR) with an argument vector. No shell string is built.
 - **Path safety is delegated.** TimberStat does not validate archive entry paths before or after

@@ -353,7 +353,7 @@ fn notes(query: &Query, hash_note: Option<&str>, p: Palette) -> Option<Div> {
 }
 
 /// Logical or on-disk sizes. On-disk is disabled, with the reason in its tooltip, when the
-/// scan did not record allocated sizes (Plan §17: reduced functions are shown).
+/// scan did not record allocated sizes.
 fn basis(shell: &Shell, handle: Entity<Shell>) -> ButtonGroup {
     let available = shell.tree.as_deref().is_some_and(explore::allocated_known);
     let current = shell.basis;
