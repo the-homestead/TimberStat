@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./assets/readme/treemap.webp" width="100%" alt="TimberStat: see where your disk space went, then clean it up. A treemap of a 224 GiB game folder, with the folder tree beside it.">
+  <img src="./assets/readme/hero.svg" width="100%" alt="TimberStat: see where your disk space went, then clean it up. A treemap of a real 1.2 TiB C: drive scan.">
 </p>
 
 <p align="center">
@@ -16,7 +16,7 @@ pie chart, find duplicate files, and delete, move, copy or rename right from the
 Written in Rust with [GPUI](https://www.gpui.rs/) and [GPUI Kit](https://gpui-kit.com/).
 
 <p align="center">
-  <img src="./assets/readme/screenshot.png" width="100%" alt="TimberStat after scanning C: (7,176,706 files, 1.2 TiB): folder tree, summary, extensions, treemap, sunburst, pie chart and duplicates widgets tiled in one window.">
+  <img src="./assets/readme/treemap.webp" width="100%" alt="TimberStat after scanning a 224 GiB game folder: folder tree, summary, and a treemap of its contents beside them.">
 </p>
 
 > **Early beta.** Windows is the main platform. Linux builds are best effort. Builds are not
