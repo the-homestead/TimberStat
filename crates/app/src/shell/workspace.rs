@@ -62,6 +62,17 @@ impl Shell {
         self.layout_changed(cx);
     }
 
+    /// Adds a hidden widget, choosing a sensible visible one when the workspace is empty.
+    /// Used by the Add Widget menu item; the workspace should never stay blank by accident.
+    pub fn add_widget(&mut self, cx: &mut Context<Self>) {
+        let kind = WidgetKind::ALL
+            .into_iter()
+            .find(|kind| !self.layout.is_shown(*kind))
+            .unwrap_or(WidgetKind::Tree);
+        self.layout.show(kind);
+        self.layout_changed(cx);
+    }
+
     /// Hides a widget from its close control.
     pub fn hide_widget(&mut self, kind: WidgetKind, cx: &mut Context<Self>) {
         if self.layout.hide(kind) {

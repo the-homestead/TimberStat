@@ -76,6 +76,7 @@ actions!(
         DepthLess,
         DepthMore,
         ZoomReset,
+        AddWidget,
         MenuSection,
         Quit
     ]
@@ -193,6 +194,8 @@ fn widgets_menu(shell: &Shell) -> Menu {
     items.push(MenuItem::separator());
     items.push(section("Insights"));
     items.extend(insights.into_iter().map(|kind| widget_item(shell, kind)));
+    items.push(MenuItem::separator());
+    items.push(MenuItem::action("Add Widget", AddWidget));
     Menu {
         name: "Widgets".into(),
         items,
@@ -361,6 +364,7 @@ pub(super) fn bind(root: Div, cx: &mut Context<Shell>) -> Div {
         .on_action(cx.listener(|s: &mut Shell, _: &DepthLess, _, c| s.zoom_by(-1, c)))
         .on_action(cx.listener(|s: &mut Shell, _: &DepthMore, _, c| s.zoom_by(1, c)))
         .on_action(cx.listener(|s: &mut Shell, _: &ZoomReset, _, c| s.reset_zoom(c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &AddWidget, _, c| s.add_widget(c)))
         .on_action(cx.listener(|s: &mut Shell, _: &OpenLogFolder, _, _| {
             if let Err(error) = crate::open::open_folder(&s.log_dir) {
                 tracing::error!(%error, "could not open the log folder");

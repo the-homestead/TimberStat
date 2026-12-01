@@ -121,6 +121,8 @@ fn widget_menu_uses_titles_and_category_labels(cx: &mut TestAppContext) {
             } => Some(name.clone()),
             _ => None,
         })
+        // The trailing "Add Widget" command is not a widget of its own.
+        .filter(|name| name != "Add Widget")
         .collect();
     let mut expected: Vec<String> = WidgetKind::ALL
         .into_iter()
