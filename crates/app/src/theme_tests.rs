@@ -18,7 +18,7 @@ fn no_family_leaves_the_theme_alone() {
 /// palette, so with no family picked the picker changed nothing at all.
 #[gpui_kit::test]
 fn the_radius_applies_without_a_theme_family(cx: &mut TestAppContext) {
-    cx.update(|cx| gpui_kit::init(cx));
+    cx.update(gpui_kit::init);
     let selection = ThemeSelection {
         radius: Some(12),
         ..ThemeSelection::default()
@@ -32,7 +32,7 @@ fn the_radius_applies_without_a_theme_family(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_radius_applies_with_a_theme_family(cx: &mut TestAppContext) {
-    cx.update(|cx| gpui_kit::init(cx));
+    cx.update(gpui_kit::init);
     let selection = ThemeSelection {
         family: Some("ghibli".into()),
         radius: Some(4),
@@ -47,7 +47,7 @@ fn the_radius_applies_with_a_theme_family(cx: &mut TestAppContext) {
 /// Zero is a real choice — square corners — and must survive the palette's own radius.
 #[gpui_kit::test]
 fn a_zero_radius_survives_a_theme_family(cx: &mut TestAppContext) {
-    cx.update(|cx| gpui_kit::init(cx));
+    cx.update(gpui_kit::init);
     let selection = ThemeSelection {
         family: Some("ghibli".into()),
         radius: Some(0),
@@ -61,7 +61,7 @@ fn a_zero_radius_survives_a_theme_family(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 fn the_selection_is_remembered_for_the_picker(cx: &mut TestAppContext) {
-    cx.update(|cx| gpui_kit::init(cx));
+    cx.update(gpui_kit::init);
     let selection = ThemeSelection {
         family: Some("catppuccin-mocha".into()),
         accent: Some("mauve".into()),

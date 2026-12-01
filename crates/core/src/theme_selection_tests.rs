@@ -108,9 +108,11 @@ fn the_users_own_colour_wins_over_a_preset() {
 
 #[test]
 fn an_unknown_family_falls_back_to_no_theme() {
-    let mut config = AppConfig::default();
-    config.theme_family = Some("from-a-newer-build".into());
-    config.theme_radius = Some(99);
+    let config = AppConfig {
+        theme_family: Some("from-a-newer-build".into()),
+        theme_radius: Some(99),
+        ..AppConfig::default()
+    };
     let selection = ThemeSelection::from_config(&config);
     assert_eq!(selection.family, None);
     assert_eq!(selection.radius, None, "an out-of-range radius is dropped");

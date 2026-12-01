@@ -7,6 +7,10 @@ on:
   # Release and beta builds run the same checks first.
   workflow_call:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
 
