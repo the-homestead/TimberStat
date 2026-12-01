@@ -9,7 +9,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use gpui_kit::component::{scroll::ScrollbarMode, *};
-use gpui_kit::*;
+use gpui_kit::{App, Global, Hsla, SharedString, Window, WindowAppearance, px, rgb};
 use timberstat_core::config::{self, ThemePreference};
 use timberstat_core::theme_palette::{Palette, Token};
 use timberstat_core::theme_selection::ThemeSelection;
@@ -74,6 +74,10 @@ pub fn apply_theme(
     } else if let Some(theme) = &resolved {
         apply_palette(theme.palette, cx);
     }
+    // The radius is independent of the palette: it has to apply to the Application look too,
+    // which carries no palette to set it. Without this the radius picker did nothing until a
+    // family was chosen.
+    apply_radius(selection.radius, cx);
     // The user's own colour wins over the palette's, as it does on the web.
     if let Some(parts) = accent {
         apply_accent(parts, high_contrast, cx);
@@ -130,6 +134,7 @@ pub fn current_accent(cx: &App) -> Option<(u8, u8, u8)> {
     cx.try_global::<Accent>().copied().unwrap_or_default().0
 }
 
+/// The derived tokens global.
 /// Applies and persists a custom accent. `None` restores the theme's own accent.
 pub fn set_accent_color(accent: Option<(u8, u8, u8)>, cx: &mut App) {
     let preference = current_preference(cx);
@@ -196,56 +201,84 @@ fn system_is_dark(cx: &App) -> bool {
 }
 
 /// Paints a generated palette over gpui-kit's theme, including the corner radius.
+///
+/// The palette is turned into a [`ThemeConfig`] whose colours mirror the web customizer's
+/// 25-token CSS variables, and `apply_config` installs it and switches mode in one step.
 fn apply_palette(palette: Palette, cx: &mut App) {
-    Theme::update(cx, |theme| {
-        paint_palette(&mut theme.colors, palette);
-        // Controls sit two pixels tighter than cards, as on the web.
-        theme.radius = px((palette.radius - 2.0).max(0.0));
-        theme.radius_lg = px(palette.radius);
-    });
+    // Eight hex digits, so a translucent token keeps its alpha. Dropping the alpha turned
+    // `rgb(255 255 255 / 10%)` borders into solid white ones.
+    let hex = |t: Token| -> SharedString { SharedString::from(format!("#{:08x}", palette.get(t))) };
+
+    // Base colour tokens that ThemeConfigColors recognises.
+    let mut colors = gpui_kit::component::theme::ThemeConfigColors::default();
+    colors.background = Some(hex(Token::Background));
+    colors.foreground = Some(hex(Token::Foreground));
+    colors.border = Some(hex(Token::Border));
+    colors.input = Some(hex(Token::Input));
+    colors.ring = Some(hex(Token::Ring));
+    colors.primary = Some(hex(Token::Primary));
+    colors.primary_foreground = Some(hex(Token::PrimaryForeground));
+    colors.secondary = Some(hex(Token::Secondary));
+    colors.secondary_foreground = Some(hex(Token::SecondaryForeground));
+    colors.muted = Some(hex(Token::Muted));
+    colors.muted_foreground = Some(hex(Token::MutedForeground));
+    colors.accent = Some(hex(Token::Accent));
+    colors.accent_foreground = Some(hex(Token::AccentForeground));
+    colors.list = Some(hex(Token::Card));
+    colors.list_hover = Some(hex(Token::Accent));
+    colors.link = Some(hex(Token::Primary));
+    colors.caret = Some(hex(Token::Primary));
+
+    // Buttons: primary button uses foreground as primary, background as primary_foreground.
+    colors.button_primary = Some(hex(Token::Foreground));
+    colors.button_primary_foreground = Some(hex(Token::Background));
+    colors.button_primary_hover = Some(hex(Token::Foreground));
+    colors.button_primary_active = Some(hex(Token::Foreground));
+
+    // Scrollbars: transparent track, muted thumb that darkens on hover.
+    colors.scrollbar = Some(SharedString::from("#00000000")); // transparent
+    colors.scrollbar_thumb = Some(hex(Token::MutedForeground));
+    colors.scrollbar_thumb_hover = Some(hex(Token::Accent));
+
+    // Radius and fonts follow the source's defaults.
+    let radius = if palette.radius < 1.0 {
+        10.0
+    } else {
+        palette.radius
+    };
+    let mut config = ThemeConfig::default();
+    config.is_default = false;
+    config.name = SharedString::from("default");
+    config.mode = if palette.is_dark() {
+        ThemeMode::Dark
+    } else {
+        ThemeMode::Light
+    };
+    config.font_size = None;
+    config.font_family = Some(SharedString::from("SANS"));
+    config.mono_font_family = Some(SharedString::from("MONO"));
+    config.mono_font_size = None;
+    config.radius = Some(radius as usize);
+    config.radius_lg = Some(radius as usize);
+    config.window_radius = Some(0);
+    config.shadow = Some(false);
+    config.colors = colors;
+
+    // Install the config and switch mode in one step.
+    Theme::update(cx, |theme| theme.apply_config(&Rc::new(config)));
 }
 
-/// Copies a palette's colours into gpui-kit's colour slots.
-fn paint_palette(colors: &mut gpui_kit::component::theme::ThemeColor, palette: Palette) {
-    let paint = |token: Token| -> Hsla { rgba(palette.get(token)).into() };
-    {
-        colors.background = paint(Token::Background);
-        colors.foreground = paint(Token::Foreground);
-        colors.border = paint(Token::Border);
-        colors.input = paint(Token::Input);
-        colors.ring = paint(Token::Ring);
-        colors.primary = paint(Token::Primary);
-        colors.primary_foreground = paint(Token::PrimaryForeground);
-        colors.primary_hover = colors.primary.opacity(0.9);
-        colors.primary_active = colors.primary.opacity(0.8);
-        colors.secondary = paint(Token::Secondary);
-        colors.secondary_foreground = paint(Token::SecondaryForeground);
-        colors.muted = paint(Token::Muted);
-        colors.muted_foreground = paint(Token::MutedForeground);
-        colors.accent = paint(Token::Accent);
-        colors.accent_foreground = paint(Token::AccentForeground);
-        colors.danger = paint(Token::Destructive);
-        colors.popover = paint(Token::Popover);
-        colors.popover_foreground = paint(Token::PopoverForeground);
-        // Lists and cards share the card colour; a hovered row takes the accent.
-        colors.list = paint(Token::Card);
-        colors.list_hover = paint(Token::Accent);
-        colors.selection = colors.primary.opacity(0.3);
-        colors.link = colors.primary;
-        colors.caret = colors.primary;
-        colors.chart_1 = paint(Token::Chart1);
-        colors.chart_2 = paint(Token::Chart2);
-        colors.chart_3 = paint(Token::Chart3);
-        colors.chart_4 = paint(Token::Chart4);
-        colors.chart_5 = paint(Token::Chart5);
-        colors.sidebar = paint(Token::Sidebar);
-        colors.sidebar_foreground = paint(Token::SidebarForeground);
-        colors.sidebar_primary = paint(Token::SidebarPrimary);
-        colors.sidebar_primary_foreground = paint(Token::SidebarPrimaryForeground);
-        colors.sidebar_accent = paint(Token::SidebarAccent);
-        colors.sidebar_accent_foreground = paint(Token::SidebarAccentForeground);
-        colors.sidebar_border = paint(Token::SidebarBorder);
-    }
+/// Applies the corner radius on its own, so the picker's radius works with the Application
+/// look (which has no palette to carry it). `None` keeps whatever radius is already in force.
+fn apply_radius(radius: Option<u8>, cx: &mut App) {
+    let Some(radius) = radius else {
+        return;
+    };
+    let radius = px(f32::from(radius));
+    Theme::update(cx, |theme| {
+        theme.radius = radius;
+        theme.radius_lg = radius;
+    });
 }
 
 /// Solid, high-contrast colours: black surfaces, white text, a visible border on every control,

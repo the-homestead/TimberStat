@@ -1,59 +1,55 @@
 #!/usr/bin/env python3
-"""Generate TimberStat's theme palettes from the web UI's CSS.
+"""Generate TimberStat's theme palettes from Homestead's web UI CSS.
 
-The CSS in `@homestead/ui` is the source of truth for the palettes: the nine
-shadcn families in light and dark, the four Catppuccin flavours with their
-accents, and the primary-colour overrides. This script reads it and writes
-`crates/core/src/theme_palette_data.rs`, so the desktop app offers the same
-palettes as the web's theme customizer.
+This is a faithful port of `crates/homestead-desktop/build.rs` in the Homestead
+source tree: the same 25 tokens, the same oklch/hsl conversion, the same
+fallback cascade, the same sources. The web's theme CSS is the single source of
+truth, so the desktop app offers exactly the web customizer's palettes.
 
-Run it after a colour changes on the web:
+    python3 tools/generate_theme_palettes.py
 
-    python3 tools/generate_theme_palettes.py --styles A:/Homestead/source/packages/ui/src/styles
+Writes `crates/core/src/theme_palette_data.rs`.
 """
 
 from __future__ import annotations
 
-import argparse
 import math
 import sys
 from pathlib import Path
 
-# The colour tokens, in the order the Rust `Token` enum stores them.
+UI = Path("A:/Homestead/source/packages/ui/src")
+OUT = Path(__file__).resolve().parent.parent / "crates/core/src/theme_palette_data.rs"
+
+# Colour tokens copied from each theme block, in `Palette` field order.
 TOKENS = [
     "background",
     "foreground",
     "card",
-    "card_foreground",
+    "card-foreground",
     "popover",
-    "popover_foreground",
+    "popover-foreground",
     "primary",
-    "primary_foreground",
+    "primary-foreground",
     "secondary",
-    "secondary_foreground",
+    "secondary-foreground",
     "muted",
-    "muted_foreground",
+    "muted-foreground",
     "accent",
-    "accent_foreground",
+    "accent-foreground",
     "destructive",
     "border",
     "input",
     "ring",
-    "chart_1",
-    "chart_2",
-    "chart_3",
-    "chart_4",
-    "chart_5",
     "sidebar",
-    "sidebar_foreground",
-    "sidebar_primary",
-    "sidebar_primary_foreground",
-    "sidebar_accent",
-    "sidebar_accent_foreground",
-    "sidebar_border",
+    "sidebar-foreground",
+    "sidebar-primary",
+    "sidebar-primary-foreground",
+    "sidebar-accent",
+    "sidebar-accent-foreground",
+    "sidebar-border",
 ]
 
-# Theme id, CSS file, and the class prefix its light and dark blocks use.
+# Theme id, CSS file, class prefix.
 SHADCN = [
     ("neutral", "shadcn-neutral.css", "neutral"),
     ("slate", "shadcn-slate.css", "slate"),
@@ -61,7 +57,6 @@ SHADCN = [
     ("zinc", "shadcn-zinc.css", "zinc"),
     ("gray", "shadcn-gray.css", "gray"),
     ("ghibli", "shadcn-ghibli-studio.css", "ghibli"),
-    ("neo-brutalism", "shadcn-neo-brutalism.css", "neo-brutalism"),
     ("summer", "shadcn-summer.css", "summer"),
     ("sunset-horizon", "shadcn-sunset-horizon.css", "sunset"),
 ]
@@ -84,240 +79,216 @@ ACCENTS = [
     "yellow",
 ]
 
-# The primary-colour overrides from the web's theme customizer.
-PRIMARIES = [
-    ("teal", "Teal", 0x0D9488, 0xFFFFFF, 0x0D9488),
-    ("violet", "Violet", 0x7C3AED, 0xFFFFFF, 0x7C3AED),
-    ("emerald", "Emerald", 0x059669, 0xFFFFFF, 0x059669),
-    ("amber", "Amber", 0xD97706, 0xFFFFFF, 0xD97706),
-    ("rose", "Rose", 0xE11D48, 0xFFFFFF, 0xE11D48),
-]
-
 
 def read(path: Path) -> str:
+    if not path.is_file():
+        sys.exit(f"missing {path}")
     return path.read_text(encoding="utf-8")
 
 
-def block(css: str, selector: str) -> str:
-    """The body of the rule whose selector is exactly `selector`."""
+def block(css: str, selector: str) -> str | None:
+    """The body of the rule whose selector is exactly `selector`, at line start."""
     opening = f"{selector} {{"
-    from_index = 0
+    start = 0
     while True:
-        at = css.find(opening, from_index)
+        at = css.find(opening, start)
         if at < 0:
-            raise SystemExit(f"no `{selector}` block")
+            return None
         if at == 0 or css[at - 1] == "\n":
-            start = at + len(opening)
-            end = css.find("}", start)
-            return css[start:end]
-        from_index = at + len(opening)
+            body = at + len(opening)
+            end = css.find("}", body)
+            return css[body:end]
+        start = at + len(opening)
 
 
 def declaration(rules: str, name: str) -> str | None:
-    """The value of `--name:` inside a block."""
+    """The value of `--name:` inside a block, without a comment or `!important`."""
     key = f"--{name}:"
     for line in rules.splitlines():
         line = line.strip()
         if line.startswith(key):
-            value = line[len(key) :].split("/*")[0].strip()
-            if value.endswith(";"):
-                value = value[:-1].strip()
-            if value.endswith("!important"):
-                value = value[: -len("!important")].strip()
-            return value
+            value = line[len(key):].split("/*")[0]
+            return value.strip().rstrip(";").strip().removesuffix("!important").strip()
     return None
 
 
+def length(value: str) -> float:
+    if value.endswith("rem"):
+        return float(value[:-3].strip()) * 16.0
+    return float(value.strip().removesuffix("px").strip())
+
+
+def byte(channel: float) -> int:
+    return round(max(0.0, min(1.0, channel)) * 255.0)
+
+
+def oklch_to_srgb(lightness: float, chroma: float, hue: float) -> list[int]:
+    green_red = chroma * math.cos(math.radians(hue))
+    blue_yellow = chroma * math.sin(math.radians(hue))
+    long = (lightness + 0.396_337_777_4 * green_red + 0.215_803_757_3 * blue_yellow) ** 3
+    medium = (lightness - 0.105_561_345_8 * green_red - 0.063_854_172_8 * blue_yellow) ** 3
+    short = (lightness - 0.089_484_177_5 * green_red - 1.291_485_548 * blue_yellow) ** 3
+    linear = [
+        4.076_741_662_1 * long - 3.307_711_591_3 * medium + 0.230_969_929_2 * short,
+        -1.268_438_004_6 * long + 2.609_757_401_1 * medium - 0.341_319_396_5 * short,
+        -0.004_196_086_3 * long - 0.703_418_614_7 * medium + 1.707_614_701 * short,
+    ]
+    out = []
+    for channel in linear:
+        channel = max(0.0, min(1.0, channel))
+        out.append(byte(12.92 * channel if channel <= 0.003_130_8 else 1.055 * channel ** (1 / 2.4) - 0.055))
+    return out
+
+
+def hsl_to_srgb(hue: float, saturation: float, lightness: float) -> list[int]:
+    amplitude = saturation * min(lightness, 1.0 - lightness)
+    out = []
+    for offset in (0.0, 8.0, 4.0):
+        position = (offset + hue / 30.0) % 12.0
+        value = lightness - amplitude * max(-1.0, min(1.0, min(position - 3.0, 9.0 - position)))
+        out.append(byte(value))
+    return out
+
+
 def fraction(value: str) -> float:
-    value = value.strip()
     if value.endswith("%"):
         return float(value[:-1]) / 100.0
     return float(value)
 
 
-def channel(value: float) -> int:
-    return int(round(max(0.0, min(1.0, value)) * 255.0))
-
-
-def oklch_to_srgb(lightness: float, chroma: float, hue: float) -> tuple[int, int, int]:
-    """OKLCH to sRGB through OKLab and LMS (Björn Ottosson's matrices)."""
-    green_red = chroma * math.cos(math.radians(hue))
-    blue_yellow = chroma * math.sin(math.radians(hue))
-    long_ = (lightness + 0.396_337_777_4 * green_red + 0.215_803_757_3 * blue_yellow) ** 3
-    medium = (lightness - 0.105_561_345_8 * green_red - 0.063_854_172_8 * blue_yellow) ** 3
-    short = (lightness - 0.089_484_177_5 * green_red - 1.291_485_548 * blue_yellow) ** 3
-    linear = [
-        4.076_741_662_1 * long_ - 3.307_711_591_3 * medium + 2.309_234_929_2 * short,
-        -1.268_438_004_6 * long_ + 2.609_757_401_1 * medium - 0.341_319_396_5 * short,
-        -0.004_196_086_3 * long_ - 0.703_418_614_7 * medium + 1.707_614_701 * short,
-    ]
-
-    def gamma(value: float) -> int:
-        value = max(0.0, min(1.0, value))
-        if value <= 0.003_130_8:
-            return channel(12.92 * value)
-        return channel(1.055 * (value ** (1 / 2.4)) - 0.055)
-
-    return (gamma(linear[0]), gamma(linear[1]), gamma(linear[2]))
-
-
-def hsl_to_srgb(hue: float, saturation: float, lightness: float) -> tuple[int, int, int]:
-    amplitude = saturation * min(lightness, 1.0 - lightness)
-    out = []
-    for offset in (0.0, 8.0, 4.0):
-        position = (offset + hue / 30.0) % 12.0
-        value = lightness - amplitude * max(-1.0, min(1.0, position - 3.0, 9.0 - position))
-        out.append(channel(value))
-    return (out[0], out[1], out[2])
-
-
-def parse_color(value: str) -> tuple[int, int, int, int]:
-    """An `oklch(...)` or `hsl(...)` colour as RGBA bytes."""
-    value = value.strip()
+def color(value: str) -> list[int]:
+    """`oklch(L C H [/ A])` or `hsl(H S% L% [/ A])` as 8-bit RGBA."""
     if not value.endswith(")"):
-        raise SystemExit(f"`{value}` is not a colour")
+        raise ValueError(value)
     function, inner = value[:-1].split("(", 1)
     if "/" in inner:
         channels, alpha = inner.split("/", 1)
-        alpha_value = fraction(alpha)
+        alpha = fraction(alpha.strip())
     else:
-        channels, alpha_value = inner, 1.0
+        channels, alpha = inner, 1.0
     parts = channels.split()
-    if len(parts) < 3:
-        raise SystemExit(f"`{value}` has too few channels")
     first, second, third = parts[0], parts[1], parts[2]
-    if function.strip() == "oklch":
-        red, green, blue = oklch_to_srgb(
-            fraction(first), float(second), float(third)
-        )
-    elif function.strip() == "hsl":
-        red, green, blue = hsl_to_srgb(
-            float(first.rstrip("deg")), fraction(second), fraction(third)
+    function = function.strip()
+    if function == "oklch":
+        rgb = oklch_to_srgb(fraction(first), float(second), float(third))
+    elif function == "hsl":
+        rgb = hsl_to_srgb(
+            float(first.removesuffix("deg")),
+            float(second.removesuffix("%")) / 100.0,
+            float(third.removesuffix("%")) / 100.0,
         )
     else:
-        raise SystemExit(f"`{value}` uses an unsupported colour function")
-    return (red, green, blue, channel(alpha_value))
+        raise ValueError(value)
+    return rgb + [byte(alpha)]
 
 
-def length(value: str) -> float:
-    """A CSS length in pixels. `rem` is 16 pixels, as on the web."""
-    value = value.strip()
-    if value.endswith("rem"):
-        return float(value[:-3].strip()) * 16.0
-    return float(value.removesuffix("px").strip())
+def hex_(value: str) -> str:
+    red, green, blue, alpha = color(value)
+    return f"0x{red:02x}{green:02x}{blue:02x}{alpha:02x}"
 
 
-def palette(rules: str, fallback: str, source: str) -> tuple[list[int], float]:
-    """A `Palette`'s tokens for one CSS block, falling back to the base theme."""
-    values = []
+def palette(rules: str, fallback: str, file: str) -> str:
+    parts = []
     for token in TOKENS:
-        # The CSS names its tokens with hyphens: `--card-foreground`, `--chart-1`.
-        name = token.replace("_", "-")
-        raw = declaration(rules, name) or declaration(fallback, name)
-        if raw is None:
-            raise SystemExit(f"`--{name}` is missing from {source}")
-        red, green, blue, alpha = parse_color(raw)
-        values.append((red << 24) | (green << 16) | (blue << 8) | alpha)
-    raw_radius = declaration(rules, "radius") or declaration(fallback, "radius")
-    radius = length(raw_radius) if raw_radius else 10.0
-    return (values, radius)
+        value = declaration(rules, token) or declaration(fallback, token)
+        if value is None:
+            sys.exit(f"`--{token}` is missing from {file} and from the base theme")
+        parts.append(hex_(value))
+    radius = declaration(rules, "radius") or declaration(fallback, "radius")
+    radius = length(radius) if radius else 10.0
+    return f"Palette {{ tokens: [{', '.join(parts)}], radius: {radius!r} }}"
 
 
-def rust_palette(values: list[int], radius: float) -> str:
-    tokens = ", ".join(f"0x{value:08x}" for value in values)
-    return f"Palette {{ tokens: [{tokens}], radius: {radius:.1f} }}"
+def primary_overrides(constants: str) -> list[tuple[str, str, str, str, str]]:
+    start = constants.find("THEME_PRIMARY_PALETTES = [")
+    if start < 0:
+        sys.exit("no THEME_PRIMARY_PALETTES in constants.ts")
+    rest = constants[start:]
+    end = rest.find("] as const")
+    if end < 0:
+        sys.exit("THEME_PRIMARY_PALETTES is not closed")
+    out = []
+    for obj in rest[:end].split("{")[1:]:
+
+        def field(name: str) -> str | None:
+            key = f"{name}: '"
+            at = obj.find(key)
+            if at < 0:
+                return None
+            from_ = at + len(key)
+            to = obj.find("'", from_)
+            return obj[from_:to]
+
+        values = (field("id"), field("label"), field("primary"), field("primaryForeground"), field("ring"))
+        if all(values):
+            out.append(values)
+    return out
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--styles",
-        default="A:/Homestead/source/packages/ui/src/styles",
-        help="the folder holding global/shadcn.css and themes/",
-    )
-    parser.add_argument(
-        "--out",
-        default="crates/core/src/theme_palette_data.rs",
-        help="the Rust file to write",
-    )
-    args = parser.parse_args()
+def title(text: str) -> str:
+    return " ".join(word.capitalize() for word in text.replace("-", " ").split())
 
-    styles = Path(args.styles)
-    if not styles.is_dir():
-        raise SystemExit(f"`{styles}` is not a folder")
 
-    base_css = read(styles / "global" / "shadcn.css")
+def main() -> None:
+    base_css = read(UI / "styles/global/shadcn.css")
     light_base = block(base_css, ":root")
     dark_base = block(base_css, ".dark")
+    if light_base is None or dark_base is None:
+        sys.exit("no `:root`/`.dark` block in shadcn.css")
 
-    lines = [
-        "// Generated by tools/generate_theme_palettes.py from the web UI's CSS. Do not edit.",
+    out = [
+        "// Generated by tools/generate_theme_palettes.py from Homestead's web UI CSS.",
         "//",
-        "// Run the script again after a colour changes on the web.",
+        "// The same 25 tokens, conversion and sources as the source tree's build.rs.",
         "",
         "pub const FAMILIES: &[ThemeFamily] = &[",
     ]
-    for theme_id, file_name, prefix in SHADCN:
-        css = read(styles / "themes" / file_name)
-        light = palette(block(css, f".{prefix}-base"), light_base, file_name)
-        dark = palette(block(css, f".{prefix}-dark"), dark_base, file_name)
-        label = theme_id.replace("-", " ").title()
-        lines.append(
-            "    ThemeFamily {"
-            f' id: "{theme_id}", label: "{label}",'
-            f" light: {rust_palette(*light)}, dark: {rust_palette(*dark)}"
-            " },"
+    for ident, file, cls in SHADCN:
+        css = read(UI / "styles/themes" / file)
+        light = block(css, f".{cls}-base")
+        dark = block(css, f".{cls}-dark")
+        if light is None or dark is None:
+            sys.exit(f"no `.{cls}-base`/`.{cls}-dark` block in {file}")
+        out.append(
+            f'    ThemeFamily {{ id: "{ident}", label: "{title(ident)}", '
+            f"light: {palette(light, light_base, file)}, dark: {palette(dark, dark_base, file)} }},"
         )
-    lines.append("];")
-    lines.append("")
+    out.append("];")
+    out.append("")
 
-    catppuccin_css = read(styles / "themes" / "catppuccin.css")
-    lines.append("pub const CATPPUCCIN: &[CatppuccinFlavor] = &[")
+    catppuccin = read(UI / "styles/themes/catppuccin.css")
+    out.append("pub const CATPPUCCIN: &[CatppuccinFlavor] = &[")
     for flavor in FLAVORS:
-        base = palette(
-            block(catppuccin_css, f".{flavor}-base"),
-            light_base if flavor == "latte" else dark_base,
-            "catppuccin.css",
-        )
+        base = block(catppuccin, f".{flavor}-base")
+        if base is None:
+            sys.exit(f"no `.{flavor}-base` block in catppuccin.css")
+        fallback = light_base if flavor == "latte" else dark_base
         accents = []
         for accent in ACCENTS:
-            rules = block(catppuccin_css, f".{flavor}-{accent}")
-            raw = declaration(rules, "primary")
-            if raw is None:
-                raise SystemExit(f"`.{flavor}-{accent}` has no `--primary`")
-            red, green, blue, alpha = parse_color(raw)
-            accents.append((accent, (red << 24) | (green << 16) | (blue << 8) | alpha))
-        accent_text = ", ".join(
-            f'("{name}", 0x{value:08x})' for name, value in accents
+            rules = block(catppuccin, f".{flavor}-{accent}")
+            value = declaration(rules, "primary") if rules else None
+            if value is None:
+                sys.exit(f"`.{flavor}-{accent}` has no `--primary`")
+            accents.append(f'("{accent}", {hex_(value)})')
+        out.append(
+            f'    CatppuccinFlavor {{ id: "{flavor}", label: "{title(flavor)}", '
+            f"base: {palette(base, fallback, 'catppuccin.css')}, accents: &[{', '.join(accents)}] }},"
         )
-        lines.append(
-            "    CatppuccinFlavor {"
-            f' id: "{flavor}", label: "{flavor.title()}",'
-            f" base: {rust_palette(*base)},"
-            f" accents: &[{accent_text}]"
-            " },"
-        )
-    lines.append("];")
-    lines.append("")
+    out.append("];")
+    out.append("")
 
-    lines.append("pub const PRIMARIES: &[PrimaryOverride] = &[")
-    for theme_id, label, primary, foreground, ring in PRIMARIES:
-        lines.append(
-            "    PrimaryOverride {"
-            f' id: "{theme_id}", label: "{label}",'
-            f" primary: 0x{primary:08x}, primary_foreground: 0x{foreground:08x},"
-            f" ring: 0x{ring:08x}"
-            " },"
+    constants = read(UI / "components/themes/constants.ts")
+    out.append("pub const PRIMARIES: &[PrimaryOverride] = &[")
+    for ident, label, primary, foreground, ring in primary_overrides(constants):
+        out.append(
+            f'    PrimaryOverride {{ id: "{ident}", label: "{label}", '
+            f"primary: {hex_(primary)}, primary_foreground: {hex_(foreground)}, ring: {hex_(ring)} }},"
         )
-    lines.append("];")
-    lines.append("")
+    out.append("];")
 
-    out = Path(args.out)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text("\n".join(lines), encoding="utf-8")
-    print(f"wrote {out} ({len(SHADCN)} families, {len(FLAVORS)} flavours)")
-    return 0
+    OUT.write_text("\n".join(out) + "\n", encoding="utf-8")
+    print(f"wrote {OUT}: {len(SHADCN)} families, {len(FLAVORS)} flavours, {len(ACCENTS)} accents each")
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

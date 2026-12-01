@@ -12,7 +12,6 @@ fn every_family_ships_a_light_and_a_dark_palette() {
             "zinc",
             "gray",
             "ghibli",
-            "neo-brutalism",
             "summer",
             "sunset-horizon",
         ]

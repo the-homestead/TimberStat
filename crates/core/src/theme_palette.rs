@@ -1,8 +1,8 @@
 //! The colour palettes the theme picker offers, generated from the web UI's CSS.
 //!
-//! A [`Palette`] is 30 colour tokens as `0xRRGGBBAA` plus a corner radius in pixels. The
-//! tokens follow the web's custom properties: the shadcn set (`--background`, `--primary`,
-//! `--sidebar-*` …) and the five chart colours. [`FAMILIES`] holds the nine shadcn families
+//! A [`Palette`] is 25 colour tokens as `0xRRGGBBAA` plus a corner radius in pixels. The
+//! tokens are exactly the web's custom properties: the shadcn set (`--background`, `--primary`,
+//! `--sidebar-*` …). [`FAMILIES`] holds the nine shadcn families
 //! in light and dark, [`CATPPUCCIN`] the four flavours with their accents, and
 //! [`PRIMARIES`] the primary-colour overrides.
 //!
@@ -30,11 +30,6 @@ pub enum Token {
     Border,
     Input,
     Ring,
-    Chart1,
-    Chart2,
-    Chart3,
-    Chart4,
-    Chart5,
     Sidebar,
     SidebarForeground,
     SidebarPrimary,
@@ -65,11 +60,6 @@ impl Token {
         Token::Border,
         Token::Input,
         Token::Ring,
-        Token::Chart1,
-        Token::Chart2,
-        Token::Chart3,
-        Token::Chart4,
-        Token::Chart5,
         Token::Sidebar,
         Token::SidebarForeground,
         Token::SidebarPrimary,
@@ -100,24 +90,19 @@ impl Token {
             Token::Border => 15,
             Token::Input => 16,
             Token::Ring => 17,
-            Token::Chart1 => 18,
-            Token::Chart2 => 19,
-            Token::Chart3 => 20,
-            Token::Chart4 => 21,
-            Token::Chart5 => 22,
-            Token::Sidebar => 23,
-            Token::SidebarForeground => 24,
-            Token::SidebarPrimary => 25,
-            Token::SidebarPrimaryForeground => 26,
-            Token::SidebarAccent => 27,
-            Token::SidebarAccentForeground => 28,
-            Token::SidebarBorder => 29,
+            Token::Sidebar => 18,
+            Token::SidebarForeground => 19,
+            Token::SidebarPrimary => 20,
+            Token::SidebarPrimaryForeground => 21,
+            Token::SidebarAccent => 22,
+            Token::SidebarAccentForeground => 23,
+            Token::SidebarBorder => 24,
         }
     }
 }
 
 /// How many colour tokens a palette carries.
-pub const TOKEN_COUNT: usize = 30;
+pub const TOKEN_COUNT: usize = 25;
 
 /// One theme's colours and corner radius.
 #[derive(Debug, Clone, Copy, PartialEq)]
