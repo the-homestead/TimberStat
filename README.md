@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./assets/readme/hero.svg" width="100%" alt="TimberStat: see where your disk space went, then clean it up. A treemap of a real 1.2 TiB C: drive scan.">
+  <img src="./assets/readme/treemap.webp" width="100%" alt="TimberStat: see where your disk space went, then clean it up. A treemap of a 224 GiB game folder, with the folder tree beside it.">
 </p>
 
 <p align="center">
