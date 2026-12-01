@@ -123,9 +123,7 @@ run that produced the first baseline is not the run reported here.
 
 Output `benchmarks/results/measured-20261127T172823Z/scale-100k-ignored-test.txt`:
 `scanned 100000 files in 1.1836844s`. The test passed. The full test took 149.76 s,
-almost all of it creating the 100 000 files before the timed scan. The nightly workflow
-(`.github/workflows/nightly-perf.yml`) runs the same command on a GitHub-hosted Linux
-runner, which is a different machine. Its results are not comparable with the table above.
+almost all of it creating the 100 000 files before the timed scan.
 
 ## Reproducing
 

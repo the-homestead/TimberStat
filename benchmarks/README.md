@@ -11,7 +11,6 @@ How TimberStat's performance is measured. Results and hardware are in
 | `crates/perf` (`timberstat-perf`) | Dataset generator (`gen-dataset`), timed scan runner (`perf-scan`), Criterion benches (`benches/scan.rs`). Not shipped. |
 | `benchmarks/run-macro.sh` | Macrobench driver: one `perf-scan` process per sample, writes the method record, the machine record and a median summary. |
 | `benchmarks/results/<UTC stamp>/` | Raw output of each measured session: `method.txt`, `environment.json`, `runs-<dataset>.jsonl`, `summary.json`. |
-| `.github/workflows/nightly-perf.yml` | Nightly, informational: the ignored 100k scanner test and the Criterion benches. |
 
 ## Safety
 
@@ -87,13 +86,6 @@ cargo bench -p timberstat-perf
 Datasets for `scan_generic` are generated on first use under the temp directory.
 Criterion results are local and noisy on a laptop; treat them as relative
 comparisons within one session only.
-
-## Nightly
-
-`.github/workflows/nightly-perf.yml` runs the ignored scanner test
-`hundred_thousand_files_scan` in release mode, and saves its timing line to the job
-summary and an artifact. Both jobs are `continue-on-error`. No job compares against a
-stored number.
 
 ## Not yet measured
 
