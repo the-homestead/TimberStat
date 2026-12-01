@@ -163,7 +163,7 @@ fn confirm_body(r: &RenameUi, p: Palette, handle: Entity<Shell>) -> Div {
         .child(
             div()
                 .p_3()
-                .rounded_md()
+                .rounded(p.radius)
                 .border_1()
                 .border_color(p.danger)
                 .text_sm()

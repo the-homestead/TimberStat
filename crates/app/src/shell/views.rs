@@ -135,7 +135,7 @@ pub(super) fn legend(
             .gap_3()
             .items_center()
             .py_1()
-            .child(div().size(px(10.)).rounded_sm().bg(item.color))
+            .child(div().size(px(10.)).rounded(p.radius_sm).bg(item.color))
             .child(div().flex_1().text_sm().child(item.name.clone()))
             .child(
                 div()

@@ -199,7 +199,7 @@ pub(super) fn panel(shell: &Shell, p: Palette, handle: Entity<Shell>) -> AnyElem
                                 .flex_1()
                                 .min_w(px(80.))
                                 .px_2()
-                                .rounded_sm()
+                                .rounded(p.radius_sm)
                                 .border_1()
                                 .border_color(if clash { p.danger } else { p.border })
                                 .text_color(if capturing { p.warning } else { p.foreground })

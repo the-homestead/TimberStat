@@ -218,7 +218,7 @@ impl HistoryDialog {
             .gap_2()
             .px_2()
             .py_1()
-            .rounded_sm()
+            .rounded(p.radius_sm)
             .border_1()
             .border_color(p.border)
             .child(info);

@@ -455,7 +455,7 @@ pub(super) fn dialog_frame(title: &str, tag: Tag, body: Div, p: Palette) -> Div 
                 .overflow_hidden()
                 .p_4()
                 .gap_3()
-                .rounded_lg()
+                .rounded(p.radius_lg)
                 .border_1()
                 .border_color(p.border)
                 .bg(p.surface)

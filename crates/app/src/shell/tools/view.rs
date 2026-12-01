@@ -67,7 +67,7 @@ fn scroll_list(lines: Vec<String>, height: f32, p: Palette) -> Div {
     div()
         .h(px(height))
         .w_full()
-        .rounded_md()
+        .rounded(p.radius)
         .border_1()
         .border_color(p.border)
         .child(div().size_full().overflow_y_scrollbar().child(list))
@@ -425,7 +425,7 @@ fn restore_dialog(ui: &restore::RestoreUi, p: Palette, handle: Entity<Shell>) ->
             div()
                 .h(px(320.))
                 .w_full()
-                .rounded_md()
+                .rounded(p.radius)
                 .border_1()
                 .border_color(p.border)
                 .child(div().size_full().overflow_y_scrollbar().child(list)),

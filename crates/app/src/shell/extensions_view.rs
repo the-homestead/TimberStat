@@ -86,7 +86,13 @@ fn row_line(index: usize, row: &ExtensionTotal, total: u64, p: Palette) -> Div {
         .gap_2()
         .items_center()
         .text_sm()
-        .child(div().size(px(10.)).flex_shrink_0().rounded_sm().bg(color))
+        .child(
+            div()
+                .size(px(10.))
+                .flex_shrink_0()
+                .rounded(p.radius_sm)
+                .bg(color),
+        )
         .child(
             div()
                 .w(px(96.))
@@ -100,9 +106,15 @@ fn row_line(index: usize, row: &ExtensionTotal, total: u64, p: Palette) -> Div {
                 .flex_1()
                 .min_w_0()
                 .h(px(8.))
-                .rounded_sm()
+                .rounded(p.radius_sm)
                 .bg(p.background)
-                .child(div().h_full().rounded_sm().w(relative(share)).bg(color)),
+                .child(
+                    div()
+                        .h_full()
+                        .rounded(p.radius_sm)
+                        .w(relative(share))
+                        .bg(color),
+                ),
         )
         .child(
             div()

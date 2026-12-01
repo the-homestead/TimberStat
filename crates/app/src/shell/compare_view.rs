@@ -255,7 +255,7 @@ fn change_row(change: &EntryChange, largest: i128, p: Palette) -> Div {
                 .h_flex()
                 .gap_2()
                 .items_center()
-                .child(div().size(px(8.)).rounded_sm().bg(color))
+                .child(div().size(px(8.)).rounded(p.radius_sm).bg(color))
                 .child(
                     div()
                         .w(px(64.))
@@ -409,10 +409,16 @@ fn bar(fraction: f32, color: Hsla, p: Palette) -> Div {
     div()
         .h(px(6.))
         .w_full()
-        .rounded_sm()
+        .rounded(p.radius_sm)
         .overflow_hidden()
         .bg(p.border)
-        .child(div().h_full().rounded_sm().w(relative(fraction)).bg(color))
+        .child(
+            div()
+                .h_full()
+                .rounded(p.radius_sm)
+                .w(relative(fraction))
+                .bg(color),
+        )
 }
 
 /// Colour for a change kind: new in the first chart colour, deleted in the danger colour,

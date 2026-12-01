@@ -344,7 +344,7 @@ pub fn files_view(
         .h(px(height))
         .border_1()
         .border_color(p.border)
-        .rounded_lg()
+        .rounded(p.radius_lg)
         .overflow_hidden()
         .child(header)
         .child(list)

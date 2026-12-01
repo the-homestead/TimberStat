@@ -48,7 +48,7 @@ pub(super) fn body(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
             div()
                 .h(px(240.))
                 .w_full()
-                .rounded_md()
+                .rounded(p.radius)
                 .border_1()
                 .border_color(p.border)
                 .child(

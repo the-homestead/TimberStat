@@ -96,7 +96,7 @@ pub(super) fn card(
         .left(px(WIDGET_GAP / 2.0))
         .right(px(WIDGET_GAP / 2.0))
         .overflow_hidden()
-        .rounded_md()
+        .rounded(p.radius)
         .border_1()
         .border_color(if shell.drag_target == Some(kind) {
             p.focus
@@ -163,7 +163,7 @@ fn drop_zones(shell: &Shell, kind: WidgetKind, p: Palette) -> Option<Div> {
             .top(relative(y))
             .w(relative(w))
             .h(relative(h))
-            .rounded_sm()
+            .rounded(p.radius_sm)
             .border_1()
             .border_color(if on { p.focus } else { p.border.opacity(0.45) })
             .bg(if on {
@@ -225,7 +225,7 @@ fn close_control(kind: WidgetKind, p: Palette, handle: Entity<Shell>) -> Statefu
         .id(format!("widget-close-{}", kind.name()))
         .flex_shrink_0()
         .px_1()
-        .rounded_sm()
+        .rounded(p.radius_sm)
         .text_sm()
         .text_color(p.muted_foreground)
         .cursor_pointer()

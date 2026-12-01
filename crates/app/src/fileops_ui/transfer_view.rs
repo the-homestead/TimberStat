@@ -237,7 +237,7 @@ fn preview_body(shell: &Shell, p: Palette, handle: Entity<Shell>, replacing: boo
         body = body.child(
             div()
                 .p_3()
-                .rounded_md()
+                .rounded(p.radius)
                 .border_1()
                 .border_color(p.danger)
                 .text_sm()
@@ -251,7 +251,7 @@ fn preview_body(shell: &Shell, p: Palette, handle: Entity<Shell>, replacing: boo
         div()
             .h(px(200.))
             .w_full()
-            .rounded_md()
+            .rounded(p.radius)
             .border_1()
             .border_color(p.border)
             .child(div().size_full().overflow_y_scrollbar().child(paths)),
@@ -409,7 +409,7 @@ fn result_body(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
             div()
                 .h(px(240.))
                 .w_full()
-                .rounded_md()
+                .rounded(p.radius)
                 .border_1()
                 .border_color(p.border)
                 .child(div().size_full().overflow_y_scrollbar().child(list)),

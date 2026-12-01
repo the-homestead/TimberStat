@@ -322,7 +322,7 @@ fn drag_preview(shell: &Shell, p: Palette) -> Option<Div> {
             .w(px(width))
             .h(px(height))
             .p_2()
-            .rounded_md()
+            .rounded(p.radius)
             .border_1()
             .border_color(p.focus)
             .bg(p.surface)

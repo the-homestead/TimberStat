@@ -46,12 +46,12 @@ fn bar(share: f32, color: Hsla, p: Palette) -> Div {
     div()
         .flex_1()
         .h(px(10.))
-        .rounded_sm()
+        .rounded(p.radius_sm)
         .bg(p.border.opacity(0.35))
         .child(
             div()
                 .h_full()
-                .rounded_sm()
+                .rounded(p.radius_sm)
                 .w(relative(share.clamp(0.0, 1.0)))
                 .bg(color),
         )
@@ -115,7 +115,7 @@ pub(super) fn heatmap(shell: &Shell, p: Palette) -> Div {
                 .flex_1()
                 .min_w(px(36.))
                 .h(px(20.))
-                .rounded_sm()
+                .rounded(p.radius_sm)
                 .bg(if *bytes == 0 {
                     p.border.opacity(0.2)
                 } else {
@@ -224,7 +224,7 @@ pub(super) fn composition(shell: &Shell, p: Palette) -> Div {
         .h_flex()
         .w_full()
         .h(px(14.))
-        .rounded_sm()
+        .rounded(p.radius_sm)
         .overflow_hidden();
     for (index, (_, bytes, _)) in insights.categories.iter().enumerate() {
         strip = strip.child(
@@ -249,7 +249,7 @@ pub(super) fn composition(shell: &Shell, p: Palette) -> Div {
                 .child(
                     div()
                         .size(px(10.))
-                        .rounded_sm()
+                        .rounded(p.radius_sm)
                         .bg(views::slot_color(index, false, p)),
                 )
                 .child(div().w(px(150.)).flex_shrink_0().child(category.label()))

@@ -176,7 +176,7 @@ fn crumbs(dir: &str, p: Palette, handle: Entity<Shell>) -> Div {
         let chip = div()
             .id(("archive-crumb", index))
             .px_1()
-            .rounded_sm()
+            .rounded(p.radius_sm)
             .text_sm();
         let chip = if index == last {
             chip.text_color(p.foreground).child(crumb.label)
@@ -244,7 +244,7 @@ fn entry_row(
         .gap_2()
         .px_2()
         .py_1()
-        .rounded_sm()
+        .rounded(p.radius_sm)
         .border_1()
         .border_color(p.border)
         .text_sm()

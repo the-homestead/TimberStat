@@ -41,7 +41,7 @@ pub fn icicle_page(
         .relative()
         .w_full()
         .h(px(board_h))
-        .rounded_lg()
+        .rounded(p.radius_lg)
         .overflow_hidden()
         .border_1()
         .border_color(p.border)

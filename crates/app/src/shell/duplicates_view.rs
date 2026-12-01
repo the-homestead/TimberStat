@@ -330,7 +330,7 @@ fn group_card(
         .v_flex()
         .gap_1()
         .p_2()
-        .rounded_md()
+        .rounded(p.radius)
         .border_1()
         .border_color(p.border)
         .child(
@@ -393,7 +393,7 @@ fn copy_row(
         .w_full()
         .px_2()
         .py_1()
-        .rounded_sm()
+        .rounded(p.radius_sm)
         .border_1()
         .border_color(outline)
         .cursor_pointer()

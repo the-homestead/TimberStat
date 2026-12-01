@@ -42,11 +42,21 @@ pub struct Palette {
     pub chart: [Hsla; 5],
     /// The colour of the keyboard focus ring: the theme's ring colour.
     pub focus: Hsla,
+    /// The theme's corner radius, for cards and panels.
+    ///
+    /// GPUI's own `rounded_sm/md/lg` are hardcoded Tailwind rems (4/6/8 px) baked in by a proc
+    /// macro, so they ignore the radius the user picked. The app's surfaces read these instead.
+    pub radius: Pixels,
+    /// Half the radius, for chips, rows and small controls.
+    pub radius_sm: Pixels,
+    /// The large radius, for boards and panels.
+    pub radius_lg: Pixels,
 }
 
 impl Palette {
     pub fn from_app(cx: &App) -> Self {
         let colors = &cx.theme().colors;
+        let radius = cx.theme().radius;
         Self {
             background: colors.background,
             foreground: colors.foreground,
@@ -63,6 +73,9 @@ impl Palette {
                 colors.chart_4,
                 colors.chart_5,
             ],
+            radius,
+            radius_sm: radius / 2.,
+            radius_lg: cx.theme().radius_lg,
         }
     }
 }
@@ -166,7 +179,7 @@ pub fn hover_card_body(title: String, lines: Vec<String>, p: Palette) -> Div {
         .p_2()
         .min_w(px(180.))
         .max_w(px(320.))
-        .rounded_md()
+        .rounded(p.radius)
         .border_1()
         .border_color(p.border)
         .bg(p.surface)

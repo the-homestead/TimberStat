@@ -62,7 +62,7 @@ pub fn circle_page(
         .w(px(side))
         .h(px(side))
         .flex_shrink_0()
-        .rounded_lg()
+        .rounded(p.radius_lg)
         .overflow_hidden()
         .border_1()
         .border_color(p.border)
@@ -107,7 +107,7 @@ pub fn circle_page(
                         .child(
                             div()
                                 .size(px(9.))
-                                .rounded_sm()
+                                .rounded(p.radius_sm)
                                 .bg(p.chart[*slot % p.chart.len()]),
                         )
                         .child(div().flex_1().min_w_0().truncate().text_sm().child(name))
@@ -119,13 +119,18 @@ pub fn circle_page(
                         ),
                 )
                 .child(
-                    div().h(px(3.)).w_full().rounded_sm().bg(p.border).child(
-                        div()
-                            .h_full()
-                            .w(relative((share / 100.0).clamp(0.0, 1.0) as f32))
-                            .rounded_sm()
-                            .bg(p.chart[*slot % p.chart.len()]),
-                    ),
+                    div()
+                        .h(px(3.))
+                        .w_full()
+                        .rounded(p.radius_sm)
+                        .bg(p.border)
+                        .child(
+                            div()
+                                .h_full()
+                                .w(relative((share / 100.0).clamp(0.0, 1.0) as f32))
+                                .rounded(p.radius_sm)
+                                .bg(p.chart[*slot % p.chart.len()]),
+                        ),
                 ),
         );
     }
