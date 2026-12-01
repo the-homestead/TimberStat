@@ -1,0 +1,286 @@
+//! Finds and installs a newer stable TimberStat from GitHub Releases.
+//!
+//! The flow is: ask the latest release for its version and assets, download the Windows
+//! installer and `SHA256SUMS.txt`, check the installer's hash, then run it silently and start
+//! the new build. Only downloads from this repository's release assets are accepted.
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use semver::Version;
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+
+const LATEST_URL: &str = "https://api.github.com/repos/the-homestead/TimberStat/releases/latest";
+const DOWNLOAD_PREFIX: &str = "https://github.com/the-homestead/TimberStat/releases/download/";
+const SETUP_SUFFIX: &str = "-windows-x64-setup.exe";
+const SUMS_NAME: &str = "SHA256SUMS.txt";
+const USER_AGENT: &str = "TimberStat-updater";
+
+/// A newer release the running build can install.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Update {
+    pub version: Version,
+    pub setup_name: String,
+    pub setup_url: String,
+    pub sums_url: String,
+}
+
+#[derive(Deserialize)]
+struct Release {
+    tag_name: String,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    prerelease: bool,
+    assets: Vec<Asset>,
+}
+
+#[derive(Deserialize)]
+struct Asset {
+    name: String,
+    browser_download_url: String,
+}
+
+/// Reads the latest-release JSON and returns the update it offers over `current`, if any.
+/// Pre-releases and drafts never count.
+pub fn offered_update(json: &str, current: &Version) -> Result<Option<Update>, String> {
+    let release: Release = serde_json::from_str(json).map_err(|error| error.to_string())?;
+    if release.draft || release.prerelease {
+        return Ok(None);
+    }
+    let version = Version::parse(release.tag_name.trim_start_matches('v'))
+        .map_err(|error| format!("release tag {}: {error}", release.tag_name))?;
+    if version <= *current {
+        return Ok(None);
+    }
+    let setup = release
+        .assets
+        .iter()
+        .find(|asset| asset.name.ends_with(SETUP_SUFFIX))
+        .ok_or_else(|| "the release has no Windows installer".to_string())?;
+    let sums = release
+        .assets
+        .iter()
+        .find(|asset| asset.name == SUMS_NAME)
+        .ok_or_else(|| "the release has no SHA256SUMS.txt".to_string())?;
+    for url in [&setup.browser_download_url, &sums.browser_download_url] {
+        if !url.starts_with(DOWNLOAD_PREFIX) {
+            return Err(format!(
+                "refusing a download from outside the repository: {url}"
+            ));
+        }
+    }
+    Ok(Some(Update {
+        version,
+        setup_name: setup.name.clone(),
+        setup_url: setup.browser_download_url.clone(),
+        sums_url: sums.browser_download_url.clone(),
+    }))
+}
+
+/// The SHA-256 the sums file lists for `file`, lower-case hex.
+pub fn expected_hash(sums: &str, file: &str) -> Option<String> {
+    sums.lines().find_map(|line| {
+        let mut parts = line.split_whitespace();
+        let hash = parts.next()?;
+        let name = parts.next()?.trim_start_matches('*');
+        let well_formed = hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit());
+        (name == file && well_formed).then(|| hash.to_ascii_lowercase())
+    })
+}
+
+/// SHA-256 of `bytes` as lower-case hex.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+/// Asks GitHub whether a newer stable release exists. Blocking: call it on a worker thread.
+pub fn check_latest(current: &Version) -> Result<Option<Update>, String> {
+    let json = ureq::get(LATEST_URL)
+        .set("User-Agent", USER_AGENT)
+        .set("Accept", "application/vnd.github+json")
+        .call()
+        .map_err(|error| error.to_string())?
+        .into_string()
+        .map_err(|error| error.to_string())?;
+    offered_update(&json, current)
+}
+
+fn download(url: &str) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    ureq::get(url)
+        .set("User-Agent", USER_AGENT)
+        .call()
+        .map_err(|error| error.to_string())?
+        .into_reader()
+        .read_to_end(&mut bytes)
+        .map_err(|error| error.to_string())?;
+    Ok(bytes)
+}
+
+/// Downloads the installer, checks it against `SHA256SUMS.txt` from the same release, and
+/// writes it to a temp folder. A mismatch deletes nothing and installs nothing.
+pub fn fetch_verified(update: &Update) -> Result<PathBuf, String> {
+    let sums = String::from_utf8(download(&update.sums_url)?).map_err(|error| error.to_string())?;
+    let expected = expected_hash(&sums, &update.setup_name)
+        .ok_or_else(|| "SHA256SUMS.txt has no entry for the installer".to_string())?;
+    let bytes = download(&update.setup_url)?;
+    let actual = sha256_hex(&bytes);
+    if actual != expected {
+        return Err(format!(
+            "the download failed its checksum (expected {expected}, got {actual})"
+        ));
+    }
+    let dir = std::env::temp_dir().join("TimberStat-update");
+    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+    let path = dir.join(&update.setup_name);
+    std::fs::write(&path, &bytes).map_err(|error| error.to_string())?;
+    Ok(path)
+}
+
+/// Quotes a path for PowerShell as a single-quoted literal.
+#[cfg(windows)]
+fn ps_quote(path: &Path) -> String {
+    format!("'{}'", path.display().to_string().replace('\'', "''"))
+}
+
+/// Starts a hidden PowerShell that waits for this process to exit, runs the installer
+/// silently (the NSIS installer is per-user, so no administrator prompt), and starts the
+/// installed program. The caller must quit right after this returns.
+#[cfg(windows)]
+pub fn install_and_restart(setup: &Path, exe: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let script = format!(
+        "Wait-Process -Id {} -ErrorAction SilentlyContinue; \
+         Start-Process -FilePath {} -ArgumentList '/S' -Wait; \
+         Start-Process -FilePath {}",
+        std::process::id(),
+        ps_quote(setup),
+        ps_quote(exe),
+    );
+    std::process::Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            &script,
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+/// Installing is only supported on Windows.
+#[cfg(not(windows))]
+pub fn install_and_restart(_setup: &Path, _exe: &Path) -> Result<(), String> {
+    Err("automatic updates install on Windows only".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const RELEASE: &str = r#"{
+        "tag_name": "v0.4.0",
+        "draft": false,
+        "prerelease": false,
+        "assets": [
+            {"name": "SHA256SUMS.txt",
+             "browser_download_url": "https://github.com/the-homestead/TimberStat/releases/download/v0.4.0/SHA256SUMS.txt"},
+            {"name": "TimberStat-0.4.0-windows-x64-setup.exe",
+             "browser_download_url": "https://github.com/the-homestead/TimberStat/releases/download/v0.4.0/TimberStat-0.4.0-windows-x64-setup.exe"}
+        ]
+    }"#;
+
+    fn current(text: &str) -> Version {
+        Version::parse(text).expect("valid version")
+    }
+
+    #[test]
+    fn a_newer_stable_release_is_offered_with_its_installer() {
+        let update = offered_update(RELEASE, &current("0.3.0"))
+            .unwrap()
+            .expect("an update");
+        assert_eq!(update.version, current("0.4.0"));
+        assert_eq!(update.setup_name, "TimberStat-0.4.0-windows-x64-setup.exe");
+    }
+
+    #[test]
+    fn the_same_or_an_older_release_is_not_offered() {
+        assert!(
+            offered_update(RELEASE, &current("0.4.0"))
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            offered_update(RELEASE, &current("0.5.0"))
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn drafts_and_pre_releases_are_ignored() {
+        let pre = RELEASE.replace("\"prerelease\": false", "\"prerelease\": true");
+        assert!(offered_update(&pre, &current("0.3.0")).unwrap().is_none());
+        let draft = RELEASE.replace("\"draft\": false", "\"draft\": true");
+        assert!(offered_update(&draft, &current("0.3.0")).unwrap().is_none());
+    }
+
+    #[test]
+    fn a_download_from_another_host_is_refused() {
+        let foreign = RELEASE.replace(
+            "https://github.com/the-homestead/TimberStat/releases/download/v0.4.0/TimberStat",
+            "https://example.com/TimberStat",
+        );
+        assert!(offered_update(&foreign, &current("0.3.0")).is_err());
+    }
+
+    #[test]
+    fn the_hash_is_read_for_the_named_file_only() {
+        let hash = "a".repeat(64);
+        let sums = format!(
+            "{hash}  other.exe\n{}  TimberStat-setup.exe\n",
+            "B".repeat(64)
+        );
+        assert_eq!(
+            expected_hash(&sums, "TimberStat-setup.exe"),
+            Some("b".repeat(64))
+        );
+        assert_eq!(expected_hash(&sums, "missing.exe"), None);
+    }
+
+    #[test]
+    fn a_malformed_hash_line_is_not_trusted() {
+        assert_eq!(
+            expected_hash("zz  TimberStat-setup.exe", "TimberStat-setup.exe"),
+            None
+        );
+    }
+
+    /// Hits GitHub: finds the published release from an older build and checks the installer
+    /// against the release's own SHA256SUMS.txt. Run with `cargo test -- --ignored`.
+    #[test]
+    #[ignore = "needs network access to GitHub"]
+    fn live_release_is_found_and_its_installer_verifies() {
+        let update = check_latest(&current("0.2.0"))
+            .expect("check the latest release")
+            .expect("a release newer than 0.2.0");
+        assert!(update.version >= current("0.3.0"));
+        let path = fetch_verified(&update).expect("the installer downloads and verifies");
+        assert!(path.exists());
+    }
+
+    #[test]
+    fn sha256_matches_the_known_value_for_abc() {
+        assert_eq!(
+            sha256_hex(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+}

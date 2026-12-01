@@ -24,6 +24,7 @@ impl Render for Shell {
         super::workspace_manager::ensure_input(self, window, cx);
         palette::refresh(self);
         self.ensure_compare_loaded(cx);
+        self.ensure_update_check(cx);
         // GPUI's rem is 16px. Scaling it scales every rem-based size: text and most spacing.
         window.set_rem_size(px(16.0 * self.ui_scale));
         let p = Palette::from_app(cx);
@@ -221,9 +222,13 @@ fn status_bar(shell: &Shell, p: Palette, handle: Entity<Shell>) -> StatusBar {
     } else {
         text
     };
-    StatusBar::new()
+    let update = super::update_ui::footer_entry(shell, handle.clone());
+    let mut bar = StatusBar::new()
         .left(Label::new(text))
-        .right(workspace_bar::switcher(shell, handle))
-        .right(gpui_kit::component::separator::Separator::vertical())
+        .right(workspace_bar::switcher(shell, handle));
+    if let Some(entry) = update {
+        bar = bar.right(entry);
+    }
+    bar.right(gpui_kit::component::separator::Separator::vertical())
         .right(mode)
 }

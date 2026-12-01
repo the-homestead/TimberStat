@@ -42,6 +42,7 @@ mod tools;
 mod tree_columns;
 mod tree_control;
 mod treemap;
+mod update_ui;
 mod views;
 mod widget_bodies;
 mod widgets;
@@ -237,6 +238,8 @@ pub struct Shell {
     /// Provenance of the tree on screen. Saved with the scan by Save scan.
     provenance: Option<ScanProvenance>,
     history: history_view::HistoryUi,
+    /// The update notice: the release check, its footer entry and the update dialog.
+    update: update_ui::UpdateUi,
     archive: archive_state::ArchiveUi,
     /// Properties, checksum manifests, archive extract/add and Recycle Bin restore dialogs.
     tools: tools::ToolsUi,
@@ -392,6 +395,7 @@ impl Shell {
             compare: compare_ui::CompareUi::default(),
             provenance: None,
             history: history_view::HistoryUi::default(),
+            update: update_ui::UpdateUi::default(),
             archive: archive_state::ArchiveUi::default(),
             tools: tools::ToolsUi::default(),
             scan_io: scan_io::ScanIoUi::default(),

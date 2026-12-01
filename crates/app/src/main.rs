@@ -20,6 +20,7 @@ mod shell;
 mod theme;
 mod tiles;
 mod tree_model;
+mod updater;
 
 use anyhow::{Context as _, Result};
 use gpui_kit::component::TitleBar;
