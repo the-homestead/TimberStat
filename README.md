@@ -213,7 +213,6 @@ Keyboard: Tab moves through the treemap tiles and the sunburst legend rows. Ente
 | `crates/dev-storage` | Developer storage detection and sizing |
 | `crates/core` | Configuration, logging, shared types |
 | `crates/perf` | Benchmark suite, not shipped |
-| `docs/` | Architecture, research and plans |
 
 ## License
 

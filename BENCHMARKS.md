@@ -3,8 +3,7 @@
 Measured results for TimberStat's scanning engine. Every number below is copied from a
 raw output file under `benchmarks/results/` or from a Criterion run whose output is saved
 in the same session directory. No number is taken from memory or from another machine.
-The method is in [`benchmarks/README.md`](benchmarks/README.md); the rules are in
-[`docs/PERFORMANCE_PLAN.md`](docs/PERFORMANCE_PLAN.md).
+The method is in [`benchmarks/README.md`](benchmarks/README.md).
 
 ## Status
 

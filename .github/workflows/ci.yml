@@ -66,8 +66,8 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-llvm-cov
-      # Reported, not enforced yet: the roadmap's 80% line gate turns on once the GUI-free
-      # crates reach it (see docs/IMPLEMENTATION_ROADMAP.md, 8.6).
+      # Reported, not enforced yet: the 80% line gate turns on once the GUI-free
+      # crates reach it.
       - name: Measure line coverage
         run: |
           cargo llvm-cov --workspace --locked --lcov --output-path lcov.info

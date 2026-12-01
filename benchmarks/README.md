@@ -1,8 +1,7 @@
 # Benchmarks
 
 How TimberStat's performance is measured. Results and hardware are in
-[`../BENCHMARKS.md`](../BENCHMARKS.md). Method rules are in
-[`../docs/PERFORMANCE_PLAN.md`](../docs/PERFORMANCE_PLAN.md).
+[`../BENCHMARKS.md`](../BENCHMARKS.md).
 
 ## What is here
 

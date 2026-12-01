@@ -2,7 +2,7 @@
 
 TimberStat reads NTFS metadata through an elevated helper, runs external archive tools, and
 uses a small amount of `unsafe` Windows FFI. This file states what is trusted, what is not, and
-how to report a problem. The full review record is in [docs/SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md).
+how to report a problem.
 
 ## Supported versions
 
