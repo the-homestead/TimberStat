@@ -266,6 +266,7 @@ impl Shell {
             CommandId::ImportScan => self.open_import_dialog(window, cx),
             CommandId::VerifyChecksums => self.verify_manifest_prompt(cx),
             CommandId::RestoreFromBin => self.open_restore(cx),
+            CommandId::UninstallPrograms => self.open_uninstall(cx),
         }
     }
 }

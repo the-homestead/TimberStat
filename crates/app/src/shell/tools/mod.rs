@@ -9,6 +9,7 @@
 mod archive_jobs;
 mod properties;
 mod restore;
+mod uninstall;
 mod view;
 
 use std::{
@@ -81,6 +82,7 @@ pub struct ToolsUi {
     pub(super) job: Option<Job>,
     pub(super) prompt: Option<Prompt>,
     pub(super) restore: Option<restore::RestoreUi>,
+    pub(super) uninstall: Option<uninstall::UninstallUi>,
     /// Passwords typed this session, by archive path. Never written to disk.
     passwords: HashMap<PathBuf, String>,
     /// Dropping a task cancels it.
@@ -94,11 +96,13 @@ impl ToolsUi {
             || self.job.is_some()
             || self.prompt.is_some()
             || self.restore.is_some()
+            || self.uninstall.is_some()
     }
 }
 
 /// Creates the password field when the password prompt opens. Inputs need a window.
 pub(super) fn ensure_inputs(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>) {
+    uninstall::ensure_search(shell, window, cx);
     if let Some(Prompt::Password { input, .. }) = shell.tools.prompt.as_mut()
         && input.is_none()
     {
@@ -125,6 +129,7 @@ impl Shell {
         self.tools.prompt = None;
         self.tools.props = None;
         self.tools.restore = None;
+        self.tools.uninstall = None;
         self.tools.task = None;
         self.tools.hash_task = None;
         cx.notify();

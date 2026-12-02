@@ -9,6 +9,7 @@
 
 pub mod dir_list;
 pub mod elevate;
+pub mod icon;
 pub mod usn;
 
 /// `Some(true)` for a spinning disk, `Some(false)` for a device without seek penalty (SSD),

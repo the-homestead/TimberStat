@@ -33,6 +33,9 @@ pub(in crate::shell) fn overlay(shell: &Shell, p: Palette, handle: Entity<Shell>
     if let Some(ui) = &tools.restore {
         return Some(restore_dialog(ui, p, handle));
     }
+    if let Some(ui) = &tools.uninstall {
+        return Some(super::uninstall::dialog(ui, p, handle));
+    }
     tools
         .props
         .as_ref()

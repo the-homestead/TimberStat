@@ -38,6 +38,11 @@ fn main() -> Result<()> {
     if args.get(1).map(String::as_str) == Some("--fast-service") {
         std::process::exit(timberstat_engine::fast::service_main(&args[2..]));
     }
+    // Elevated registry helper started by the uninstall dialog: delete the listed keys, write
+    // the result file, exit. No window.
+    if args.get(1).map(String::as_str) == Some(timberstat_uninstall::REGISTRY_HELPER_FLAG) {
+        std::process::exit(timberstat_uninstall::registry_helper_main(&args[2..]));
+    }
 
     // The window has no console, so the log file is the record of what happened.
     let log_dir = timberstat_core::logging::log_dir()

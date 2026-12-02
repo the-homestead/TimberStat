@@ -436,6 +436,11 @@ fn mode_tag(mode: DeleteMode) -> Tag {
 /// A modal surface that never dismisses on an outside click. Destructive steps need an
 /// explicit button, and a running delete can only be cancelled through its Cancel button.
 pub(super) fn dialog_frame(title: &str, tag: Tag, body: Div, p: Palette) -> Div {
+    dialog_frame_sized(title, tag, body, p, 720.)
+}
+
+/// `dialog_frame` with a chosen width, for dialogs that need more room.
+pub(super) fn dialog_frame_sized(title: &str, tag: Tag, body: Div, p: Palette, width: f32) -> Div {
     div()
         .absolute()
         .top_0()
@@ -450,7 +455,7 @@ pub(super) fn dialog_frame(title: &str, tag: Tag, body: Div, p: Palette) -> Div 
         .child(
             div()
                 .v_flex()
-                .w(px(720.))
+                .w(px(width))
                 .max_h(px(760.))
                 .overflow_hidden()
                 .p_4()

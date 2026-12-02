@@ -25,6 +25,7 @@ timberstat-export = { path = "../export" }
 timberstat-scan-history = { path = "../scan-history" }
 timberstat-scan-comparison = { path = "../scan-comparison" }
 timberstat-archive = { path = "../archive" }
+timberstat-uninstall = { path = "../uninstall" }
 gpui-kit.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
@@ -36,8 +37,8 @@ sha2 = "0.10"
 ureq = "2"
 
 [dev-dependencies]
-gpui = { package = "gpui-pre", version = "=0.3.14", features = ["test-support"] }
-gpui_platform = { package = "gpui-pre-platform", version = "=0.3.14", features = ["test-support"] }
+gpui = { package = "gpui-pre", version = "=0.3.15", features = ["test-support"] }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.15", features = ["test-support"] }
 tempfile.workspace = true
 
 [build-dependencies]

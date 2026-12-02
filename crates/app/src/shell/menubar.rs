@@ -43,6 +43,7 @@ actions!(
         ToggleComposition,
         ResetLayout,
         UndoLayout,
+        UninstallPrograms,
         ManageWorkspaces,
         ToggleDarkTheme,
         OpenSettings,
@@ -268,6 +269,7 @@ fn menus(shell: &Shell, dark: bool) -> Vec<OwnedMenu> {
                 RestoreFromBin,
             )
             .disabled(shell.is_busy()),
+            MenuItem::action("Uninstall programs…", UninstallPrograms).disabled(shell.is_busy()),
             MenuItem::action("Settings…", OpenSettings),
         ],
         disabled: false,
@@ -342,6 +344,7 @@ pub(super) fn bind(root: Div, cx: &mut Context<Shell>) -> Div {
             cx.listener(|s: &mut Shell, _: &VerifyChecksums, _, c| s.verify_manifest_prompt(c)),
         )
         .on_action(cx.listener(|s: &mut Shell, _: &RestoreFromBin, _, c| s.open_restore(c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &UninstallPrograms, _, c| s.open_uninstall(c)))
         .on_action(cx.listener(|s: &mut Shell, _: &GoBack, _, c| s.go_back(c)))
         .on_action(cx.listener(|s: &mut Shell, _: &GoForward, _, c| s.go_forward(c)))
         .on_action(cx.listener(|s: &mut Shell, _: &OpenPlaces, _, c| s.toggle_places(c)))

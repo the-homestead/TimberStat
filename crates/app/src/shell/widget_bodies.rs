@@ -241,6 +241,7 @@ fn tree_status(shell: &Shell, p: Palette, count: Option<usize>, handle: Entity<S
 /// The Hidden toggle and the in-tree Refresh, at the end of the tree's status line.
 fn tree_actions(shell: &Shell, handle: Entity<Shell>) -> Div {
     let hidden_handle = handle.clone();
+    let collapse_handle = handle.clone();
     let refresh_handle = handle;
     let hidden_label = if shell.tree_show_hidden {
         "Hide hidden"
@@ -258,6 +259,16 @@ fn tree_actions(shell: &Shell, handle: Entity<Shell>) -> Div {
                 .label(hidden_label)
                 .on_click(move |_, _, cx| {
                     hidden_handle.update(cx, |shell, cx| shell.toggle_tree_hidden(cx));
+                }),
+        )
+        .child(
+            Button::new("tree-collapse-all")
+                .small()
+                .outline()
+                .label("Collapse all")
+                .disabled(shell.tree_expanded.is_empty())
+                .on_click(move |_, _, cx| {
+                    collapse_handle.update(cx, |shell, cx| shell.collapse_all_tree(cx));
                 }),
         )
         .child(

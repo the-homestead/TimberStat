@@ -1,9 +1,9 @@
 [workspace]
 resolver = "2"
-members = ["crates/core", "crates/filesystem", "crates/scanner", "crates/ntfs", "crates/search", "crates/fileops", "crates/duplicates", "crates/app", "crates/archive", "crates/storage-insights", "crates/dev-storage", "crates/scan-history", "crates/scan-comparison", "crates/export", "crates/cli", "crates/engine", "crates/diskprobe", "crates/perf", "crates/hashing"]
+members = ["crates/core", "crates/filesystem", "crates/scanner", "crates/ntfs", "crates/search", "crates/fileops", "crates/duplicates", "crates/app", "crates/archive", "crates/storage-insights", "crates/dev-storage", "crates/scan-history", "crates/scan-comparison", "crates/export", "crates/cli", "crates/engine", "crates/diskprobe", "crates/perf", "crates/hashing", "crates/uninstall"]
 
 [workspace.package]
-version = "0.3.1"
+version = "0.3.2"
 edition = "2024"
 rust-version = "1.95"
 publish = false
@@ -26,7 +26,7 @@ same-file = "1.0.6"
 anyhow = "1.0.105"
 signal-hook = { version = "0.4.6", default-features = false }
 # UI shell
-gpui-kit = "0.11.0"
+gpui-kit = "0.12.0"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

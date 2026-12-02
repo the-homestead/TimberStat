@@ -28,10 +28,11 @@ pub enum CommandId {
     ImportScan,
     VerifyChecksums,
     RestoreFromBin,
+    UninstallPrograms,
 }
 
 impl CommandId {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::StartScan,
         Self::StopScan,
         Self::RefreshScan,
@@ -48,6 +49,7 @@ impl CommandId {
         Self::ImportScan,
         Self::VerifyChecksums,
         Self::RestoreFromBin,
+        Self::UninstallPrograms,
     ];
 
     pub const fn definition(self) -> CommandDefinition {
@@ -107,6 +109,19 @@ impl CommandId {
                 "Restore from Recycle Bin",
                 "Files",
                 &["trash", "undelete", "recover", "undo delete"],
+            ),
+            Self::UninstallPrograms => (
+                "Uninstall programs",
+                "Files",
+                &[
+                    "uninstall",
+                    "remove",
+                    "leftovers",
+                    "registry",
+                    "force",
+                    "store app",
+                    "apps",
+                ],
             ),
         };
         CommandDefinition {
@@ -224,7 +239,9 @@ fn disabled_reason(id: CommandId, capabilities: CommandCapabilities) -> Option<&
         CommandId::ExportScanJson | CommandId::ExportScanCsv if !capabilities.scan_loaded => {
             Some("Scan a folder or import a scan before exporting.")
         }
-        CommandId::ImportScan | CommandId::RestoreFromBin if capabilities.operation_busy => {
+        CommandId::ImportScan | CommandId::RestoreFromBin | CommandId::UninstallPrograms
+            if capabilities.operation_busy =>
+        {
             Some(BUSY)
         }
         CommandId::StartScan if capabilities.operation_busy => Some(BUSY),

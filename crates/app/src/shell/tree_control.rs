@@ -105,6 +105,16 @@ impl Shell {
         self.rebuild_tree(cx);
     }
 
+    /// Closes every open folder in the Files tree. The top level stays visible; only the folders
+    /// below it fold up.
+    pub fn collapse_all_tree(&mut self, cx: &mut Context<Self>) {
+        if self.tree_expanded.is_empty() {
+            return;
+        }
+        self.tree_expanded.clear();
+        self.rebuild_tree(cx);
+    }
+
     /// Rescans the scanned folder and keeps the Files view: open folders, the focus, the
     /// selected row, the sort and the Hidden setting. Used by the in-tree Refresh and the
     /// Refresh command.

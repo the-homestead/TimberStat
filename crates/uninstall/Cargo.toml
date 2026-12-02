@@ -1,0 +1,26 @@
+[package]
+name = "timberstat-uninstall"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "Installed-program listing, uninstaller runs, Force Removal and deep leftover scans (folders, shortcuts, registry). GPUI-independent."
+
+[lib]
+name = "timberstat_uninstall"
+
+[dependencies]
+serde_json.workspace = true
+trash.workspace = true
+timberstat-diskprobe = { path = "../diskprobe" }
+serde.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
