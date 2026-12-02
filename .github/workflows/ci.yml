@@ -66,12 +66,14 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-llvm-cov
-      # Reported, not enforced yet: the 80% line gate turns on once the GUI-free
-      # crates reach it.
+      # Enforced: the GUI-free crates must keep at least 80% line coverage. The app crate
+      # (GPUI shell) and the perf benchmark harness are measured but not gated.
       - name: Measure line coverage
         run: |
-          cargo llvm-cov --workspace --locked --lcov --output-path lcov.info
-          cargo llvm-cov report --summary-only | tee coverage-summary.txt
+          ignore='[/\\](app|perf)[/\\]'
+          cargo llvm-cov --workspace --locked --lcov --output-path lcov.info \
+            --ignore-filename-regex "$ignore" --fail-under-lines 80
+          cargo llvm-cov report --summary-only --ignore-filename-regex "$ignore" | tee coverage-summary.txt
           echo '```' >> "$GITHUB_STEP_SUMMARY"
           cat coverage-summary.txt >> "$GITHUB_STEP_SUMMARY"
           echo '```' >> "$GITHUB_STEP_SUMMARY"
