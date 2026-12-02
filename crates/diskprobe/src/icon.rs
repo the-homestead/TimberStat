@@ -23,6 +23,7 @@ pub fn shell_icon_png(path: &Path) -> Option<Vec<u8>> {
 }
 
 /// Encodes RGBA pixels as PNG.
+#[cfg(windows)]
 fn encode_png(width: u32, height: u32, rgba: Vec<u8>) -> Option<Vec<u8>> {
     let image = image::RgbaImage::from_raw(width, height, rgba)?;
     let mut out = std::io::Cursor::new(Vec::new());
@@ -183,6 +184,7 @@ mod imp {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
     fn encodes_a_small_image_as_png() {
         let rgba = vec![255u8; 2 * 2 * 4];

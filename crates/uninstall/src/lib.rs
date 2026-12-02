@@ -8,6 +8,10 @@
 //!
 //! No `unsafe`. Windows registry access goes through `winreg`.
 
+// Off Windows the registry, process and elevation code is compiled but never reached, so the
+// dead-code and unused-import lints fire there. They are expected on those targets.
+#![cfg_attr(not(windows), allow(dead_code, unused_imports, clippy::drop_non_drop))]
+
 mod app;
 mod discover;
 mod elevated;
