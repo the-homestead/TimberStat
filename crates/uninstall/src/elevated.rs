@@ -279,4 +279,102 @@ mod tests {
         assert_eq!(answers.len(), 4);
         assert!(answers.iter().all(|a| !a.ok));
     }
+
+    #[test]
+    fn malformed_item_text_is_refused() {
+        assert!(parse_work("no separator").is_err());
+        assert!(parse_work("X|anything").is_err());
+        assert!(
+            parse_work(r"R|HKLM|SOFTWARE\Acme").is_err(),
+            "value part missing"
+        );
+        assert_eq!(
+            parse_work(r"R|HKZZ|SOFTWARE\Acme|"),
+            Err("unknown registry hive".to_string())
+        );
+        assert_eq!(
+            parse_work(r"R|HKCU|SOFTWARE\Acme|"),
+            Ok(Work::Registry {
+                hive: Hive::CurrentUser,
+                key: r"SOFTWARE\Acme".to_string(),
+                value: None,
+            })
+        );
+    }
+
+    #[test]
+    fn helper_reports_failure_when_it_cannot_write_its_results() {
+        let dir = tempfile::tempdir().unwrap();
+        let result = dir.path().join("missing").join("out.json");
+        let code = helper_main(&[
+            result.display().to_string(),
+            dir.path().display().to_string(),
+        ]);
+        assert_eq!(code, 1);
+    }
+
+    #[test]
+    fn nothing_is_launched_when_the_backup_folder_cannot_be_made() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a-file");
+        std::fs::write(&file, "").unwrap();
+        let items = vec![("Widget".to_string(), Work::File(dir.path().join("Widget")))];
+        let results = delete_elevated(&items, &file.join("backups"));
+        assert_eq!(
+            results,
+            vec![(
+                "Widget".to_string(),
+                Err("could not create the backup folder".to_string())
+            )]
+        );
+    }
+
+    #[test]
+    fn helper_removes_files_it_may_delete() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("timberstat-test-elevated.txt");
+        std::fs::write(&file, "x").unwrap();
+        let result = dir.path().join("out.json");
+        let code = helper_main(&[
+            result.display().to_string(),
+            dir.path().display().to_string(),
+            encode(&item_text(&Work::File(file.clone()))),
+        ]);
+        assert_eq!(code, 0);
+        let answers: Vec<HelperResult> =
+            serde_json::from_str(&std::fs::read_to_string(&result).unwrap()).unwrap();
+        assert_eq!(
+            answers,
+            vec![HelperResult {
+                ok: true,
+                error: String::new()
+            }]
+        );
+        assert!(!file.exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn helper_removes_registry_keys_with_a_backup() {
+        use crate::test_registry::{KeyGuard, key_exists, unique};
+        let key = KeyGuard::create(&format!(r"SOFTWARE\{}\Widget", unique("Elevated")));
+        let _parent = KeyGuard::create(key.path.rsplit_once('\\').unwrap().0);
+        let dir = tempfile::tempdir().unwrap();
+        let result = dir.path().join("out.json");
+        let work = Work::Registry {
+            hive: Hive::CurrentUser,
+            key: key.path.clone(),
+            value: None,
+        };
+        let code = helper_main(&[
+            result.display().to_string(),
+            dir.path().display().to_string(),
+            encode(&item_text(&work)),
+        ]);
+        assert_eq!(code, 0);
+        let answers: Vec<HelperResult> =
+            serde_json::from_str(&std::fs::read_to_string(&result).unwrap()).unwrap();
+        assert!(answers[0].ok, "{answers:?}");
+        assert!(!key_exists(&key.path));
+    }
 }

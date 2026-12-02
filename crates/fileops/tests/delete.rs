@@ -271,3 +271,89 @@ fn symlink_is_removed_as_a_link_and_its_target_is_untouched() {
     );
     apply_delete(&mut tree, &report);
 }
+
+#[test]
+fn entries_that_changed_type_or_vanished_since_the_scan() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("scan");
+    write(root.join("was_dir/x.txt"), b"x");
+    write(root.join("was_file"), b"f");
+    write(root.join("vanished.txt"), b"v");
+    let tree = scan(&root);
+    let was_dir = find_required(&tree, &root, "was_dir");
+    let was_file = find_required(&tree, &root, "was_file");
+    let vanished = find_required(&tree, &root, "vanished.txt");
+    let plan = build_delete_plan(&tree, &[was_dir, was_file, vanished], &base(&root)).unwrap();
+    let phrase = plan.confirm_phrase().to_owned();
+    let confirmed = plan.confirm_permanent(&phrase).unwrap();
+
+    fs::remove_dir_all(root.join("was_dir")).unwrap();
+    fs::write(root.join("was_dir"), b"now a file").unwrap();
+    fs::remove_file(root.join("was_file")).unwrap();
+    fs::create_dir(root.join("was_file")).unwrap();
+    fs::remove_file(root.join("vanished.txt")).unwrap();
+
+    let report = execute_delete_with(confirmed, &Control::new(), &no_bin);
+
+    assert_eq!(report.already_missing, 2, "{report:?}");
+    let conflicts = report
+        .failures
+        .iter()
+        .filter(|f| f.reason == FailureReason::Conflict)
+        .count();
+    assert_eq!(conflicts, 2, "{report:?}");
+    assert!(root.join("was_dir").is_file());
+    assert!(root.join("was_file").is_dir());
+    assert!(report.summary().starts_with("Partial:"));
+}
+
+#[test]
+fn a_complete_delete_says_how_many() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("scan");
+    write(root.join("a.txt"), b"a");
+    let tree = scan(&root);
+    let a = find_required(&tree, &root, "a.txt");
+    let plan = build_delete_plan(&tree, &[a], &base(&root)).unwrap();
+    let report = execute_delete_with(plan.confirm_recycle_bin(), &Control::new(), &|_| Ok(()));
+    assert_eq!(report.summary(), "Deleted 1 of 1 entries.");
+}
+
+#[test]
+fn bin_errors_name_their_reason() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("scan");
+    write(root.join("a.txt"), b"a");
+    write(root.join("b.txt"), b"b");
+    write(root.join("c.txt"), b"c");
+    let tree = scan(&root);
+    let ids: Vec<_> = ["a.txt", "b.txt", "c.txt"]
+        .iter()
+        .map(|name| find_required(&tree, &root, name))
+        .collect();
+    let plan = build_delete_plan(&tree, &ids, &base(&root)).unwrap();
+    let bin = |path: &Path| -> Result<(), trash::Error> {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        Err(match name.as_str() {
+            "a.txt" => trash::Error::CouldNotAccess { target: name },
+            "b.txt" => trash::Error::Os {
+                code: if cfg!(windows) { 32 } else { 16 },
+                description: name,
+            },
+            _ => trash::Error::Os {
+                code: 99_999,
+                description: name,
+            },
+        })
+    };
+    let report = execute_delete_with(plan.confirm_recycle_bin(), &Control::new(), &bin);
+    let reasons: Vec<_> = report.failures.iter().map(|f| f.reason).collect();
+    assert_eq!(reasons.len(), 3, "{reasons:?}");
+    for want in [
+        FailureReason::AccessDenied,
+        FailureReason::Locked,
+        FailureReason::RecycleBin,
+    ] {
+        assert!(reasons.contains(&want), "{want:?} in {reasons:?}");
+    }
+}

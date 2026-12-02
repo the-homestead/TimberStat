@@ -113,4 +113,91 @@ mod tests {
         assert_eq!(failures[0].reason, FailureReason::NotFound);
         assert_eq!(fs::read_dir(tmp.path()).unwrap().count(), 0);
     }
+
+    #[test]
+    fn a_path_without_parent_or_name_is_refused() {
+        let root = std::env::temp_dir()
+            .ancestors()
+            .last()
+            .unwrap()
+            .to_path_buf();
+        let failures = duplicate_path(&root).unwrap_err();
+        assert!(failures[0].detail.contains("no parent"), "{failures:?}");
+
+        let tmp = tempfile::tempdir().unwrap();
+        fs::create_dir(tmp.path().join("inner")).unwrap();
+        let dotdot = tmp.path().join("inner").join("..");
+        let failures = duplicate_path(&dotdot).unwrap_err();
+        assert!(failures[0].detail.contains("no file name"), "{failures:?}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_copy_that_fails_is_rolled_back() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("pack");
+        fs::create_dir(&src).unwrap();
+        fs::write(src.join("a.txt"), b"a").unwrap();
+        fs::write(src.join("b.txt"), b"b").unwrap();
+        let _lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(src.join("b.txt"))
+            .unwrap();
+        let failures = duplicate_path(&src).unwrap_err();
+        assert!(!failures.is_empty());
+        assert!(
+            !tmp.path().join("pack (2)").exists(),
+            "partial copy removed"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn junctions_are_not_duplicated() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("target");
+        fs::create_dir(&target).unwrap();
+        let link = tmp.path().join("junction");
+        let made = {
+            use std::os::windows::process::CommandExt;
+            let mut command = std::process::Command::new("cmd");
+            // No console window for the helper.
+            command.creation_flags(0x0800_0000);
+            command
+        }
+        .args(["/c", "mklink", "/J"])
+        .arg(&link)
+        .arg(&target)
+        .output()
+        .unwrap();
+        assert!(made.status.success());
+        let failures = duplicate_path(&link).unwrap_err();
+        assert!(failures[0].detail.contains("links"));
+
+        // A folder holding a junction is copied without it, then rolled back.
+        let holder = tmp.path().join("holder");
+        fs::create_dir(&holder).unwrap();
+        fs::rename(&link, holder.join("j")).unwrap();
+        let failures = duplicate_path(&holder).unwrap_err();
+        assert!(failures[0].detail.contains("LinkNotCopied"), "{failures:?}");
+        assert!(!tmp.path().join("holder (2)").exists());
+        assert!(target.is_dir());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_are_not_duplicated() {
+        let tmp = tempfile::tempdir().unwrap();
+        let target = tmp.path().join("t");
+        fs::write(&target, b"t").unwrap();
+        let link = tmp.path().join("l");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        assert!(
+            duplicate_path(&link).unwrap_err()[0]
+                .detail
+                .contains("links")
+        );
+    }
 }

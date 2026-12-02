@@ -161,3 +161,88 @@ fn restore_reason(error: &trash::Error) -> FailureReason {
         _ => FailureReason::RecycleBin,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsString;
+    use std::path::Path;
+
+    use super::*;
+
+    fn item(parent: &Path, name: &str) -> BinItem {
+        BinItem::from(TrashItem {
+            id: OsString::from("id"),
+            name: OsString::from(name),
+            original_parent: parent.to_path_buf(),
+            time_deleted: 42,
+        })
+    }
+
+    #[test]
+    fn a_bin_item_shows_its_name_place_and_time() {
+        let entry = item(Path::new("/somewhere"), "a.txt");
+        assert_eq!(entry.name(), "a.txt");
+        assert_eq!(entry.original_path(), Path::new("/somewhere").join("a.txt"));
+        assert_eq!(entry.time_deleted(), 42);
+        assert_eq!(entry.trash_item().id, "id");
+    }
+
+    #[test]
+    fn bin_errors_map_to_reasons() {
+        let collision = trash::Error::RestoreCollision {
+            path: PathBuf::from("x"),
+            remaining_items: Vec::new(),
+        };
+        assert_eq!(restore_reason(&collision), FailureReason::Conflict);
+        let access = trash::Error::CouldNotAccess { target: "x".into() };
+        assert_eq!(restore_reason(&access), FailureReason::AccessDenied);
+        let os = |code| trash::Error::Os {
+            code,
+            description: String::new(),
+        };
+        #[cfg(windows)]
+        assert_eq!(restore_reason(&os(5)), FailureReason::AccessDenied);
+        #[cfg(unix)]
+        assert_eq!(restore_reason(&os(13)), FailureReason::AccessDenied);
+        assert_eq!(restore_reason(&os(99_999)), FailureReason::RecycleBin);
+        assert_eq!(
+            restore_reason(&trash::into_unknown("x")),
+            FailureReason::RecycleBin
+        );
+    }
+
+    #[test]
+    fn a_restore_with_nothing_wrong_says_how_many() {
+        let tmp = tempfile::tempdir().unwrap();
+        let entry = item(tmp.path(), "back.txt");
+        let report = execute_restore_with(&[entry], &Control::new(), &|item| {
+            fs::write(item.original_path(), b"x").map_err(trash::into_unknown)
+        });
+        assert_eq!(report.summary(), "Restored 1 of 1 items.");
+    }
+
+    #[test]
+    fn a_place_that_cannot_be_checked_is_a_failure() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("file");
+        fs::write(&file, b"").unwrap();
+        // A parent that is a file: the check fails with something other than "not found"
+        // on Unix (ENOTDIR); Windows reports it as not found and then refuses the restore.
+        let entry = item(&file, "child");
+        let report = execute_restore_with(&[entry], &Control::new(), &|_| {
+            Err(trash::into_unknown("refused"))
+        });
+        assert_eq!(report.failures.len(), 1);
+    }
+
+    #[test]
+    fn listing_the_bin_is_sorted_by_original_path() {
+        // Read only: the real bin is listed, never changed.
+        if let Ok(items) = list_recycle_bin() {
+            let paths: Vec<_> = items.iter().map(BinItem::original_path).collect();
+            let mut sorted = paths.clone();
+            sorted.sort();
+            assert_eq!(paths, sorted);
+        }
+    }
+}

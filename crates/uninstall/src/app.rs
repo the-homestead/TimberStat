@@ -151,11 +151,13 @@ pub fn from_registry_fields(
 
 /// Drops the icon index the registry appends after a comma: `app.exe,0` becomes `app.exe`.
 fn strip_icon_index(icon: &str) -> &str {
-    let trimmed = icon.trim().trim_matches('"');
-    match trimmed.rfind(',') {
+    // The index follows the closing quote (`"C:\x.exe",0`), so it goes before the quotes do.
+    let trimmed = icon.trim();
+    let path = match trimmed.rfind(',') {
         Some(comma) if trimmed[comma + 1..].trim().parse::<i64>().is_ok() => &trimmed[..comma],
         _ => trimmed,
-    }
+    };
+    path.trim().trim_matches('"').trim()
 }
 
 /// The program an uninstall command runs: its first `.exe`, when that is an absolute path.
@@ -351,5 +353,88 @@ mod tests {
     #[test]
     fn fold_ignores_case_and_spacing() {
         assert_eq!(fold("  Google   Chrome "), "google chrome");
+    }
+
+    #[test]
+    fn icon_index_after_a_comma_is_dropped() {
+        assert_eq!(strip_icon_index(r"C:\App\app.exe,0"), r"C:\App\app.exe");
+        assert_eq!(strip_icon_index(r#""C:\App\app.exe""#), r"C:\App\app.exe");
+        assert_eq!(strip_icon_index(r"C:\App\app.exe, -101"), r"C:\App\app.exe");
+        assert_eq!(strip_icon_index(r"C:\A,B\app.exe"), r"C:\A,B\app.exe");
+        assert_eq!(strip_icon_index(r"C:\App\app.exe"), r"C:\App\app.exe");
+    }
+
+    #[test]
+    fn a_quoted_icon_with_an_index_loses_both() {
+        assert_eq!(strip_icon_index(r#""C:\App\app.exe",0"#), r"C:\App\app.exe");
+        assert_eq!(
+            strip_icon_index(r#" "C:\App\app.exe" , -3 "#),
+            r"C:\App\app.exe"
+        );
+        assert_eq!(strip_icon_index(r#""C:\A,B\app.exe""#), r"C:\A,B\app.exe");
+        assert_eq!(strip_icon_index(r#""C:\A,B\app.exe",1"#), r"C:\A,B\app.exe");
+    }
+
+    #[test]
+    fn relative_programs_are_not_trusted() {
+        assert_eq!(exe_of_command(r"tools\unins000.exe /S"), None);
+        assert_eq!(exe_of_command(r#""tools\unins000.exe" /S"#), None);
+        assert_eq!(exe_of_command("no program here"), None);
+    }
+
+    #[test]
+    fn a_missing_relative_file_is_reported_as_missing() {
+        let reason = missing_reason(std::path::Path::new("timberstat-test-gone.exe")).unwrap();
+        assert!(reason.starts_with("The uninstaller is missing"), "{reason}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_absolute_display_icon_is_preferred() {
+        let app = from_registry_fields(
+            Hive::LocalMachine,
+            key(),
+            &fields(&[
+                ("DisplayName", "Tool"),
+                ("UninstallString", r"C:\Tools\Tool\unins000.exe"),
+                ("DisplayIcon", r"C:\Tools\Tool\tool.exe,0"),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(
+            app.icon_source,
+            Some(PathBuf::from(r"C:\Tools\Tool\tool.exe"))
+        );
+
+        // A relative icon is ignored in favour of the uninstaller.
+        let relative = from_registry_fields(
+            Hive::LocalMachine,
+            key(),
+            &fields(&[
+                ("DisplayName", "Tool"),
+                ("UninstallString", r"C:\Tools\Tool\unins000.exe"),
+                ("DisplayIcon", "tool.exe,0"),
+            ]),
+        )
+        .unwrap();
+        assert_eq!(
+            relative.icon_source,
+            Some(PathBuf::from(r"C:\Tools\Tool\unins000.exe"))
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn an_unplugged_drive_is_named_in_the_reason() {
+        let free = ('D'..='Z')
+            .rev()
+            .find(|letter| !PathBuf::from(format!("{letter}:\\")).exists())
+            .expect("a free drive letter");
+        let reason =
+            missing_reason(&PathBuf::from(format!(r"{free}:\Tools\unins000.exe"))).unwrap();
+        assert_eq!(
+            reason,
+            format!("Drive {free}: is not connected, so its uninstaller cannot run.")
+        );
     }
 }

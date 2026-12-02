@@ -196,4 +196,22 @@ mod tests {
     fn missing_file_has_no_icon() {
         assert!(shell_icon_png(Path::new("Z:\\definitely\\not\\here.exe")).is_none());
     }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_program_gives_a_square_png_icon() {
+        let system = std::env::var_os("SYSTEMROOT").expect("SYSTEMROOT");
+        let notepad = Path::new(&system).join("notepad.exe");
+        let png = shell_icon_png(&notepad).expect("icon");
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        let image = image::load_from_memory(&png).expect("decodes");
+        assert_eq!(image.width(), image.height());
+        assert!(image.width() >= 16);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn pixels_that_do_not_fit_the_size_are_refused() {
+        assert!(encode_png(4, 4, vec![0u8; 3]).is_none());
+    }
 }

@@ -269,3 +269,35 @@ fn is_cross_volume(error: &std::io::Error) -> bool {
     // ERROR_NOT_SAME_DEVICE. Unix reports EXDEV, which CrossesDevices already covers.
     cfg!(windows) && error.raw_os_error() == Some(17)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cross_volume_errors_are_recognised() {
+        let crosses = std::io::Error::from(std::io::ErrorKind::CrossesDevices);
+        assert!(is_cross_volume(&crosses));
+        let not_found = std::io::Error::from(std::io::ErrorKind::NotFound);
+        assert!(!is_cross_volume(&not_found));
+        let raw = std::io::Error::from_raw_os_error(17);
+        // ERROR_NOT_SAME_DEVICE on Windows; EEXIST on Unix, which is not a volume change.
+        assert_eq!(is_cross_volume(&raw), cfg!(windows));
+    }
+
+    #[test]
+    fn link_and_special_skips_make_a_report_partial() {
+        let mut report = TransferReport::default();
+        report.skipped.push(Skipped {
+            path: PathBuf::from("x"),
+            reason: SkipReason::SameLocation,
+        });
+        assert!(report.is_complete());
+        report.skipped.push(Skipped {
+            path: PathBuf::from("y"),
+            reason: SkipReason::NotRegularFile,
+        });
+        assert!(!report.is_complete());
+        assert!(report.summary().contains("2 skipped"));
+    }
+}

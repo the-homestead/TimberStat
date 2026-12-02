@@ -149,4 +149,35 @@ mod tests {
         let total = tree.node(NodeId::ROOT).unwrap().totals().logical;
         assert_eq!(total, 10, "only a.txt is left");
     }
+
+    #[test]
+    fn prune_without_path_exclusions_still_drops_skipped_names() {
+        let mut tree = FileTree::with_root(entry("root", EntryKind::Directory, 0));
+        let keep = tree
+            .add_child(NodeId::ROOT, entry("keep", EntryKind::Directory, 0))
+            .unwrap();
+        tree.add_child(keep, entry("a.txt", EntryKind::File, 3))
+            .unwrap();
+        let svi = tree
+            .add_child(
+                keep,
+                entry("system volume information", EntryKind::Directory, 0),
+            )
+            .unwrap();
+        tree.add_child(svi, entry("d.bin", EntryKind::File, 7))
+            .unwrap();
+        tree.roll_up();
+        prune_excluded(&mut tree, Path::new("root"), &ScanOptions::default());
+        assert_eq!(tree.node(NodeId::ROOT).unwrap().totals().logical, 3);
+    }
+
+    #[test]
+    fn prune_with_nothing_to_drop_leaves_the_tree_alone() {
+        let mut tree = FileTree::with_root(entry("root", EntryKind::Directory, 0));
+        tree.add_child(NodeId::ROOT, entry("a.txt", EntryKind::File, 3))
+            .unwrap();
+        tree.roll_up();
+        prune_excluded(&mut tree, Path::new("root"), &ScanOptions::default());
+        assert_eq!(tree.children(NodeId::ROOT).count(), 1);
+    }
 }

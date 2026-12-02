@@ -5,7 +5,6 @@
 use std::fs;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use timberstat_archive::handler::HandlerFamily;
 use timberstat_archive::{ArchiveError, ArchiveFormat, ArchiveManager, ExtractOptions};
@@ -193,7 +192,7 @@ fn single_gzip_stream_extracts_binary_bytes_to_a_named_file() {
     let original: Vec<u8> = (0u8..=255).cycle().take(4096).collect();
     let source = dir.join("data.bin");
     write(&source, &original);
-    let output = Command::new("gzip")
+    let output = quiet_command("gzip")
         .arg("-c")
         .arg(&source)
         .output()
@@ -234,7 +233,7 @@ fn encrypted_seven_zip_needs_and_accepts_a_password() {
 
     // Data-encrypted archive: the listing works, the entries are flagged.
     let data = dir.join("data-enc.7z");
-    let created = Command::new(&program)
+    let created = quiet_command(&program)
         .args(["a", "-y", "-pSECRET"])
         .arg(&data)
         .arg(&source)
@@ -275,7 +274,7 @@ fn encrypted_seven_zip_needs_and_accepts_a_password() {
 
     // Header-encrypted archive: even the listing needs the password.
     let headers = dir.join("hdr-enc.7z");
-    let created = Command::new(&program)
+    let created = quiet_command(&program)
         .args(["a", "-y", "-pSECRET", "-mhe=on"])
         .arg(&headers)
         .arg(&source)
@@ -325,4 +324,16 @@ fn tar_gz_is_created_by_tar_and_detected_by_extension() {
         Some(ArchiveFormat::TarGz)
     );
     assert!(archive.metadata().unwrap().len() > 0);
+}
+
+/// A command that opens no console window on Windows, so test runs do not flash windows.
+fn quiet_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    #[allow(unused_mut, reason = "only Windows sets a flag")]
+    let mut command = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    command
 }

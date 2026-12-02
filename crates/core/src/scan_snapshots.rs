@@ -9,6 +9,9 @@ pub const SNAPSHOT_DIR_NAME: &str = "scans";
 /// The folder for saved snapshots, e.g. `%LOCALAPPDATA%\TimberStat\data\scans` on Windows.
 /// `None` when the platform has no per-user data directory.
 pub fn snapshot_dir() -> Option<PathBuf> {
+    if let Some(root) = crate::paths::portable_root() {
+        return Some(root.join(SNAPSHOT_DIR_NAME));
+    }
     directories::ProjectDirs::from("", "", crate::config::APP_NAME)
         .map(|dirs| dirs.data_local_dir().join(SNAPSHOT_DIR_NAME))
 }

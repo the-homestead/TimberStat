@@ -86,3 +86,115 @@ pub fn drop_kind(copy_modifier: bool) -> TransferKind {
         TransferKind::Move
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsString;
+
+    use timberstat_filesystem::{Metadata, NewEntry};
+
+    use super::*;
+
+    struct Fixture {
+        tree: FileTree,
+        docs: NodeId,
+        inner: NodeId,
+        music: NodeId,
+        file: NodeId,
+    }
+
+    /// root/{docs/{inner/, a.txt}, music/}
+    fn fixture() -> Fixture {
+        let dir = |name: &str| NewEntry::directory(OsString::from(name), Metadata::default());
+        let mut tree = FileTree::with_root(dir("root"));
+        let docs = tree.add_child(NodeId::ROOT, dir("docs")).unwrap();
+        let inner = tree.add_child(docs, dir("inner")).unwrap();
+        let music = tree.add_child(NodeId::ROOT, dir("music")).unwrap();
+        let mut file = NewEntry::directory(OsString::from("a.txt"), Metadata::default());
+        file.kind = EntryKind::File;
+        let file = tree.add_child(docs, file).unwrap();
+        Fixture {
+            tree,
+            docs,
+            inner,
+            music,
+            file,
+        }
+    }
+
+    #[test]
+    fn a_folder_can_be_dropped_into_another_folder() {
+        let f = fixture();
+        assert_eq!(check_drop(&f.tree, f.docs, f.music), Ok(()));
+        assert_eq!(check_drop(&f.tree, f.file, f.music), Ok(()));
+        assert_eq!(check_drop(&f.tree, f.inner, NodeId::ROOT), Ok(()));
+    }
+
+    #[test]
+    fn every_refusal_is_reported_by_name() {
+        let mut f = fixture();
+        assert_eq!(
+            check_drop(&f.tree, NodeId::ROOT, f.music),
+            Err(DropRefusal::SourceIsRoot)
+        );
+        assert_eq!(
+            check_drop(&f.tree, f.docs, f.file),
+            Err(DropRefusal::NotAFolder)
+        );
+        assert_eq!(
+            check_drop(&f.tree, f.music, f.music),
+            Err(DropRefusal::OntoItself)
+        );
+        assert_eq!(
+            check_drop(&f.tree, f.docs, f.inner),
+            Err(DropRefusal::IntoItself)
+        );
+        assert_eq!(
+            check_drop(&f.tree, f.file, f.docs),
+            Err(DropRefusal::SameFolder)
+        );
+
+        let music = f.music;
+        f.tree.detach(music).unwrap();
+        assert_eq!(
+            check_drop(&f.tree, music, f.docs),
+            Err(DropRefusal::SourceGone)
+        );
+        assert_eq!(
+            check_drop(&f.tree, f.docs, music),
+            Err(DropRefusal::DestGone)
+        );
+        let unknown = NodeId::from_index(10_000).unwrap();
+        assert_eq!(
+            check_drop(&f.tree, unknown, f.docs),
+            Err(DropRefusal::SourceGone)
+        );
+        assert_eq!(
+            check_drop(&f.tree, f.file, unknown),
+            Err(DropRefusal::DestGone)
+        );
+    }
+
+    #[test]
+    fn each_refusal_has_its_own_sentence() {
+        let all = [
+            DropRefusal::SourceIsRoot,
+            DropRefusal::SourceGone,
+            DropRefusal::DestGone,
+            DropRefusal::NotAFolder,
+            DropRefusal::OntoItself,
+            DropRefusal::IntoItself,
+            DropRefusal::SameFolder,
+        ];
+        let messages: std::collections::HashSet<&str> =
+            all.iter().map(|refusal| refusal.message()).collect();
+        assert_eq!(messages.len(), all.len());
+        assert!(messages.iter().all(|message| message.ends_with('.')));
+    }
+
+    #[test]
+    fn ctrl_copies_and_a_plain_drop_moves() {
+        assert_eq!(drop_kind(true), TransferKind::Copy);
+        assert_eq!(drop_kind(false), TransferKind::Move);
+    }
+}

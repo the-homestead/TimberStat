@@ -25,6 +25,14 @@ pub struct UpdateUi {
     task: Option<Task<()>>,
 }
 
+#[cfg(test)]
+impl UpdateUi {
+    /// Marks the release check as done, so a test window never reaches the network.
+    pub(super) fn skip_check(&mut self) {
+        self.started = true;
+    }
+}
+
 impl Shell {
     /// Starts the release check the first time it is called. Only Windows builds check, since
     /// only Windows installs are supported.

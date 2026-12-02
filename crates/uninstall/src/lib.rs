@@ -20,6 +20,8 @@ mod leftovers;
 mod registry;
 mod remove;
 mod safety;
+#[cfg(all(test, windows))]
+mod test_registry;
 
 pub use app::{Hive, InstalledApp, Source, fold, from_registry_fields, from_store_json};
 pub use discover::installed_apps;

@@ -674,4 +674,406 @@ mod tests {
             "Removed 1 item(s); 1 could not be removed."
         );
     }
+
+    #[test]
+    fn report_summary_without_failures_is_complete() {
+        let report = RemoveReport {
+            removed: vec!["a".into(), "b".into()],
+            failed: Vec::new(),
+        };
+        assert!(report.is_complete());
+        assert_eq!(report.summary(), "Removed 2 item(s).");
+    }
+
+    #[test]
+    fn backups_go_under_timberstat() {
+        let dir = backup_dir();
+        assert!(dir.ends_with(Path::new("TimberStat").join("uninstall-backups")));
+    }
+
+    #[test]
+    fn access_denied_errors_are_recognised() {
+        assert!(is_access_denied("Access is denied. (os error 5)"));
+        assert!(is_access_denied("Permission DENIED"));
+        assert!(is_access_denied("HRESULT 0x80270021"));
+        assert!(!is_access_denied("The file is in use"));
+    }
+
+    #[test]
+    fn text_becomes_an_other_registry_error() {
+        assert_eq!(
+            RegError::from("gone".to_string()),
+            RegError::Other("gone".to_string())
+        );
+    }
+
+    #[test]
+    fn registry_keys_with_quotes_are_refused() {
+        assert!(check_registry_key(r#"SOFTWARE\Acme\"Widget""#).is_err());
+        assert!(check_registry_key(r"\SOFTWARE\Microsoft\Windows\").is_err());
+    }
+
+    #[test]
+    fn records_put_each_result_in_its_list() {
+        let mut report = RemoveReport::default();
+        record(&mut report, "a".into(), Ok(()));
+        record(&mut report, "b".into(), Err("locked".into()));
+        assert_eq!(report.removed, vec!["a"]);
+        assert_eq!(report.failed, vec![("b".to_string(), "locked".to_string())]);
+    }
+
+    fn program(uninstall: Option<&str>, quiet: Option<&str>, source: Source) -> InstalledApp {
+        InstalledApp {
+            name: "Widget".into(),
+            publisher: "Acme".into(),
+            version: String::new(),
+            install_location: None,
+            uninstall_command: uninstall.map(str::to_string),
+            quiet_uninstall_command: quiet.map(str::to_string),
+            icon_source: None,
+            estimated_size_kib: None,
+            install_date: None,
+            source,
+        }
+    }
+
+    fn some_key() -> Source {
+        Source::Registry {
+            hive: Hive::CurrentUser,
+            key: r"SOFTWARE\Acme\Widget".into(),
+        }
+    }
+
+    #[test]
+    fn store_apps_and_programs_without_a_command_are_not_run() {
+        let skip = AtomicBool::new(false);
+        let store = program(
+            Some("x.exe"),
+            None,
+            Source::StoreApp {
+                package_full_name: "x".into(),
+            },
+        );
+        assert!(run_uninstaller(&store, false, &|_| {}, &skip).is_err());
+        let none = program(None, None, some_key());
+        assert_eq!(
+            run_uninstaller(&none, true, &|_| {}, &skip).unwrap_err(),
+            "This program has no uninstall command."
+        );
+    }
+
+    #[test]
+    fn store_removal_of_an_unknown_package_fails() {
+        assert!(
+            remove_store_app("TimberStat.Test.NotInstalled_1.0.0.0_x64__0000000000000").is_err()
+        );
+    }
+
+    #[test]
+    fn nothing_present_means_nothing_to_report() {
+        let missing = std::env::temp_dir().join("timberstat-test-never-created-path");
+        let items = [
+            Leftover {
+                kind: crate::leftovers::LeftoverKind::DataFolder,
+                confidence: crate::leftovers::Confidence::Likely,
+                target: Target::Path(missing),
+                label: "x".into(),
+                size_bytes: 0,
+            },
+            Leftover {
+                kind: crate::leftovers::LeftoverKind::RegistryKey,
+                confidence: crate::leftovers::Confidence::Likely,
+                target: Target::Registry {
+                    hive: Hive::CurrentUser,
+                    key: r"SOFTWARE\TimberStatTestNeverCreated\Widget".into(),
+                    value: None,
+                },
+                label: "y".into(),
+                size_bytes: 0,
+            },
+        ];
+        let backup = tempfile::tempdir().unwrap();
+        let report = delete_leftovers(&items, &Roots::default(), backup.path());
+        assert_eq!(report, RemoveReport::default());
+    }
+
+    #[test]
+    fn protected_paths_are_kept_and_reported() {
+        let base = tempfile::tempdir().unwrap();
+        let kept = base.path().join("Kept");
+        std::fs::create_dir_all(&kept).unwrap();
+        let roots = Roots {
+            protected: vec![kept.clone()],
+            ..Roots::default()
+        };
+        let items = [Leftover {
+            kind: crate::leftovers::LeftoverKind::DataFolder,
+            confidence: crate::leftovers::Confidence::Likely,
+            target: Target::Path(kept.clone()),
+            label: "kept".into(),
+            size_bytes: 0,
+        }];
+        let report = delete_leftovers(&items, &roots, base.path());
+        assert!(report.removed.is_empty());
+        assert_eq!(report.failed.len(), 1);
+        assert!(kept.exists());
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn registry_work_is_refused_off_windows() {
+        let backup = tempfile::tempdir().unwrap();
+        assert!(matches!(
+            delete_registry(
+                Hive::CurrentUser,
+                r"SOFTWARE\Acme\Widget",
+                None,
+                backup.path()
+            ),
+            Err(RegError::Other(_))
+        ));
+        assert!(!registry_present(Hive::CurrentUser, r"SOFTWARE\Acme", None));
+        assert!(run_shell("true").is_err());
+        assert!(processes().is_none());
+    }
+
+    #[cfg(windows)]
+    mod live {
+        use super::*;
+        use crate::leftovers::{Confidence, LeftoverKind};
+        use crate::test_registry::{KeyGuard, key_exists, unique, value_exists};
+
+        fn registry_item(key: &str, value: Option<&str>) -> Leftover {
+            Leftover {
+                kind: LeftoverKind::RegistryKey,
+                confidence: Confidence::Likely,
+                target: Target::Registry {
+                    hive: Hive::CurrentUser,
+                    key: key.to_string(),
+                    value: value.map(str::to_string),
+                },
+                label: key.to_string(),
+                size_bytes: 0,
+            }
+        }
+
+        #[test]
+        fn a_missing_uninstaller_is_reported_before_anything_runs() {
+            let app = program(
+                Some(r#""C:\TimberStatTestNope\unins000.exe" /S"#),
+                None,
+                some_key(),
+            );
+            let skip = AtomicBool::new(false);
+            let error = run_uninstaller(&app, false, &|_| {}, &skip).unwrap_err();
+            assert!(error.contains("unins000.exe"), "{error}");
+        }
+
+        #[test]
+        fn installer_front_ends_run_without_a_wait() {
+            // `cmd` is an installer front-end: no folder or image is watched afterwards.
+            let app = program(
+                None,
+                Some(r#""C:\Windows\System32\cmd.exe" /c exit 3"#),
+                some_key(),
+            );
+            let skip = AtomicBool::new(false);
+            assert_eq!(run_uninstaller(&app, true, &|_| {}, &skip), Ok(3));
+        }
+
+        #[test]
+        fn the_wait_ends_once_the_program_is_no_longer_registered() {
+            let entry = KeyGuard::create(&format!(r"SOFTWARE\{}", unique("Registered")));
+            entry
+                .set("DisplayName", "Widget")
+                .set("UninstallString", r"C:\Windows\System32\hostname.exe");
+            let app = program(
+                Some(r"C:\Windows\System32\hostname.exe"),
+                None,
+                Source::Registry {
+                    hive: Hive::CurrentUser,
+                    key: entry.path.clone(),
+                },
+            );
+            // The "uninstaller" exits at once; the key goes once the wait has started, as a
+            // vendor's would after its own window closes.
+            let lines = std::sync::Mutex::new(Vec::<String>::new());
+            let skip = AtomicBool::new(false);
+            let code = run_uninstaller(
+                &app,
+                false,
+                &|line| {
+                    if line.starts_with("Waiting for") {
+                        let _ = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+                            .delete_subkey_all(&entry.path);
+                    }
+                    lines.lock().unwrap().push(line.to_string());
+                },
+                &skip,
+            );
+            assert_eq!(code, Ok(0));
+            let lines = lines.into_inner().unwrap();
+            assert_eq!(
+                lines.first().map(String::as_str),
+                Some("Running the uninstaller…")
+            );
+            assert!(
+                lines.iter().any(|line| line.starts_with("Waiting for")),
+                "{lines:?}"
+            );
+            assert_eq!(lines.last().map(String::as_str), Some("Finishing up…"));
+        }
+
+        #[test]
+        fn an_emptied_entry_no_longer_counts_as_registered() {
+            let entry = KeyGuard::create(&format!(r"SOFTWARE\{}", unique("Emptied")));
+            entry
+                .set("DisplayName", "Widget")
+                .set("UninstallString", "x.exe");
+            assert!(still_registered(Hive::CurrentUser, &entry.path));
+            entry.set("UninstallString", "  ");
+            assert!(!still_registered(Hive::CurrentUser, &entry.path));
+            entry.set("QuietUninstallString", "x.exe /S");
+            assert!(still_registered(Hive::CurrentUser, &entry.path));
+            assert!(!still_registered(
+                Hive::CurrentUser,
+                r"SOFTWARE\TimberStatTestNeverCreated"
+            ));
+        }
+
+        #[test]
+        fn skipping_ends_the_wait_at_once() {
+            let before = HashSet::new();
+            let watch = Watch {
+                name: "Widget",
+                key: Some((Hive::CurrentUser, r"SOFTWARE\TimberStatTestNeverCreated")),
+                folder: None,
+                image: None,
+                before: &before,
+            };
+            let skip = AtomicBool::new(true);
+            let started = Instant::now();
+            wait_for_uninstall(&watch, &|_| {}, &skip);
+            assert!(started.elapsed() < Duration::from_secs(1));
+        }
+
+        #[test]
+        fn without_a_key_the_wait_ends_when_the_folder_goes_quiet() {
+            let folder = tempfile::tempdir().unwrap();
+            let before = HashSet::new();
+            let watch = Watch {
+                name: "Widget",
+                key: None,
+                folder: Some(folder.path()),
+                image: Some("timberstat-test-never-runs.exe"),
+                before: &before,
+            };
+            let lines = std::sync::Mutex::new(Vec::<String>::new());
+            let skip = AtomicBool::new(false);
+            wait_for_uninstall(
+                &watch,
+                &|line| lines.lock().unwrap().push(line.to_string()),
+                &skip,
+            );
+            let lines = lines.into_inner().unwrap();
+            assert!(
+                lines.iter().all(|line| line == "Finishing up…"),
+                "{lines:?}"
+            );
+        }
+
+        #[test]
+        fn the_process_list_includes_this_test() {
+            let list = processes().expect("process list");
+            assert!(list.iter().any(|process| process.pid == std::process::id()));
+        }
+
+        #[test]
+        fn registry_items_are_backed_up_then_deleted() {
+            let key = KeyGuard::create(&format!(r"SOFTWARE\{}\Widget", unique("Delete")));
+            key.set("Setting", "1");
+            let _parent = KeyGuard::create(key.path.rsplit_once('\\').unwrap().0);
+            let holder = KeyGuard::create(&format!(r"SOFTWARE\{}\Holder", unique("Value")));
+            holder.set("Keep", "1").set("Drop", "2");
+            let _holder_parent = KeyGuard::create(holder.path.rsplit_once('\\').unwrap().0);
+
+            let backup = tempfile::tempdir().unwrap();
+            let items = [
+                registry_item(&key.path, None),
+                registry_item(&holder.path, Some("Drop")),
+                // Present, but too shallow to touch.
+                registry_item("SOFTWARE", None),
+            ];
+            let report = delete_leftovers(&items, &Roots::default(), backup.path());
+
+            assert_eq!(report.removed.len(), 2, "{report:?}");
+            assert_eq!(report.failed.len(), 1);
+            assert!(!key_exists(&key.path));
+            assert!(value_exists(&holder.path, "Keep"));
+            assert!(!value_exists(&holder.path, "Drop"));
+            let backups = std::fs::read_dir(backup.path()).unwrap().count();
+            assert_eq!(backups, 2, "one .reg file per registry item");
+        }
+
+        #[test]
+        fn a_key_that_cannot_be_exported_is_kept() {
+            let backup = tempfile::tempdir().unwrap();
+            let missing = format!(r"SOFTWARE\{}\Widget", unique("NoExport"));
+            let error = export_backup(Hive::CurrentUser, &missing, backup.path()).unwrap_err();
+            assert!(error.starts_with("backup failed"), "{error}");
+            assert!(matches!(
+                delete_registry(Hive::CurrentUser, &missing, None, backup.path()),
+                Err(RegError::Other(_))
+            ));
+        }
+
+        #[test]
+        fn deleting_a_value_that_is_not_there_is_an_error() {
+            let key = KeyGuard::create(&format!(r"SOFTWARE\{}\Widget", unique("NoValue")));
+            key.set("Keep", "1");
+            let _parent = KeyGuard::create(key.path.rsplit_once('\\').unwrap().0);
+            let backup = tempfile::tempdir().unwrap();
+            assert!(matches!(
+                delete_registry(Hive::CurrentUser, &key.path, Some("Absent"), backup.path()),
+                Err(RegError::Other(_))
+            ));
+            assert!(value_exists(&key.path, "Keep"));
+        }
+
+        #[test]
+        fn registry_presence_checks_keys_and_values_in_both_hives() {
+            let key = KeyGuard::create(&format!(r"SOFTWARE\{}", unique("Present")));
+            key.set("Here", "1");
+            assert!(registry_present(Hive::CurrentUser, &key.path, None));
+            assert!(registry_present(Hive::CurrentUser, &key.path, Some("Here")));
+            assert!(!registry_present(
+                Hive::CurrentUser,
+                &key.path,
+                Some("Absent")
+            ));
+            assert!(registry_present(Hive::LocalMachine, "SOFTWARE", None));
+            assert!(!registry_present(
+                Hive::LocalMachine,
+                r"SOFTWARE\TimberStatTestNeverCreated",
+                None
+            ));
+        }
+
+        #[test]
+        fn files_go_to_the_recycle_bin() {
+            let base = tempfile::tempdir().unwrap();
+            let file = base.path().join("timberstat-test-leftover.txt");
+            std::fs::write(&file, "leftover").unwrap();
+            let items = [Leftover {
+                kind: LeftoverKind::DataFolder,
+                confidence: Confidence::Likely,
+                target: Target::Path(file.clone()),
+                label: "file".into(),
+                size_bytes: 8,
+            }];
+            let report = delete_leftovers(&items, &Roots::default(), base.path());
+            assert_eq!(report.removed.len(), 1, "{report:?}");
+            assert!(!file.exists());
+        }
+    }
 }

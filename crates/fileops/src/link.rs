@@ -134,3 +134,50 @@ fn make_symlink(target: &Path, link: &Path, target_is_dir: bool) -> std::io::Res
         std::os::windows::fs::symlink_file(target, link)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_link_needs_a_parent_and_a_name() {
+        let root = std::env::temp_dir()
+            .ancestors()
+            .last()
+            .unwrap()
+            .to_path_buf();
+        let Err(failure) = resolve_link_name(&root, Collision::Skip, false) else {
+            panic!("a root has no parent");
+        };
+        assert!(failure.detail.contains("no parent"));
+        let dotdot = std::env::temp_dir().join("..");
+        let Err(failure) = resolve_link_name(&dotdot, Collision::Skip, false) else {
+            panic!("`..` has no name");
+        };
+        assert_eq!(failure.reason, FailureReason::InvalidName);
+    }
+
+    #[test]
+    fn a_taken_name_follows_the_policy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let taken = tmp.path().join("x.lnk");
+        fs::write(&taken, b"").unwrap();
+        for collision in [Collision::Rename, Collision::Overwrite] {
+            let Err(failure) = resolve_link_name(&taken, collision, false) else {
+                panic!("{collision:?} must refuse");
+            };
+            assert_eq!(failure.reason, FailureReason::Conflict);
+        }
+        let Ok(Resolved::Free(free)) = resolve_link_name(&taken, Collision::KeepBoth, false) else {
+            panic!("keep both picks a name");
+        };
+        assert_ne!(free, taken);
+    }
+
+    #[test]
+    fn a_target_must_be_absolute_and_present() {
+        assert!(check_target(Path::new("relative")).is_err());
+        assert!(check_target(&std::env::temp_dir().join("timberstat-no-such-target")).is_err());
+        assert!(check_target(&std::env::temp_dir()).unwrap().is_dir());
+    }
+}

@@ -198,4 +198,171 @@ mod tests {
         assert!(!points_into(r"C:\Tools\Other\x.exe", folder));
         assert!(!points_into("", folder));
     }
+
+    #[test]
+    fn an_empty_folder_matches_nothing() {
+        assert!(!points_into(r"C:\anything", Path::new("")));
+        assert!(!points_into("", Path::new(r#""""#)));
+    }
+
+    fn app_named(
+        name: &str,
+        publisher: &str,
+        install: Option<&str>,
+        source: Source,
+    ) -> InstalledApp {
+        InstalledApp {
+            name: name.to_string(),
+            publisher: publisher.to_string(),
+            version: String::new(),
+            install_location: install.map(std::path::PathBuf::from),
+            uninstall_command: None,
+            quiet_uninstall_command: None,
+            icon_source: None,
+            estimated_size_kib: None,
+            install_date: None,
+            source,
+        }
+    }
+
+    #[cfg(not(windows))]
+    use crate::app::Source;
+
+    #[cfg(not(windows))]
+    #[test]
+    fn without_a_registry_nothing_is_found() {
+        let app = app_named(
+            "Widget",
+            "Acme",
+            Some("/opt/widget"),
+            Source::StoreApp {
+                package_full_name: "x".into(),
+            },
+        );
+        assert!(scan_registry(&app).is_empty());
+    }
+
+    #[cfg(windows)]
+    mod live {
+        use super::*;
+        use crate::leftovers::{Confidence, LeftoverKind, Target};
+        use crate::test_registry::{KeyGuard, ValueGuard, unique};
+
+        const APP_PATHS: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths";
+        const RUN: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
+        const RUN_ONCE: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\RunOnce";
+
+        fn found<'a>(
+            items: &'a [Leftover],
+            key: &str,
+            value: Option<&str>,
+        ) -> Option<&'a Leftover> {
+            items.iter().find(|item| match &item.target {
+                Target::Registry {
+                    hive: Hive::CurrentUser,
+                    key: found_key,
+                    value: found_value,
+                } => found_key.eq_ignore_ascii_case(key) && found_value.as_deref() == value,
+                _ => false,
+            })
+        }
+
+        #[test]
+        fn finds_every_kind_of_registry_leftover() {
+            let name = unique("Widget");
+            let vendor = unique("Vendor");
+            let other_vendor = unique("Other");
+            let install = format!(r"C:\{name}");
+
+            let uninstall = KeyGuard::create(&format!(r"SOFTWARE\{}", unique("Uninstall")));
+            let own_key = KeyGuard::create(&format!(r"SOFTWARE\{name}"));
+            let vendor_key = KeyGuard::create(&format!(r"SOFTWARE\{vendor}\{name}"));
+            let _vendor_root = KeyGuard::create(&format!(r"SOFTWARE\{vendor}"));
+            let shared_key = KeyGuard::create(&format!(r"SOFTWARE\{other_vendor}\{name}"));
+            let _shared_root = KeyGuard::create(&format!(r"SOFTWARE\{other_vendor}"));
+            let _unrelated = KeyGuard::create(&format!(r"SOFTWARE\{vendor}\{}", unique("Else")));
+            let app_path = KeyGuard::create(&format!(r"{APP_PATHS}\{name}.exe"));
+            app_path.set("", &format!(r"{install}\widget.exe"));
+            let by_path = KeyGuard::create(&format!(r"{APP_PATHS}\{name}-tool.exe"));
+            by_path.set("Path", &install);
+            let _elsewhere = KeyGuard::create(&format!(r"{APP_PATHS}\{}.exe", unique("Elsewhere")));
+            let run_value = unique("Tray");
+            let _run =
+                ValueGuard::set(RUN, &run_value, &format!(r#""{install}\tray.exe" --quiet"#));
+            let _named = ValueGuard::set(RUN_ONCE, &name, r"C:\Elsewhere\setup.exe");
+
+            let app = app_named(
+                &name,
+                &vendor,
+                Some(&install),
+                Source::Registry {
+                    hive: Hive::CurrentUser,
+                    key: uninstall.path.clone(),
+                },
+            );
+            let items = scan_registry(&app);
+
+            let entry = found(&items, &uninstall.path, None).expect("uninstall entry");
+            assert_eq!(entry.confidence, Confidence::Certain);
+            assert!(entry.label.starts_with("Uninstall entry: HKCU\\"));
+
+            let own = found(&items, &own_key.path, None).expect("own key");
+            assert_eq!(own.confidence, Confidence::Likely);
+            let vendors = found(&items, &vendor_key.path, None).expect("vendor key");
+            assert_eq!(vendors.confidence, Confidence::Likely);
+            let shared = found(&items, &shared_key.path, None).expect("shared vendor key");
+            assert_eq!(shared.confidence, Confidence::Review);
+
+            let paths = found(&items, &app_path.path, None).expect("App Paths by default value");
+            assert_eq!(paths.confidence, Confidence::Certain);
+            assert!(
+                found(&items, &by_path.path, None).is_some(),
+                "App Paths by Path"
+            );
+
+            let run = found(&items, RUN, Some(&run_value)).expect("Run value");
+            assert_eq!(run.kind, LeftoverKind::RegistryValue);
+            assert_eq!(run.confidence, Confidence::Certain);
+            assert!(run.label.contains(&format!("[{run_value}]")));
+            let once = found(&items, RUN_ONCE, Some(&name)).expect("RunOnce value by name");
+            assert_eq!(once.confidence, Confidence::Likely);
+
+            assert_eq!(
+                items
+                    .iter()
+                    .filter(|item| item.label.contains("Elsewhere"))
+                    .count(),
+                0,
+                "unrelated entries are not reported"
+            );
+        }
+
+        #[test]
+        fn short_names_and_store_apps_find_no_vendor_keys_or_entries() {
+            // A two-letter name is too short to trust, and a Store app has no Uninstall key.
+            let app = app_named(
+                "Zq",
+                "Zq",
+                None,
+                Source::StoreApp {
+                    package_full_name: "x".into(),
+                },
+            );
+            assert!(scan_registry(&app).is_empty());
+        }
+
+        #[test]
+        fn a_removed_uninstall_entry_is_not_reported() {
+            let app = app_named(
+                "Zq",
+                "",
+                None,
+                Source::Registry {
+                    hive: Hive::CurrentUser,
+                    key: format!(r"SOFTWARE\{}", unique("Gone")),
+                },
+            );
+            assert!(scan_registry(&app).is_empty());
+        }
+    }
 }

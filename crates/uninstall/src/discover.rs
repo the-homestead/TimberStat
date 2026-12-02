@@ -162,7 +162,79 @@ fn is_kept_store_package(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::is_kept_store_package;
+    use super::*;
+
+    #[test]
+    fn the_list_is_sorted_by_name_and_has_no_repeats() {
+        let apps = installed_apps();
+        let keys: Vec<(String, String)> = apps
+            .iter()
+            .map(|app| (fold(&app.name), fold(&app.version)))
+            .collect();
+        let mut sorted = keys.clone();
+        sorted.sort_by(|a, b| a.0.cmp(&b.0));
+        assert_eq!(
+            keys.iter().map(|k| &k.0).collect::<Vec<_>>(),
+            sorted.iter().map(|k| &k.0).collect::<Vec<_>>()
+        );
+        let unique: std::collections::HashSet<_> = keys.iter().collect();
+        assert_eq!(unique.len(), keys.len());
+        assert!(
+            apps.iter()
+                .all(|app| !app.is_store_app() || !is_kept_store_package(&app.name)),
+            "kept Store packages are hidden"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_registered_program_is_listed_with_its_values() {
+        use crate::app::Source;
+        use crate::test_registry::{KeyGuard, unique};
+
+        let name = unique("Listed");
+        let entry = KeyGuard::create(&format!(
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{name}"
+        ));
+        entry
+            .set("DisplayName", &name)
+            .set("Publisher", "Acme")
+            .set("DisplayVersion", "1.2")
+            .set("UninstallString", r#""C:\Acme\uninstall.exe" /S"#)
+            .set_dword("EstimatedSize", 42);
+        // A second key for the same program and version is listed once.
+        let twin = KeyGuard::create(&format!(
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{name}-twin"
+        ));
+        twin.set("DisplayName", &name)
+            .set("DisplayVersion", "1.2")
+            .set("UninstallString", r#""C:\Acme\uninstall.exe" /S"#);
+        // Not a program: a system component.
+        let hidden = KeyGuard::create(&format!(
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{}",
+            unique("Component")
+        ));
+        hidden
+            .set("DisplayName", "Hidden component")
+            .set("UninstallString", "x.exe")
+            .set_dword("SystemComponent", 1);
+
+        let apps = installed_apps();
+        let listed: Vec<&InstalledApp> = apps.iter().filter(|app| app.name == name).collect();
+        assert_eq!(listed.len(), 1, "listed once");
+        let app = listed[0];
+        assert_eq!(app.publisher, "Acme");
+        assert_eq!(app.version, "1.2");
+        assert_eq!(app.estimated_size_kib, Some(42));
+        assert!(matches!(
+            &app.source,
+            Source::Registry {
+                hive: Hive::CurrentUser,
+                ..
+            }
+        ));
+        assert!(apps.iter().all(|app| app.name != "Hidden component"));
+    }
 
     #[test]
     fn kept_packages_are_hidden_and_ordinary_ones_are_not() {

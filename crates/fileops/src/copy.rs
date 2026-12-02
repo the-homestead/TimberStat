@@ -406,4 +406,267 @@ mod tests {
         assert_eq!(fs::read(&dst).unwrap(), b"keep me");
         assert!(tally.failures.is_empty());
     }
+
+    fn sample_tree(root: &Path) -> PathBuf {
+        let src = root.join("src");
+        fs::create_dir_all(src.join("sub")).unwrap();
+        fs::write(src.join("a.txt"), b"aa").unwrap();
+        fs::write(src.join("sub").join("b.txt"), b"bbb").unwrap();
+        src
+    }
+
+    #[test]
+    fn a_cancelled_copy_does_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = sample_tree(dir.path());
+        let control = Control::new();
+        control.cancel();
+        let mut tally = CopyTally::default();
+        assert!(!copy_entry(
+            &src,
+            &dir.path().join("dst"),
+            false,
+            &control,
+            &mut tally
+        ));
+        assert!(!dir.path().join("dst").exists());
+    }
+
+    #[test]
+    fn a_missing_source_is_a_failure() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut tally = CopyTally::default();
+        let control = Control::new();
+        assert!(!copy_entry(
+            &dir.path().join("gone"),
+            &dir.path().join("dst"),
+            false,
+            &control,
+            &mut tally
+        ));
+        assert_eq!(tally.failures.len(), 1);
+    }
+
+    #[test]
+    fn a_folder_copies_with_its_times() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = sample_tree(dir.path());
+        let dst = dir.path().join("dst");
+        let control = Control::new();
+        let mut tally = CopyTally {
+            preserve_times: true,
+            ..CopyTally::default()
+        };
+        assert!(copy_entry(&src, &dst, false, &control, &mut tally));
+        assert_eq!(tally.files, 2);
+        assert_eq!(tally.bytes, 5);
+        assert_eq!(control.done(), 2);
+        assert_eq!(fs::read(dst.join("sub").join("b.txt")).unwrap(), b"bbb");
+        let want = fs::metadata(src.join("a.txt")).unwrap().modified().unwrap();
+        let got = fs::metadata(dst.join("a.txt")).unwrap().modified().unwrap();
+        assert_eq!(want, got);
+    }
+
+    #[test]
+    fn an_existing_folder_is_skipped_without_overwrite_and_merged_with_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = sample_tree(dir.path());
+        let dst = dir.path().join("dst");
+        fs::create_dir(&dst).unwrap();
+        fs::write(dst.join("a.txt"), b"old").unwrap();
+        let control = Control::new();
+
+        let mut tally = CopyTally::default();
+        assert!(!copy_entry(&src, &dst, false, &control, &mut tally));
+        assert_eq!(tally.skipped.len(), 1);
+        assert_eq!(tally.skipped[0].reason, SkipReason::CollisionSkipped);
+
+        let mut tally = CopyTally::default();
+        assert!(copy_entry(&src, &dst, true, &control, &mut tally));
+        assert_eq!(fs::read(dst.join("a.txt")).unwrap(), b"aa");
+        assert!(dst.join("sub").join("b.txt").is_file());
+    }
+
+    #[test]
+    fn a_file_where_a_folder_goes_is_a_conflict() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = sample_tree(dir.path());
+        let dst = dir.path().join("dst");
+        fs::write(&dst, b"x").unwrap();
+        let mut tally = CopyTally::default();
+        assert!(!copy_entry(&src, &dst, true, &Control::new(), &mut tally));
+        assert_eq!(tally.failures[0].reason, FailureReason::Conflict);
+    }
+
+    #[test]
+    fn a_folder_where_a_file_goes_is_a_conflict() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("a.txt");
+        fs::write(&src, b"a").unwrap();
+        let dst = dir.path().join("dst");
+        fs::create_dir(&dst).unwrap();
+        let mut tally = CopyTally::default();
+        assert!(!copy_entry(&src, &dst, true, &Control::new(), &mut tally));
+        assert_eq!(tally.failures[0].reason, FailureReason::Conflict);
+    }
+
+    #[test]
+    fn an_existing_file_is_skipped_or_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("a.txt");
+        let dst = dir.path().join("b.txt");
+        fs::write(&src, b"new").unwrap();
+        fs::write(&dst, b"old").unwrap();
+        let control = Control::new();
+
+        let mut tally = CopyTally::default();
+        assert!(!copy_entry(&src, &dst, false, &control, &mut tally));
+        assert_eq!(tally.skipped[0].reason, SkipReason::CollisionSkipped);
+        assert_eq!(fs::read(&dst).unwrap(), b"old");
+
+        let mut tally = CopyTally {
+            preserve_times: true,
+            ..CopyTally::default()
+        };
+        assert!(copy_entry(&src, &dst, true, &control, &mut tally));
+        assert_eq!(fs::read(&dst).unwrap(), b"new");
+        let leftovers: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
+        assert_eq!(leftovers.len(), 2, "no staged file stays behind");
+    }
+
+    #[test]
+    fn a_missing_source_file_fails_the_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut tally = CopyTally::default();
+        let result = copy_file(
+            &dir.path().join("gone"),
+            &dir.path().join("dst"),
+            false,
+            &Control::new(),
+            &mut tally,
+        );
+        assert!(!result);
+        assert_eq!(tally.failures.len(), 1);
+    }
+
+    #[test]
+    fn a_staged_copy_that_cannot_land_is_cleaned_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = dir.path().join("a.txt");
+        fs::write(&src, b"a").unwrap();
+        // The target's parent does not exist, so neither staging nor the rename can work.
+        let dst = dir.path().join("missing").join("b.txt");
+        let mut tally = CopyTally::default();
+        assert!(copy_then_replace(&src, &dst, &mut tally).is_err());
+        assert!(tally.failures.is_empty());
+    }
+
+    #[test]
+    fn folder_times_need_the_source() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(copy_dir_times(&dir.path().join("gone"), dir.path()).is_err());
+        assert!(copy_dir_times(dir.path(), &dir.path().join("gone")).is_err());
+    }
+
+    #[test]
+    fn a_tree_is_removed_children_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let src = sample_tree(dir.path());
+        assert!(remove_tree_on_disk(&src).is_empty());
+        assert!(!src.exists());
+        let single = dir.path().join("one.txt");
+        fs::write(&single, b"1").unwrap();
+        assert!(remove_tree_on_disk(&single).is_empty());
+        assert!(!single.exists());
+    }
+
+    #[test]
+    fn removing_a_missing_tree_reports_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let failures = remove_tree_on_disk(&dir.path().join("gone"));
+        assert_eq!(failures.len(), 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_locked_file_is_left_and_reported() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let src = sample_tree(dir.path());
+        let _lock = OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(src.join("a.txt"))
+            .unwrap();
+        let failures = remove_tree_on_disk(&src);
+        assert!(!failures.is_empty());
+        assert!(src.join("a.txt").exists());
+
+        // The same lock makes a copy of that file fail.
+        let mut tally = CopyTally::default();
+        assert!(!copy_entry(
+            &src.join("a.txt"),
+            &dir.path().join("copy.txt"),
+            false,
+            &Control::new(),
+            &mut tally
+        ));
+        assert_eq!(tally.failures.len(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_and_special_files_are_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("t.txt");
+        fs::write(&target, b"t").unwrap();
+        let link = dir.path().join("l");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let mut tally = CopyTally::default();
+        assert!(!copy_entry(
+            &link,
+            &dir.path().join("x"),
+            false,
+            &Control::new(),
+            &mut tally
+        ));
+        assert_eq!(tally.skipped[0].reason, SkipReason::LinkNotCopied);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn junctions_are_skipped() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("target");
+        fs::create_dir(&target).unwrap();
+        let link = dir.path().join("junction");
+        let status = {
+            use std::os::windows::process::CommandExt;
+            let mut command = std::process::Command::new("cmd");
+            // No console window for the helper.
+            command.creation_flags(0x0800_0000);
+            command
+        }
+        .args(["/c", "mklink", "/J"])
+        .arg(&link)
+        .arg(&target)
+        .output()
+        .unwrap();
+        assert!(status.status.success());
+        let mut tally = CopyTally::default();
+        assert!(!copy_entry(
+            &link,
+            &dir.path().join("x"),
+            false,
+            &Control::new(),
+            &mut tally
+        ));
+        assert_eq!(tally.skipped[0].reason, SkipReason::LinkNotCopied);
+        // Removing a tree holding a junction removes the link, never the target.
+        let holder = dir.path().join("holder");
+        fs::create_dir(&holder).unwrap();
+        fs::rename(&link, holder.join("j")).unwrap();
+        assert!(remove_tree_on_disk(&holder).is_empty());
+        assert!(target.is_dir());
+    }
 }

@@ -268,6 +268,9 @@ pub fn default_config_path() -> Result<PathBuf, ConfigError> {
 /// Folder for saved scans. It sits under the local data folder, not the roaming config
 /// folder, because one scan can be large and should not sync between machines.
 pub fn default_scans_dir() -> Result<PathBuf, ConfigError> {
+    if let Some(root) = crate::paths::portable_root() {
+        return Ok(root.join("scans"));
+    }
     let dirs =
         directories::ProjectDirs::from("", "", APP_NAME).ok_or(ConfigError::NoConfigDirectory)?;
     Ok(dirs.data_local_dir().join("scans"))

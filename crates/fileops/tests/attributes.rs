@@ -165,3 +165,64 @@ fn links_are_refused_and_their_target_is_left_alone() {
     assert_eq!(err.reason, FailureReason::Other);
     assert!(!read_attributes(&target).unwrap().readonly);
 }
+
+#[cfg(windows)]
+fn junction(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    let target = dir.join("target");
+    fs::create_dir(&target).unwrap();
+    let link = dir.join("junction");
+    let made = {
+        use std::os::windows::process::CommandExt;
+        let mut command = std::process::Command::new("cmd");
+        // No console window for the helper.
+        command.creation_flags(0x0800_0000);
+        command
+    }
+    .args(["/c", "mklink", "/J"])
+    .arg(&link)
+    .arg(&target)
+    .output()
+    .unwrap();
+    assert!(made.status.success());
+    (target, link)
+}
+
+#[cfg(windows)]
+#[test]
+fn junctions_are_refused_and_their_target_is_left_alone() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (target, link) = junction(tmp.path());
+    let err = set_attributes(
+        &link,
+        AttributeChange {
+            readonly: None,
+            hidden: Some(true),
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err.reason, FailureReason::Other);
+    assert!(!read_attributes(&target).unwrap().hidden);
+}
+
+/// attrib.exe cannot open a name ending in a dot (Win32 strips the dot) and still
+/// exits 0, so the read-back catches that the hidden bit never landed.
+#[cfg(windows)]
+#[test]
+fn a_change_the_disk_did_not_keep_is_reported() {
+    let tmp = tempfile::tempdir().unwrap();
+    let canonical = fs::canonicalize(tmp.path()).unwrap();
+    let file = canonical.join("odd.");
+    fs::write(&file, b"x").unwrap();
+
+    let err = set_attributes(
+        &file,
+        AttributeChange {
+            readonly: None,
+            hidden: Some(true),
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err.reason, FailureReason::AccessDenied, "{}", err.detail);
+    assert!(!read_attributes(&file).unwrap().hidden);
+    fs::remove_file(&file).unwrap();
+}

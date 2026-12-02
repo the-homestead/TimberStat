@@ -28,6 +28,8 @@ mod menubar;
 mod navigation;
 mod palette;
 mod render;
+#[cfg(test)]
+mod render_tests;
 mod results;
 mod rings;
 mod scan_actions;
@@ -319,6 +321,8 @@ impl Shell {
         charts: ChartConfig,
         start: ShellStart,
     ) -> Self {
+        #[cfg(test)]
+        render_tests::isolate_user_files();
         let (workspaces, layout) = workspace_manager::WorkspaceUi::restore(layout);
         Self {
             volumes,

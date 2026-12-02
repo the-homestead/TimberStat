@@ -389,6 +389,168 @@ mod tests {
         assert_eq!(result.err(), Some(EngineError::Cancelled));
     }
 
+    /// A fresh folder for one test, under the system temp folder, in its canonical form. On
+    /// Windows that is a `\\?\` path, which has no drive letter for the file table to use.
+    fn temp_tree(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("timberstat-engine-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        std::fs::write(dir.join("sub").join("a.bin"), vec![0u8; 10]).unwrap();
+        std::fs::canonicalize(&dir).unwrap()
+    }
+
+    #[test]
+    fn errors_display_as_their_reason() {
+        assert_eq!(EngineError::Cancelled.to_string(), "cancelled");
+        assert_eq!(EngineError::Failed("boom".into()).to_string(), "boom");
+    }
+
+    #[test]
+    fn a_cancelled_walk_is_reported_as_cancelled() {
+        let dir = temp_tree("cancelled");
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        let result = scan_walk(&dir, &ScanOptions::default(), &cancel, &mut |_| {});
+        assert_eq!(result.err(), Some(EngineError::Cancelled));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_missing_root_fails_with_its_reason() {
+        let missing =
+            std::env::temp_dir().join(format!("timberstat-engine-missing-{}", std::process::id()));
+        let result = scan_walk(
+            &missing,
+            &ScanOptions::default(),
+            &CancelToken::new(),
+            &mut |_| {},
+        );
+        assert!(matches!(result, Err(EngineError::Failed(_))), "{result:?}");
+    }
+
+    #[test]
+    fn this_machine_lists_at_least_one_volume() {
+        let volumes = volumes().unwrap();
+        assert!(!volumes.is_empty());
+    }
+
+    #[test]
+    fn several_roots_walk_as_one_tree() {
+        let a = temp_tree("roots-a");
+        let b = temp_tree("roots-b");
+        let output = scan_walk_roots(
+            &[a.clone(), b.clone()],
+            &ScanOptions::default(),
+            &CancelToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(output.tree.children(NodeId::ROOT).count(), 2);
+        std::fs::remove_dir_all(a).unwrap();
+        std::fs::remove_dir_all(b).unwrap();
+    }
+
+    #[test]
+    fn refreshing_a_subtree_picks_up_new_files() {
+        let dir = temp_tree("refresh");
+        let cancel = CancelToken::new();
+        let options = ScanOptions::default();
+        let mut output = scan_walk(&dir, &options, &cancel, &mut |_| {}).unwrap();
+        let before = output.tree.node(NodeId::ROOT).unwrap().totals().logical;
+        std::fs::write(dir.join("sub").join("b.bin"), vec![0u8; 5]).unwrap();
+
+        let report = refresh_subtree(
+            &mut output.tree,
+            NodeId::ROOT,
+            &dir,
+            &options,
+            &cancel,
+            &mut |_| {},
+        )
+        .unwrap();
+        output.tree.roll_up();
+        let after = output.tree.node(NodeId::ROOT).unwrap().totals().logical;
+        assert_eq!(after, before + 5);
+        assert!(report.entries_visited >= 2);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn live_walk_hands_over_rolled_up_snapshots() {
+        let dir = temp_tree("live");
+        let mut snapshots = 0;
+        let output = scan_walk_live(
+            &dir,
+            &ScanOptions::default(),
+            &CancelToken::new(),
+            &mut |_| {},
+            timberstat_scanner::Cadence::OnFolder {
+                min_gap: std::time::Duration::ZERO,
+            },
+            &mut |_tree| snapshots += 1,
+        )
+        .unwrap();
+        assert!(snapshots >= 1, "at least one snapshot");
+        assert_eq!(output.tree.node(NodeId::ROOT).unwrap().totals().logical, 10);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn the_file_table_needs_a_drive_letter() {
+        let paths = fast::FastPaths::for_this_run();
+        let result = scan_mft(Path::new("/not/a/drive"), &paths, &ScanOptions::default());
+        assert_eq!(
+            result.err(),
+            Some(EngineError::Failed(
+                "the file table needs a drive letter".to_string()
+            ))
+        );
+    }
+
+    #[test]
+    fn a_folder_without_a_drive_letter_is_walked_instead_of_read() {
+        let dir = temp_tree("mft-or-walk");
+        let paths = fast::FastPaths::for_this_run();
+        let output = scan_mft_or_walk(
+            &dir,
+            &paths,
+            &ScanOptions::default(),
+            &CancelToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        assert_eq!(method_of(&output), Some(ScanMethod::GenericTraversal));
+        assert_eq!(
+            output.report.fallback_reason.as_deref(),
+            Some("file table unavailable: the file table needs a drive letter")
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn auto_without_a_known_answer_probes_the_drive() {
+        // The probe answers for whatever drive W: is on this machine; the plan is one of the two.
+        let kind = plan(Path::new("W:/"), ScanModeChoice::Auto, None);
+        assert!(matches!(kind, ScanKind::Walk | ScanKind::Fast));
+    }
+
+    #[test]
+    fn duplicates_are_found_in_a_scanned_tree() {
+        let dir = temp_tree("dupes");
+        std::fs::write(dir.join("sub").join("b.bin"), vec![0u8; 10]).unwrap();
+        let output = scan_walk(
+            &dir,
+            &ScanOptions::default(),
+            &CancelToken::new(),
+            &mut |_| {},
+        )
+        .unwrap();
+        let report = find_duplicates_in(&output.tree, &dir, &Progress::default());
+        assert_eq!(report.groups.len(), 1, "a.bin and b.bin match");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
     #[test]
     fn walk_choice_always_walks() {
         assert_eq!(

@@ -3,7 +3,7 @@
 use std::{
     ffi::OsStr,
     path::{Path, PathBuf},
-    process::{Command, Output},
+    process::Output,
 };
 
 use serde_json::Value;
@@ -13,7 +13,7 @@ where
     I: IntoIterator<Item = S>,
     S: AsRef<OsStr>,
 {
-    Command::new(env!("CARGO_BIN_EXE_timberstat-cli"))
+    quiet_command(env!("CARGO_BIN_EXE_timberstat-cli"))
         .args(args)
         .output()
         .expect("CLI process must launch")
@@ -62,4 +62,16 @@ pub fn scan_to_file(root: &Path, output: &Path) {
     ]);
     assert_code(&result, 0);
     assert!(result.stdout.is_empty());
+}
+
+/// A command that opens no console window on Windows, so test runs do not flash windows.
+fn quiet_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    #[allow(unused_mut, reason = "only Windows sets a flag")]
+    let mut command = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    command
 }

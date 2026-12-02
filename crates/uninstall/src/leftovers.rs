@@ -399,4 +399,151 @@ mod tests {
         .unwrap();
         assert_eq!(dir_size(base.path()), 42);
     }
+
+    #[test]
+    fn display_paths_name_the_file_or_registry_location() {
+        let item = |target: Target| Leftover {
+            kind: LeftoverKind::DataFolder,
+            confidence: Confidence::Likely,
+            target,
+            label: String::new(),
+            size_bytes: 0,
+        };
+        let path = PathBuf::from("data").join("Widget");
+        assert_eq!(
+            item(Target::Path(path.clone())).display_path(),
+            path.display().to_string()
+        );
+        assert_eq!(
+            item(Target::Registry {
+                hive: Hive::LocalMachine,
+                key: r"SOFTWARE\Acme".into(),
+                value: None,
+            })
+            .display_path(),
+            r"HKLM\SOFTWARE\Acme"
+        );
+        assert_eq!(
+            item(Target::Registry {
+                hive: Hive::CurrentUser,
+                key: r"SOFTWARE\Run".into(),
+                value: Some("Widget".into()),
+            })
+            .display_path(),
+            r"HKCU\SOFTWARE\Run [Widget]"
+        );
+    }
+
+    #[test]
+    fn start_menu_folders_match_by_name_and_publisher_two_levels_deep() {
+        let base = tempfile::tempdir().unwrap();
+        let roots = roots_in(base.path());
+        let menu = &roots.start_menus[0];
+        fs::create_dir_all(menu.join("Widget")).unwrap();
+        fs::write(menu.join("Widget").join("Help.lnk"), b"lnk").unwrap();
+        fs::create_dir_all(menu.join("Acme").join("Tools")).unwrap();
+        fs::write(menu.join("Acme").join("Widget.url"), b"url").unwrap();
+        // Deeper than two levels is not searched.
+        fs::create_dir_all(menu.join("Acme").join("Tools").join("Widget")).unwrap();
+        fs::write(menu.join("readme.txt"), b"x").unwrap();
+
+        let found = scan_files(&app("Widget", "Acme", None), &roots);
+        let mut paths: Vec<(PathBuf, Confidence)> = found
+            .iter()
+            .filter_map(|item| match &item.target {
+                Target::Path(path) => Some((path.clone(), item.confidence)),
+                Target::Registry { .. } => None,
+            })
+            .collect();
+        paths.sort();
+        let mut expected = vec![
+            (menu.join("Acme"), Confidence::Review),
+            (menu.join("Acme").join("Widget.url"), Confidence::Likely),
+            (menu.join("Widget"), Confidence::Likely),
+        ];
+        expected.sort();
+        assert_eq!(paths, expected);
+        let folder = found
+            .iter()
+            .find(|item| item.target == Target::Path(menu.join("Widget")))
+            .unwrap();
+        assert_eq!(
+            folder.size_bytes, 3,
+            "a folder shortcut counts its contents"
+        );
+    }
+
+    #[test]
+    fn the_install_folder_is_not_listed_twice_when_it_sits_in_a_data_root() {
+        let base = tempfile::tempdir().unwrap();
+        let roots = roots_in(base.path());
+        let install = roots.folders[0].join("Widget");
+        fs::create_dir_all(&install).unwrap();
+        let found = scan_files(&app("Widget", "", Some(install.clone())), &roots);
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind, LeftoverKind::InstallFolder);
+    }
+
+    #[test]
+    fn protected_matches_are_dropped() {
+        let base = tempfile::tempdir().unwrap();
+        let mut roots = roots_in(base.path());
+        let data = roots.folders[0].join("Widget");
+        fs::create_dir_all(&data).unwrap();
+        roots.protected.push(data);
+        assert!(scan_files(&app("Widget", "", None), &roots).is_empty());
+    }
+
+    #[test]
+    fn full_scan_sorts_by_confidence_then_kind() {
+        let base = tempfile::tempdir().unwrap();
+        let roots = roots_in(base.path());
+        let install = base.path().join("Programs").join("Widget");
+        fs::create_dir_all(&install).unwrap();
+        fs::create_dir_all(roots.folders[0].join("Acme")).unwrap();
+        fs::create_dir_all(roots.folders[0].join("Widget")).unwrap();
+        let found = scan_leftovers(&app("Widget", "Acme", Some(install)), &roots);
+        let order: Vec<(Confidence, LeftoverKind)> = found
+            .iter()
+            .map(|item| (item.confidence, item.kind))
+            .collect();
+        let mut sorted = order.clone();
+        sorted.sort();
+        assert_eq!(order, sorted);
+        assert_eq!(
+            order.first(),
+            Some(&(Confidence::Certain, LeftoverKind::InstallFolder))
+        );
+    }
+
+    #[test]
+    fn unreadable_or_missing_folders_contribute_nothing() {
+        let missing = std::env::temp_dir().join("timberstat-test-never-created-dir");
+        assert_eq!(dir_size(&missing), 0);
+        assert!(entries(&missing).is_empty());
+        assert!(child_dirs(&missing).is_empty());
+    }
+
+    #[test]
+    fn very_deep_trees_stop_at_the_depth_limit() {
+        let base = tempfile::tempdir().unwrap();
+        let mut deep = base.path().to_path_buf();
+        for _ in 0..34 {
+            deep.push("d");
+        }
+        fs::create_dir_all(&deep).unwrap();
+        fs::write(deep.join("hidden.bin"), vec![0u8; 9]).unwrap();
+        fs::write(base.path().join("top.bin"), vec![0u8; 4]).unwrap();
+        assert_eq!(
+            dir_size(base.path()),
+            4,
+            "files below the depth limit are not counted"
+        );
+    }
+
+    #[test]
+    fn hive_names_are_the_short_forms() {
+        assert_eq!(hive_name(Hive::LocalMachine), "HKLM");
+        assert_eq!(hive_name(Hive::CurrentUser), "HKCU");
+    }
 }

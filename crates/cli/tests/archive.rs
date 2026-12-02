@@ -8,7 +8,6 @@ use std::{
     ffi::OsStr,
     fs,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 use common::{assert_code, code, run, stderr, stdout_json};
@@ -19,7 +18,7 @@ fn text(output: &std::process::Output) -> String {
 }
 
 fn tar_available() -> bool {
-    Command::new("tar")
+    quiet_command("tar")
         .arg("--version")
         .output()
         .map(|output| output.status.success())
@@ -46,7 +45,7 @@ fn make_tar_gz(parent: &Path) -> Option<PathBuf> {
     }
     let root = sample_tree(parent);
     let archive = parent.join("sample.tar.gz");
-    let status = Command::new("tar")
+    let status = quiet_command("tar")
         .arg("-czf")
         .arg(&archive)
         .arg("-C")
@@ -231,4 +230,16 @@ fn json_listing_keeps_raw_paths_and_unknown_sizes_as_null() {
         .find(|entry| entry["path"].as_str().unwrap_or("").ends_with("top.txt"))
         .expect("top.txt listed");
     assert!(file["packed"].is_null(), "{file}");
+}
+
+/// A command that opens no console window on Windows, so test runs do not flash windows.
+fn quiet_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    #[allow(unused_mut, reason = "only Windows sets a flag")]
+    let mut command = std::process::Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000);
+    }
+    command
 }

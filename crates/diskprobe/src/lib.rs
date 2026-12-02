@@ -143,6 +143,42 @@ mod tests {
     fn non_letters_are_never_asked() {
         assert_eq!(super::seek_penalty('1'), None);
         assert_eq!(super::seek_penalty(' '), None);
+        assert_eq!(super::volume_space('1'), None);
+    }
+
+    /// The drive Windows runs from, or `None` off Windows.
+    fn system_drive() -> Option<char> {
+        std::env::var("SYSTEMDRIVE")
+            .ok()
+            .and_then(|drive| drive.chars().next())
+    }
+
+    /// A letter with no drive behind it on this machine.
+    fn free_letter() -> char {
+        ('D'..='Z')
+            .rev()
+            .find(|letter| !std::path::PathBuf::from(format!("{letter}:\\")).exists())
+            .unwrap_or('Z')
+    }
+
+    #[test]
+    fn the_system_drive_reports_its_space_and_kind() {
+        let Some(letter) = system_drive() else {
+            assert_eq!(super::volume_space('C'), None);
+            assert_eq!(super::seek_penalty('C'), None);
+            return;
+        };
+        let (total, free) = super::volume_space(letter.to_ascii_lowercase()).expect("space");
+        assert!(total > 0 && free <= total);
+        // Spinning or not, the system drive answers the question.
+        assert!(super::seek_penalty(letter).is_some());
+    }
+
+    #[test]
+    fn a_drive_that_is_not_there_has_no_answers() {
+        let letter = free_letter();
+        assert_eq!(super::volume_space(letter), None);
+        assert_eq!(super::seek_penalty(letter), None);
     }
 }
 

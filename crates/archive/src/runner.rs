@@ -89,6 +89,13 @@ pub fn run(
     if let Some(dir) = options.cwd {
         command.current_dir(dir);
     }
+    // A console tool started from the GUI would otherwise flash its own console window.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
     command
         .stdin(if options.stdin.is_some() {
             Stdio::piped()

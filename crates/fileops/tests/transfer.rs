@@ -306,3 +306,146 @@ fn same_volume_move_carries_links_intact() {
     apply_moves(&mut tree, &report);
     assert!(find(&tree, &root, "src/pack").is_none());
 }
+
+#[test]
+fn summaries_name_the_kind_and_what_went_wrong() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("scan");
+    write(root.join("src/a.txt"), b"a");
+    let tree = scan(&root);
+    let src = find_required(&tree, &root, "src/a.txt");
+    let dest = dest_of(&root);
+
+    let mv = plan_transfer(&tree, &[src], &base(&root), &dest, TransferKind::Move).unwrap();
+    let plan = plan_transfer(&tree, &[src], &base(&root), &dest, TransferKind::Copy).unwrap();
+    let report = execute_transfer(mv, Collision::Skip, &Control::new());
+    assert_eq!(report.summary(), "Moved 1 of 1 items.");
+
+    let control = Control::new();
+    control.cancel();
+    let report = execute_transfer(plan, Collision::Skip, &control);
+    let summary = report.summary();
+    assert!(summary.starts_with("Partial: Copied 0 of 1"), "{summary}");
+    assert!(summary.ends_with("cancelled."), "{summary}");
+}
+
+#[test]
+fn a_source_that_vanished_fails_copy_and_move() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("scan");
+    write(root.join("src/a.txt"), b"a");
+    write(root.join("src/b.txt"), b"b");
+    let tree = scan(&root);
+    let a = find_required(&tree, &root, "src/a.txt");
+    let b = find_required(&tree, &root, "src/b.txt");
+    let dest = dest_of(&root);
+    let copy = plan_transfer(&tree, &[a], &base(&root), &dest, TransferKind::Copy).unwrap();
+    let mv = plan_transfer(&tree, &[b], &base(&root), &dest, TransferKind::Move).unwrap();
+    fs::remove_file(root.join("src/a.txt")).unwrap();
+    fs::remove_file(root.join("src/b.txt")).unwrap();
+
+    let report = execute_transfer(copy, Collision::Skip, &Control::new());
+    assert_eq!(report.failures.len(), 1);
+    assert_eq!(report.not_attempted, 0);
+    assert!(!report.is_complete());
+
+    let report = execute_transfer(mv, Collision::Skip, &Control::new());
+    assert_eq!(report.failures.len(), 1);
+    assert!(report.moved.is_empty());
+}
+
+#[test]
+fn keep_both_gives_up_when_every_name_is_taken() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("scan");
+    write(root.join("src/a"), b"a");
+    let tree = scan(&root);
+    let src = find_required(&tree, &root, "src/a");
+    let dest = dest_of(&root);
+    fs::write(dest.join("a"), b"").unwrap();
+    for n in 2..=9999 {
+        fs::write(dest.join(format!("a ({n})")), b"").unwrap();
+    }
+    let plan = plan_transfer(&tree, &[src], &base(&root), &dest, TransferKind::Copy).unwrap();
+    let report = execute_transfer(plan, Collision::KeepBoth, &Control::new());
+    assert_eq!(report.failures.len(), 1, "{}", report.summary());
+    assert_eq!(report.failures[0].reason, FailureReason::Conflict);
+}
+
+/// A merge-move whose source cannot be deleted keeps the source and reports it.
+#[cfg(windows)]
+#[test]
+fn a_merge_move_keeps_a_source_it_cannot_remove() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("scan");
+    write(root.join("src/pack/x.txt"), b"x");
+    write(root.join("dst/pack/old.txt"), b"old");
+    let tree = scan(&root);
+    let src = find_required(&tree, &root, "src/pack");
+    let dest = dest_of(&root);
+    let plan = plan_transfer(&tree, &[src], &base(&root), &dest, TransferKind::Move).unwrap();
+    // Read sharing only: the copy can read it, the delete cannot remove it.
+    let _lock = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(root.join("src/pack/x.txt"))
+        .unwrap();
+
+    let report = execute_transfer(plan, Collision::Overwrite, &Control::new());
+
+    assert!(!report.failures.is_empty());
+    assert!(report.moved.is_empty());
+    assert_eq!(fs::read(dest.join("pack/x.txt")).unwrap(), b"x");
+    assert!(root.join("src/pack/x.txt").exists());
+}
+
+#[test]
+fn a_plan_reports_what_it_will_do_and_refuses_bad_destinations() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path().join("scan");
+    write(root.join("src/a.txt"), b"abc");
+    write(root.join("file.txt"), b"f");
+    let tree = scan(&root);
+    let src = find_required(&tree, &root, "src/a.txt");
+    let dest = dest_of(&root);
+
+    let mut plan = plan_transfer(&tree, &[src], &base(&root), &dest, TransferKind::Copy).unwrap();
+    assert_eq!(plan.kind(), TransferKind::Copy);
+    assert_eq!(plan.dest_dir(), dest.as_path());
+    assert_eq!(plan.items().len(), 1);
+    assert_eq!(plan.preview().entry_count(), 1);
+    assert!(!plan.preserve_times());
+    plan.set_preserve_times(true);
+    assert!(plan.preserve_times());
+    assert!(matches!(
+        plan.set_name(5, "x.txt"),
+        Err(PlanError::BadName(..))
+    ));
+    assert!(plan.set_name(0, "a/b").is_err());
+
+    let error = plan_transfer(
+        &tree,
+        &[src],
+        &base(&root),
+        &root.join("nowhere"),
+        TransferKind::Copy,
+    )
+    .unwrap_err();
+    assert!(matches!(error, PlanError::Resolve(..)), "{error}");
+    let error = plan_transfer(
+        &tree,
+        &[src],
+        &base(&root),
+        &root.join("file.txt"),
+        TransferKind::Copy,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(error, PlanError::DestinationNotDirectory(_)),
+        "{error}"
+    );
+
+    let report = execute_transfer(plan, Collision::Skip, &Control::new());
+    assert!(report.is_complete(), "{}", report.summary());
+}

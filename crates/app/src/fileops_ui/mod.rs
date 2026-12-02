@@ -4,6 +4,8 @@
 mod common;
 mod confirm;
 mod create;
+#[cfg(test)]
+mod flow_tests;
 mod preview;
 mod progress;
 mod rename;
@@ -123,6 +125,14 @@ impl DeleteUi {
     fn clear_input(&mut self) {
         self.input = None;
         self._input_sub = None;
+    }
+}
+
+#[cfg(test)]
+impl DeleteUi {
+    /// Fills the typed confirmation as if the user had typed it.
+    pub(super) fn type_confirmation(&mut self, text: &str) {
+        self.typed = text.to_owned();
     }
 }
 

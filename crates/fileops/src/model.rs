@@ -217,3 +217,94 @@ pub enum PlanError {
     #[error("the typed confirmation does not match; nothing was deleted")]
     ConfirmationMismatch,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ALL: [FailureReason; 10] = [
+        FailureReason::Locked,
+        FailureReason::AccessDenied,
+        FailureReason::NotFound,
+        FailureReason::NotEmpty,
+        FailureReason::Conflict,
+        FailureReason::Blocked,
+        FailureReason::RecycleBin,
+        FailureReason::InvalidName,
+        FailureReason::LeftBehind,
+        FailureReason::Other,
+    ];
+
+    #[test]
+    fn every_reason_has_its_own_label() {
+        let labels: std::collections::HashSet<_> = ALL.iter().map(|r| r.label()).collect();
+        assert_eq!(labels.len(), ALL.len());
+        assert!(labels.iter().all(|label| !label.is_empty()));
+    }
+
+    #[test]
+    fn io_errors_map_to_reasons() {
+        use io::ErrorKind as K;
+        let by_kind = |kind| classify_io(&io::Error::from(kind));
+        assert_eq!(by_kind(K::NotFound), FailureReason::NotFound);
+        assert_eq!(by_kind(K::PermissionDenied), FailureReason::AccessDenied);
+        assert_eq!(by_kind(K::ResourceBusy), FailureReason::Locked);
+        assert_eq!(by_kind(K::DirectoryNotEmpty), FailureReason::NotEmpty);
+        assert_eq!(by_kind(K::InvalidData), FailureReason::Other);
+
+        let by_code = |code| classify_io(&io::Error::from_raw_os_error(code));
+        #[cfg(windows)]
+        {
+            assert_eq!(by_code(32), FailureReason::Locked);
+            assert_eq!(by_code(33), FailureReason::Locked);
+            assert_eq!(by_code(5), FailureReason::AccessDenied);
+            assert_eq!(by_code(145), FailureReason::NotEmpty);
+        }
+        #[cfg(unix)]
+        {
+            assert_eq!(by_code(16), FailureReason::Locked);
+            assert_eq!(by_code(13), FailureReason::AccessDenied);
+            assert_eq!(by_code(1), FailureReason::AccessDenied);
+            assert_eq!(by_code(39), FailureReason::NotEmpty);
+        }
+        let _ = by_code;
+    }
+
+    #[test]
+    fn control_counts_progress_and_cancels() {
+        let control = Control::new();
+        control.set_total(4);
+        control.advance(3);
+        assert_eq!((control.done(), control.total()), (3, 4));
+        assert!(!control.is_cancelled());
+        control.cancel();
+        assert!(control.is_cancelled());
+    }
+
+    #[test]
+    fn a_failure_from_io_keeps_the_message() {
+        let failure = Failure::from_io("x", &io::Error::from(io::ErrorKind::NotFound));
+        assert_eq!(failure.reason, FailureReason::NotFound);
+        assert!(!failure.detail.is_empty());
+        assert_eq!(failure.path, PathBuf::from("x"));
+    }
+
+    #[test]
+    fn plan_errors_explain_themselves() {
+        let errors = [
+            PlanError::NothingSelected,
+            PlanError::ScanRoot,
+            PlanError::DestinationNotDirectory(PathBuf::from("d")),
+            PlanError::Resolve(PathBuf::from("r"), "gone".into()),
+            PlanError::BadName("a/b".into(), "separator"),
+            PlanError::ConfirmationMismatch,
+            PlanError::IntoItself {
+                source_path: PathBuf::from("s"),
+                dest: PathBuf::from("s/d"),
+            },
+        ];
+        for error in errors {
+            assert!(!error.to_string().is_empty());
+        }
+    }
+}

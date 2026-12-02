@@ -10,6 +10,8 @@ mod archive_jobs;
 mod properties;
 mod restore;
 mod uninstall;
+#[cfg(test)]
+pub(in crate::shell) use uninstall::Mode as UninstallMode;
 mod view;
 
 use std::{
