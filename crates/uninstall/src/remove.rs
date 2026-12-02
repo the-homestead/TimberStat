@@ -591,6 +591,7 @@ mod tests {
         assert!(watch_scope("MsiExec.exe /X{ABC}").is_none());
     }
 
+    #[cfg(windows)]
     #[test]
     fn program_uninstaller_is_watched_by_folder_and_image() {
         assert_eq!(

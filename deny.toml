@@ -20,6 +20,8 @@ allow = [
     "LGPL-2.1-or-later",
     # Mozilla's CA bundle, pulled in by the update check's TLS stack (webpki-roots).
     "CDLA-Permissive-2.0",
+    # Boost license, permissive. xxhash-rust (the hashing crate's XXH3) uses it.
+    "BSL-1.0",
 ]
 confidence-threshold = 0.8
 

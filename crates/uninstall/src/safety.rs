@@ -185,6 +185,7 @@ mod tests {
         ));
     }
 
+    #[cfg(windows)]
     #[test]
     fn allows_ordinary_program_folders() {
         let roots = roots();

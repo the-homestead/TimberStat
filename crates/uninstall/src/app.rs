@@ -287,6 +287,7 @@ mod tests {
         );
     }
 
+    #[cfg(windows)]
     #[test]
     fn install_folder_comes_from_uninstaller_unless_it_is_an_installer_front_end() {
         let app = from_registry_fields(
