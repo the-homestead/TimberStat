@@ -151,12 +151,22 @@ fn remove_permanently(items: &[WorkItem], control: &Control, report: &mut Delete
     }
 }
 
+/// Whether an error means the entry no longer exists. When a scanned folder has since become a
+/// file, Windows reports the old entries inside it as not found, while Linux and macOS report
+/// "not a directory". Both mean the entry is already gone.
+fn is_gone(error: &std::io::Error) -> bool {
+    matches!(
+        error.kind(),
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+    )
+}
+
 /// Removes one entry. Returns `Ok(true)` when it was already missing.
 /// Symlinks and junctions are removed as links; their targets are never touched.
 fn remove_entry(item: &WorkItem) -> Result<bool, Failure> {
     let meta = match fs::symlink_metadata(&item.path) {
         Ok(meta) => meta,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(true),
+        Err(error) if is_gone(&error) => return Ok(true),
         Err(error) => return Err(Failure::from_io(&item.path, &error)),
     };
     let disk_is_real_dir = is_dir_entry(&meta);
@@ -181,7 +191,7 @@ fn remove_entry(item: &WorkItem) -> Result<bool, Failure> {
     };
     match result {
         Ok(()) => Ok(false),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(true),
+        Err(error) if is_gone(&error) => Ok(true),
         Err(error) => Err(Failure::from_io(&item.path, &error)),
     }
 }
@@ -211,5 +221,18 @@ fn recycle_reason(error: &trash::Error) -> FailureReason {
             }
         }
         _ => FailureReason::RecycleBin,
+    }
+}
+
+#[cfg(test)]
+mod gone_tests {
+    use super::is_gone;
+    use std::io::{Error, ErrorKind};
+
+    #[test]
+    fn not_found_and_not_a_directory_both_mean_gone() {
+        assert!(is_gone(&Error::from(ErrorKind::NotFound)));
+        assert!(is_gone(&Error::from(ErrorKind::NotADirectory)));
+        assert!(!is_gone(&Error::from(ErrorKind::PermissionDenied)));
     }
 }
