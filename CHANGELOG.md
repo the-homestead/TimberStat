@@ -3,6 +3,12 @@
 All notable changes to TimberStat are documented here. This file is generated from
 Conventional Commits by git-cliff on each release; do not edit it by hand.
 
+## [0.4.2] - 2026-12-03
+
+### Tests
+
+- **diskprobe:** Do not require the system drive to report a seek penalty (5809dad)
+
 ## [0.4.1] - 2026-12-03
 
 ### Fixed
