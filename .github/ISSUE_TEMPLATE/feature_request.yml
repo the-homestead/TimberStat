@@ -1,0 +1,56 @@
+name: Feature request
+description: Suggest a new capability or a change in behavior.
+title: "feat: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please describe the problem before the solution. Larger changes are easier to agree on
+        when they start as an issue. See [CONTRIBUTING.md](https://github.com/the-homestead/TimberStat/blob/main/CONTRIBUTING.md).
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem would this solve?
+      description: What are you trying to do, and what gets in the way today?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: What should TimberStat do? Keyboard and screen-reader behavior matters here too.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered
+      description: Other tools, settings or workarounds you have tried.
+    validations:
+      required: false
+
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Scope
+      options:
+        - Small (a setting, a menu item or a shortcut)
+        - Medium (a new view, dialog or command)
+        - Large (a new engine feature, file format or platform)
+        - Not sure
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and found no duplicate.
+          required: true
+        - label: I understand that this project is licensed GPL-3.0-only and that contributions are licensed the same way.
+          required: false

@@ -1,0 +1,121 @@
+name: Bug report
+description: Something does not work as the README or the app suggests.
+title: "bug: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Please search open and closed issues first.
+        **Security problems:** do not use this form. See [SECURITY.md](https://github.com/the-homestead/TimberStat/blob/main/SECURITY.md).
+
+  - type: input
+    id: version
+    attributes:
+      label: TimberStat version
+      description: The release number, or the commit hash for a build from source. `timberstat-cli --version` prints it for the CLI.
+      placeholder: "0.3.2 or 2cb364e"
+    validations:
+      required: true
+
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: For example Windows 11 23H2. Leave blank if you are on Linux.
+    validations:
+      required: false
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows 10 or 11 (installer)
+        - Windows 10 or 11 (portable zip)
+        - Windows (built from source)
+        - Linux (AppImage, deb or tar.gz)
+        - Linux (built from source)
+        - Other
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: The closest match. Choose Other if none fits.
+      options:
+        - Scanning (Walk or Fast NTFS)
+        - Treemap, sunburst, pie or other charts
+        - Folder tree or summary
+        - Search
+        - Duplicates
+        - File operations (delete, move, copy, rename)
+        - Archives
+        - Checksums or manifests
+        - Scan history or comparison
+        - Settings, themes or shortcuts
+        - Updates
+        - Command line (timberstat-cli)
+        - Installer or packaging
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you saw, and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Numbered steps. Include the path you scanned, if you can share it, and the search query if one was used.
+      placeholder: |
+        1. Open TimberStat
+        2. Scan C:\Games
+        3. Select ...
+    validations:
+      required: true
+
+  - type: input
+    id: drive
+    attributes:
+      label: Drive and size (for scan problems)
+      description: For example "NTFS, 1.2 TiB, about 8 million files". Leave blank if this is not a scan problem.
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Logs are in `%LOCALAPPDATA%\TimberStat\data\logs` (or the `data` folder beside the exe in portable mode).
+        Paste the relevant lines. Remove file names or paths you do not want to share.
+      render: text
+    validations:
+      required: false
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or recordings
+      description: Drag files here. If the problem is visual, please also describe it in words.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched existing issues and found no duplicate.
+          required: true
+        - label: I am using the latest release or the current `main` branch.
+          required: true

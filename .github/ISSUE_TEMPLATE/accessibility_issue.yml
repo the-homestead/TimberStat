@@ -1,0 +1,64 @@
+name: Accessibility issue
+description: Something is hard to use with a keyboard, a screen reader, high contrast, reduced motion, color or scaled text.
+title: "a11y: "
+labels: ["accessibility"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us. You do not need to know the technical cause. If something is hard for
+        you to use, that is enough. See [ACCESSIBILITY.md](https://github.com/the-homestead/TimberStat/blob/main/ACCESSIBILITY.md)
+        for what the app supports today.
+
+  - type: dropdown
+    id: barrier
+    attributes:
+      label: What kind of barrier is it?
+      options:
+        - Keyboard (cannot reach or operate something)
+        - Screen reader (wrong, missing or confusing announcement)
+        - Focus (cannot see where focus is)
+        - Color or contrast
+        - Text size or UI scale
+        - Motion or animation
+        - Other
+    validations:
+      required: true
+
+  - type: textarea
+    id: task
+    attributes:
+      label: What were you trying to do?
+    validations:
+      required: true
+
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+
+  - type: textarea
+    id: assistive
+    attributes:
+      label: Assistive technology and settings
+      description: For example NVDA or Narrator with its version, Windows High Contrast, keyboard only, UI scale, or reduced motion. Write "none" if not applicable.
+    validations:
+      required: false
+
+  - type: input
+    id: version
+    attributes:
+      label: TimberStat version and Windows version
+      placeholder: "0.3.2, Windows 11 23H2"
+    validations:
+      required: true
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots or a description
+      description: If you cannot see the screen, describe what you heard or what you could reach with the keyboard.
+    validations:
+      required: false
