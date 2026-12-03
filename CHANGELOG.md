@@ -3,7 +3,66 @@
 All notable changes to TimberStat are documented here. This file is generated from
 Conventional Commits by git-cliff on each release; do not edit it by hand.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-03
+
+### Added
+
+- Customizable treemap colors, color pickers and a reorganized Settings (9b7aa36)
+
+### Documentation
+
+- Add community, contributing and accessibility guides (9d83f11)
+
+### Tests
+
+- Raise workspace line coverage to ~79% (2cb364e)
+
+### Build and CI
+
+- Enforce the 80% line coverage gate on the GUI-free crates (a71d852)
+
+## [0.3.2] - 2026-12-02
+
+### Added
+
+- Uninstall programs and close-all folders; release v0.3.2 (0bfc199)
+
+### Fixed
+
+- **ci:** Make uninstall tests Windows-only and allow BSL-1.0 (4e8d939)
+- **ci:** Keep the uninstall and icon code clean on Linux (39bc0f9)
+
+### Documentation
+
+- **readme:** Show the C: drive treemap scan (8fe8851)
+
+### Maintenance
+
+- **docs:** Remove the docs folder and the root plan (f96cfaf)
+- Drop plan and phase references from comments and docs (89a412a)
+
+## [0.3.1] - 2026-12-01
+
+### Added
+
+- **update:** Check GitHub for a newer release and install it (d538fc6)
+
+### Fixed
+
+- **release:** Place AppRun at 0755 so the Linux AppImage builds (0c042df)
+- **theme:** Make Neutral the default tile instead of a separate Application tile (84407cb)
+
+### Documentation
+
+- **readme:** Show a real treemap scan in the hero image (c81ff22)
+- **readme:** Cover the current features, crates and command line (114e9a4)
+- **readme:** Replace the old scan screenshot with the new treemap (e6a9fe3)
+
+### Maintenance
+
+- **deny:** Allow CDLA-Permissive-2.0 for the update check's TLS roots (0295450)
+
+## [0.3.0] - 2026-12-01
 
 ### Added
 
@@ -24,6 +83,11 @@ Conventional Commits by git-cliff on each release; do not edit it by hand.
 - **settings:** Give shortcut editor full width (d4473a2)
 - **workspace:** Clear the drag state and stop the split tree dropping panes (77a35ab)
 - **theme:** Apply the corner radius across the app (698e4a6)
+- **ci:** Clear clippy failures and cut redundant CI runs (3e0d943)
+
+### Maintenance
+
+- **ci:** Remove the nightly performance workflow (6a72945)
 
 ## [0.2.0] - 2026-11-29
 
