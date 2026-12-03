@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/core", "crates/filesystem", "crates/scanner", "crates/ntfs", "crates/search", "crates/fileops", "crates/duplicates", "crates/app", "crates/archive", "crates/storage-insights", "crates/dev-storage", "crates/scan-history", "crates/scan-comparison", "crates/export", "crates/cli", "crates/engine", "crates/diskprobe", "crates/perf", "crates/hashing", "crates/uninstall"]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 rust-version = "1.95"
 publish = false

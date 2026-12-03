@@ -3,6 +3,12 @@
 All notable changes to TimberStat are documented here. This file is generated from
 Conventional Commits by git-cliff on each release; do not edit it by hand.
 
+## [0.4.1] - 2026-12-03
+
+### Fixed
+
+- **fileops:** Count a vanished parent folder as already missing on Linux (38f4511)
+
 ## [0.4.0] - 2026-12-03
 
 ### Added
