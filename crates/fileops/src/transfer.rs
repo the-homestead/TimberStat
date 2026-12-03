@@ -275,7 +275,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cross_volume_errors_are_recognised() {
+    fn cross_volume_errors_are_recognized() {
         let crosses = std::io::Error::from(std::io::ErrorKind::CrossesDevices);
         assert!(is_cross_volume(&crosses));
         let not_found = std::io::Error::from(std::io::ErrorKind::NotFound);

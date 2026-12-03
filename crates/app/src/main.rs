@@ -1,6 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 //! Application entry point: logging, configuration, volumes, then the window.
 
+mod a11y;
 mod assets;
 mod compare_model;
 mod copy_text;
@@ -129,6 +130,7 @@ fn main() -> Result<()> {
                                 recent_locations: app_config.recent_locations.clone(),
                                 reduced_motion: app_config.reduced_motion,
                                 color_mode: app_config.color_mode,
+                                treemap_colors: app_config.treemap_colors.clone(),
                                 shortcuts: app_config.shortcuts.clone(),
                                 tree_column_widths: app_config.tree_column_widths.clone(),
                             },

@@ -7,7 +7,7 @@
 //! the tree, the focused folder, the size basis, the partition algorithm, the nesting depth or
 //! the board's aspect changes; hover and search redraws reuse it.
 
-mod color;
+pub(super) mod color;
 mod paint;
 
 use std::{cell::Cell, cell::RefCell, rc::Rc, sync::Arc};
@@ -15,7 +15,7 @@ use std::{cell::Cell, cell::RefCell, rc::Rc, sync::Arc};
 use gpui_kit::component::*;
 use gpui_kit::*;
 use timberstat_core::workspace::WidgetKind;
-use timberstat_filesystem::{FileTree, NodeId};
+use timberstat_filesystem::{EntryKind, FileTree, NodeId};
 
 use super::{
     Shell,
@@ -59,8 +59,10 @@ pub struct Look<'a> {
     /// Keyboard focus handles for the items drawn, and the app context that creates them.
     pub items: &'a super::item_focus::ItemFocus,
     pub cx: &'a App,
-    /// What the tile colours mean.
+    /// What the tile colors mean.
     pub color_mode: timberstat_core::config::ColorMode,
+    /// The palette and kind colors the user chose, resolved for drawing.
+    pub scheme: &'a color::Scheme,
     /// Free bytes of the scanned drive, when the scan root is a whole drive.
     pub free: Option<u64>,
 }
@@ -211,14 +213,14 @@ fn cached_tiles(
     tiles
 }
 
-/// Moves each drawn tile from the rectangle it was shown at to its new one, and greys the synthetic
+/// Moves each drawn tile from the rectangle it was shown at to its new one, and grays the synthetic
 /// free and not-yet-scanned slices. Rectangles are board units, so the tween is in board units too,
 /// and hit tests read the shown rectangles.
 fn live_drawn(
     files: &FileTree,
     drawn: Vec<paint::Drawn>,
     live: LiveTween<'_>,
-    grey: Hsla,
+    gray: Hsla,
 ) -> Vec<paint::Drawn> {
     let mut all = live.tweens.borrow_mut();
     all.treemap.begin_frame();
@@ -231,7 +233,7 @@ fn live_drawn(
                 .target(&live::key_of(files, tile.node), target, live.now);
             tile.rect = shown.map(|value| value as f32);
             if live::is_synthetic_node(files, tile.node) {
-                tile.fill = grey.opacity(0.6);
+                tile.fill = gray.opacity(0.6);
                 tile.shade = None;
             }
             tile
@@ -279,7 +281,7 @@ pub fn treemap_page(
             header_u,
             pad_u: (PAD_PX / room.w.max(40.), PAD_PX / board_h),
             algorithm: look.algorithm,
-            scheme: color::scheme(),
+            scheme: look.scheme,
             dimmed: DIMMED,
             mode: look.color_mode,
             now: paint::now_secs(),
@@ -300,14 +302,31 @@ pub fn treemap_page(
     });
 
     // Keyboard: Tab reaches the board; arrows step through the focused folder's items,
-    // Enter opens a folder, Space selects; Backspace goes up through the global keymap. The spoken label names the item.
+    // Enter opens a folder, Space selects; Backspace goes up through the global keymap. The
+    // spoken label names the folder and the item the keyboard has reached.
     let key_focus = look
         .items
         .handle(focus, super::item_focus::Item::Tile, look.cx);
-    let spoken = match look.selected.and_then(|node| files.node(node)) {
-        Some(entry) => format!("Treemap. Selected: {}", entry.name().to_string_lossy()),
-        None => "Treemap. Use the arrow keys to move between items.".to_string(),
-    };
+    let folder = files.node(focus);
+    let folder_name = folder
+        .map(|node| node.name().to_string_lossy().into_owned())
+        .unwrap_or_else(|| "this folder".to_owned());
+    let folder_bytes = folder.map_or(0, |node| node.logical_size());
+    let reached_entry = look.selected.and_then(|node| files.node(node));
+    let reached_name = reached_entry
+        .map(|entry| entry.name().to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let reached = reached_entry.map(|entry| crate::a11y::Reached {
+        name: &reached_name,
+        is_dir: entry.kind() == EntryKind::Directory,
+        bytes: entry.logical_size(),
+    });
+    let spoken = crate::a11y::treemap_label(
+        &folder_name,
+        folder_bytes,
+        files.children(focus).count(),
+        reached,
+    );
     let key_handle = handle.clone();
     let focus_ring = p.focus;
     let mut board = div()
@@ -416,7 +435,7 @@ pub fn treemap_page(
                 cx.stop_propagation();
             }
         });
-    if let Some(legend) = legend(&tiles, look.color_mode, p) {
+    if let Some(legend) = legend(&tiles, look.color_mode, look.scheme, p) {
         board = board.child(legend);
     }
     // The hover is kept relative to the board; the card needs the window position.
@@ -431,9 +450,14 @@ pub fn treemap_page(
         .child(board)
 }
 
-/// What the colours mean, in the board's bottom-left corner. Kind mode lists only the kinds
+/// What the colors mean, in the board's bottom-left corner. Kind mode lists only the kinds
 /// on screen; Age mode lists every step. Folder mode needs no legend.
-fn legend(tiles: &[Tile], mode: timberstat_core::config::ColorMode, p: Palette) -> Option<Div> {
+fn legend(
+    tiles: &[Tile],
+    mode: timberstat_core::config::ColorMode,
+    scheme: &color::Scheme,
+    p: Palette,
+) -> Option<Div> {
     use timberstat_core::config::ColorMode;
     let entries: Vec<(Hsla, String)> = match mode {
         ColorMode::Folder => return None,
@@ -453,7 +477,7 @@ fn legend(tiles: &[Tile], mode: timberstat_core::config::ColorMode, p: Palette) 
                     } else {
                         kind.label().to_owned()
                     };
-                    (paint::kind_color(kind), label)
+                    (scheme.kind(kind), label)
                 })
                 .collect()
         }
@@ -482,7 +506,7 @@ fn legend(tiles: &[Tile], mode: timberstat_core::config::ColorMode, p: Palette) 
         .border_1()
         .border_color(p.border)
         .text_xs()
-        .child(div().text_color(p.muted_foreground).child("T: colours"));
+        .child(div().text_color(p.muted_foreground).child("T: colors"));
     for (color, label) in entries {
         row = row.child(
             div()

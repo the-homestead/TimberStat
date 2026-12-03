@@ -3,7 +3,7 @@
 //!
 //! Two layers decide what is painted. The preference (light, dark, system, high contrast) picks
 //! the mode; the [`ThemeSelection`] picks a palette on top of it. With no family selected the
-//! application keeps gpui-kit's own colours, so an untouched config looks exactly as before.
+//! application keeps gpui-kit's own colors, so an untouched config looks exactly as before.
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -78,7 +78,7 @@ pub fn apply_theme(
     // which carries no palette to set it. Without this the radius picker did nothing until a
     // family was chosen.
     apply_radius(selection.radius, cx);
-    // The user's own colour wins over the palette's, as it does on the web.
+    // The user's own color wins over the palette's, as it does on the web.
     if let Some(parts) = accent {
         apply_accent(parts, high_contrast, cx);
     }
@@ -143,11 +143,11 @@ pub fn set_accent_color(accent: Option<(u8, u8, u8)>, cx: &mut App) {
     match config::default_config_path() {
         Ok(path) => {
             if let Err(error) = config::store_accent_color(&path, accent) {
-                tracing::error!(%error, "accent colour changed but could not be saved");
+                tracing::error!(%error, "accent color changed but could not be saved");
             }
         }
         Err(error) => {
-            tracing::error!(%error, "accent colour changed but no config path is available")
+            tracing::error!(%error, "accent color changed but no config path is available")
         }
     }
 }
@@ -202,14 +202,14 @@ fn system_is_dark(cx: &App) -> bool {
 
 /// Paints a generated palette over gpui-kit's theme, including the corner radius.
 ///
-/// The palette is turned into a [`ThemeConfig`] whose colours mirror the web customizer's
+/// The palette is turned into a [`ThemeConfig`] whose colors mirror the web customizer's
 /// 25-token CSS variables, and `apply_config` installs it and switches mode in one step.
 fn apply_palette(palette: Palette, cx: &mut App) {
     // Eight hex digits, so a translucent token keeps its alpha. Dropping the alpha turned
     // `rgb(255 255 255 / 10%)` borders into solid white ones.
     let hex = |t: Token| -> SharedString { SharedString::from(format!("#{:08x}", palette.get(t))) };
 
-    // Base colour tokens that ThemeConfigColors recognises.
+    // Base color tokens that ThemeConfigColors recognizes.
     let mut colors = gpui_kit::component::theme::ThemeConfigColors::default();
     colors.background = Some(hex(Token::Background));
     colors.foreground = Some(hex(Token::Foreground));
@@ -281,7 +281,7 @@ fn apply_radius(radius: Option<u8>, cx: &mut App) {
     });
 }
 
-/// Solid, high-contrast colours: black surfaces, white text, a visible border on every control,
+/// Solid, high-contrast colors: black surfaces, white text, a visible border on every control,
 /// and a yellow focus ring that stands out from the content.
 fn apply_high_contrast(cx: &mut App) {
     let ink: Hsla = rgb(0x000000).into();
@@ -314,8 +314,8 @@ fn apply_high_contrast(cx: &mut App) {
     });
 }
 
-/// Recolours the accent: primary controls, links and selection. The focus ring follows the
-/// accent too, unless high contrast is on, where the ring keeps its own bright colour.
+/// Recolors the accent: primary controls, links and selection. The focus ring follows the
+/// accent too, unless high contrast is on, where the ring keeps its own bright color.
 fn apply_accent(parts: (u8, u8, u8), keep_ring: bool, cx: &mut App) {
     let (r, g, b) = parts;
     let accent: Hsla = rgb(u32::from(r) << 16 | u32::from(g) << 8 | u32::from(b)).into();

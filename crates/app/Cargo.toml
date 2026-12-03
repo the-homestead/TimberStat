@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 license.workspace = true
-description = "TimberStat: disk usage analyser and file manager (GPUI + GPUI Kit)."
+description = "TimberStat: disk usage analyzer and file manager (GPUI + GPUI Kit)."
 
 [[bin]]
 name = "timberstat"
@@ -53,7 +53,7 @@ workspace = true
 product-name = "TimberStat"
 identifier = "com.the-homestead.timberstat"
 publisher = "The Homestead"
-description = "Disk usage analyser and file manager"
+description = "Disk usage analyzer and file manager"
 homepage = "https://github.com/the-homestead/TimberStat"
 category = "Utility"
 license-file = "../../LICENSE"

@@ -13,11 +13,11 @@ pub struct Drawn {
     pub node: NodeId,
     pub rect: [f32; 4],
     pub fill: Hsla,
-    /// Cushion shading for a file tile: the top-left and bottom-right colours.
+    /// Cushion shading for a file tile: the top-left and bottom-right colors.
     pub shade: Option<(Hsla, Hsla)>,
     pub border: Hsla,
     pub border_px: f32,
-    /// A folder's name strip: its height in board units, its colour, and the accent line
+    /// A folder's name strip: its height in board units, its color, and the accent line
     /// drawn along its top edge.
     pub header: Option<(f32, Hsla, Hsla)>,
     pub ink: Hsla,
@@ -40,19 +40,19 @@ pub struct Ctx<'a> {
     pub algorithm: crate::partition::Algorithm,
     pub scheme: &'a color::Scheme,
     pub dimmed: f32,
-    /// What the colours mean, and the time now for colouring by age.
+    /// What the colors mean, and the time now for coloring by age.
     pub mode: timberstat_core::config::ColorMode,
     pub now: i64,
 }
 
-/// Unix seconds now, for colouring by age.
+/// Unix seconds now, for coloring by age.
 pub fn now_secs() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
 }
 
-/// A tile's colour in the active mode. `group` is the folder slot colour (Folder mode).
+/// A tile's color in the active mode. `group` is the folder slot color (Folder mode).
 fn base_color(tile: &Tile, group: Hsla, ctx: &Ctx<'_>) -> Hsla {
     use timberstat_core::config::ColorMode;
     let neutral = ctx.p.muted_foreground;
@@ -68,7 +68,7 @@ fn base_color(tile: &Tile, group: Hsla, ctx: &Ctx<'_>) -> Hsla {
             }
         }
         ColorMode::Kind => match tile.kind {
-            Some(kind) => kind_color(kind),
+            Some(kind) => ctx.scheme.kind(kind),
             None => neutral,
         },
         ColorMode::Age => {
@@ -83,13 +83,7 @@ fn base_color(tile: &Tile, group: Hsla, ctx: &Ctx<'_>) -> Hsla {
     }
 }
 
-/// The swatch for a kind.
-pub fn kind_color(kind: crate::kinds::Kind) -> Hsla {
-    let (hue, saturation) = kind.hue_sat();
-    hsla(hue, saturation, 0.55, 1.0)
-}
-
-/// Newest files in the accent colour at full strength; colour drains as they age.
+/// Newest files in the accent color at full strength; color drains as they age.
 pub fn age_color(step: usize, accent: Hsla) -> Hsla {
     let steps = crate::kinds::AGE_STEPS.len().max(2) as f32 - 1.0;
     let fresh = 1.0 - step as f32 / steps;
@@ -105,7 +99,7 @@ pub fn flatten(tiles: &[Tile], ctx: &Ctx<'_>) -> Vec<Drawn> {
     out
 }
 
-/// The tones a base colour is drawn with on this theme: a folder's body, its name strip, a
+/// The tones a base color is drawn with on this theme: a folder's body, its name strip, a
 /// file tile, and the accent line. Dark themes keep tiles deep so light text reads on them.
 struct Tones {
     body: Hsla,

@@ -186,11 +186,11 @@ fn build(items: Vec<(WidgetKind, Frame)>, bounds: Frame) -> Node {
             let mut first = Vec::new();
             let mut second = Vec::new();
             for (kind, frame) in &items {
-                let centre = match axis {
+                let center = match axis {
                     SplitAxis::X => frame.x + frame.w / 2.0,
                     SplitAxis::Y => frame.y + frame.h / 2.0,
                 };
-                if centre < line {
+                if center < line {
                     first.push((*kind, *frame));
                 } else {
                     second.push((*kind, *frame));
@@ -272,11 +272,11 @@ fn best_cut(items: &[(WidgetKind, Frame)], bounds: Frame) -> Option<(SplitAxis, 
             let count = items
                 .iter()
                 .filter(|(_, frame)| {
-                    let centre = match axis {
+                    let center = match axis {
                         SplitAxis::X => frame.x + frame.w / 2.0,
                         SplitAxis::Y => frame.y + frame.h / 2.0,
                     };
-                    centre < line
+                    center < line
                 })
                 .count();
             if count == 0 || count == items.len() {

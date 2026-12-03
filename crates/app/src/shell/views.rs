@@ -184,7 +184,7 @@ pub(super) fn legend(
     list
 }
 
-/// Colour for a slot: chart colours in order, and muted grey for the combined "other" piece.
+/// Color for a slot: chart colors in order, and muted gray for the combined "other" piece.
 pub(super) fn slot_color(index: usize, is_other: bool, p: Palette) -> Hsla {
     if is_other {
         p.muted_foreground

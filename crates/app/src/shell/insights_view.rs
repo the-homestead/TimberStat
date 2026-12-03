@@ -19,16 +19,16 @@ fn ready(shell: &Shell, kind: WidgetKind, p: Palette) -> Result<&Insights, Div> 
     }
     match shell.insights.as_deref() {
         Some(insights) if insights.files > 0 => Ok(insights),
-        Some(_) => Err(centred_note(
+        Some(_) => Err(centerd_note(
             "No files here",
             "The focused folder holds no files.",
             p,
         )),
-        None => Err(centred_note("Working", "Adding up the focused folder…", p)),
+        None => Err(centerd_note("Working", "Adding up the focused folder…", p)),
     }
 }
 
-fn centred_note(title: &str, detail: &str, p: Palette) -> Div {
+fn centerd_note(title: &str, detail: &str, p: Palette) -> Div {
     div()
         .size_full()
         .flex()
@@ -64,7 +64,7 @@ pub(super) fn heatmap(shell: &Shell, p: Palette) -> Div {
         Err(empty) => return empty,
     };
     if !insights.dated {
-        return centred_note(
+        return centerd_note(
             "No dates in this scan",
             "This scan recorded no modification times, so file age cannot be shown.",
             p,
@@ -152,7 +152,7 @@ pub(super) fn timeline(shell: &Shell, p: Palette) -> Div {
         Err(empty) => return empty,
     };
     if !insights.dated {
-        return centred_note(
+        return centerd_note(
             "No dates in this scan",
             "This scan recorded no modification times, so there is no timeline.",
             p,

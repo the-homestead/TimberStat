@@ -28,7 +28,7 @@ const SUNBURST_CHILDREN: usize = 24;
 /// Smallest sunburst arc drawn, as a fraction of a full turn (about 0.7 degrees).
 const SUNBURST_MIN_SPAN: f64 = 0.002;
 
-/// One sunburst arc with its colour already chosen, ready to paint.
+/// One sunburst arc with its color already chosen, ready to paint.
 struct DrawnArc {
     start: f32,
     end: f32,
@@ -71,7 +71,7 @@ pub fn sunburst_hit(
         .map(|arc| arc.item)
 }
 
-/// Centre hole radius, the outer radius, and the width of one ring, in pixels.
+/// Center hole radius, the outer radius, and the width of one ring, in pixels.
 fn sunburst_geometry(bounds: Bounds<Pixels>, rings: u32) -> (f32, f32, f32) {
     let outer = f32::from(bounds.size.width).min(f32::from(bounds.size.height)) * 0.5;
     let hole = outer * 0.36;
@@ -107,7 +107,7 @@ pub fn sunburst_page(
             let (start, end) = spans
                 .as_ref()
                 .map_or((arc.start, arc.end), |spans| spans[index]);
-            // The free and not-yet-scanned slices of a live walk are grey.
+            // The free and not-yet-scanned slices of a live walk are gray.
             let base = if live::is_synthetic_node(files, arc.item) {
                 p.muted_foreground
             } else {
@@ -152,7 +152,7 @@ pub fn sunburst_page(
             )
         })
         .unwrap_or_default();
-    let centre = div()
+    let center = div()
         .absolute()
         .size_full()
         .v_flex()
@@ -173,7 +173,7 @@ pub fn sunburst_page(
         .h(side)
         .flex_shrink_0()
         .child(rings.absolute().size_full())
-        .child(centre)
+        .child(center)
         .on_mouse_move({
             let handle = handle.clone();
             move |event: &MouseMoveEvent, _, cx| {

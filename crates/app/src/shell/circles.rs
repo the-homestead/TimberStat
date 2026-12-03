@@ -21,7 +21,7 @@ const CIRCLE_RINGS: u32 = 3;
 /// Circles whose diameter is at least this many pixels show their name.
 const LABEL_MIN_PX: f32 = 56.0;
 
-/// A packed item: the node, and the top-level slot it descends from (for colour).
+/// A packed item: the node, and the top-level slot it descends from (for color).
 type Item = (NodeId, usize);
 
 /// Circle packing page for the focused folder: a breadcrumb over a square board.

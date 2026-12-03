@@ -112,8 +112,8 @@ pub struct AppConfig {
     /// `HMSTD_TREE_COLUMN_WIDTHS`. Defaults to `[60., 72., 72., 56., 118., 56.]`.
     #[serde(default = "default_tree_column_widths")]
     pub tree_column_widths: Vec<f32>,
-    /// Accent colour as `#RRGGBB`, used for focus rings, selection and links. `None` keeps the
-    /// theme's own accent. A value that is not a six-digit hex colour is ignored.
+    /// Accent color as `#RRGGBB`, used for focus rings, selection and links. `None` keeps the
+    /// theme's own accent. A value that is not a six-digit hex color is ignored.
     #[serde(default)]
     pub accent_color: Option<String>,
     /// The theme family the picker selected, such as `ghibli` or `catppuccin-mocha`. `None`
@@ -123,7 +123,7 @@ pub struct AppConfig {
     /// A Catppuccin accent, such as `mauve`. Only Catppuccin flavours use it.
     #[serde(default)]
     pub theme_accent: Option<String>,
-    /// A primary-colour preset for the shadcn families, such as `teal`.
+    /// A primary-color preset for the shadcn families, such as `teal`.
     #[serde(default)]
     pub theme_primary: Option<String>,
     /// Corner radius in pixels, from 0 to 32. `None` keeps the theme's own radius.
@@ -148,12 +148,84 @@ pub struct AppConfig {
     /// Live charts jump to each new layout instead of animating. Also `HMSTD_REDUCED_MOTION`.
     #[serde(default)]
     pub reduced_motion: bool,
-    /// What the treemap's colours mean. Also `HMSTD_COLOR_MODE`.
+    /// What the treemap's colors mean. Also `HMSTD_COLOR_MODE`.
     #[serde(default)]
     pub color_mode: ColorMode,
+    /// The treemap's color palette and per-kind overrides.
+    #[serde(default)]
+    pub treemap_colors: TreemapColors,
 }
 
-/// What the treemap's colours mean.
+/// The colors the treemap draws with, as the user chose them in Settings.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct TreemapColors {
+    /// A preset name (`spectrum`, `colorblind`, `muted`, `warm`) or `custom`. `None` is the
+    /// spectrum. Also `HMSTD_TREEMAP_PALETTE` for one run.
+    #[serde(default)]
+    pub palette: Option<String>,
+    /// Folder swatches as `#RRGGBB`, drawn in order. Used when `palette` is `custom`.
+    #[serde(default)]
+    pub custom: Vec<String>,
+    /// Kind colors by kind id (`cache`, `images`), as `#RRGGBB`. A kind not listed keeps its
+    /// default color.
+    #[serde(default)]
+    pub kinds: std::collections::BTreeMap<String, String>,
+}
+
+/// Normalizes `#RRGGBB` (the `#` optional, either case) to lowercase `#rrggbb`. `None` when the
+/// text is not a six-digit hex color.
+pub fn normalize_hex(text: &str) -> Option<String> {
+    parse_hex_color(text).map(|(r, g, b)| format!("#{r:02x}{g:02x}{b:02x}"))
+}
+
+impl TreemapColors {
+    /// Sets one kind's color from typed text. Empty text removes the override. Text that is not
+    /// a hex color is refused, and the colors stay as they were. Returns whether they changed.
+    pub fn set_kind_from_text(&mut self, id: &str, text: &str) -> bool {
+        let text = text.trim();
+        if text.is_empty() {
+            return self.kinds.remove(id).is_some();
+        }
+        match normalize_hex(text) {
+            Some(hex) => {
+                let changed = self.kinds.get(id) != Some(&hex);
+                self.kinds.insert(id.to_owned(), hex);
+                changed
+            }
+            None => false,
+        }
+    }
+
+    /// Sets the folder swatches from a comma-separated list of hex colors. A list that is valid
+    /// and not empty also switches the palette to `custom`. Returns `false`, and changes nothing,
+    /// when any entry is not a hex color.
+    pub fn set_swatches_from_text(&mut self, text: &str) -> bool {
+        let entries: Vec<&str> = text
+            .split(',')
+            .map(str::trim)
+            .filter(|entry| !entry.is_empty())
+            .collect();
+        let mut swatches = Vec::with_capacity(entries.len());
+        for entry in entries {
+            match normalize_hex(entry) {
+                Some(hex) => swatches.push(hex),
+                None => return false,
+            }
+        }
+        self.custom = swatches;
+        if !self.custom.is_empty() {
+            self.palette = Some("custom".to_owned());
+        }
+        true
+    }
+
+    /// The folder swatches as they are typed back into the field: `#rrggbb, #rrggbb`.
+    pub fn swatches_text(&self) -> String {
+        self.custom.join(", ")
+    }
+}
+
+/// What the treemap's colors mean.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ColorMode {
@@ -162,7 +234,7 @@ pub enum ColorMode {
     Kind,
     /// By how long ago files last changed.
     Age,
-    /// Each top folder its own colour, files by extension.
+    /// Each top folder its own color, files by extension.
     Folder,
 }
 
@@ -207,7 +279,7 @@ pub fn push_history(history: &mut Vec<String>, query: &str) {
 }
 
 impl AppConfig {
-    /// The accent colour as RGB, when `accent_color` holds a valid `#RRGGBB` value.
+    /// The accent color as RGB, when `accent_color` holds a valid `#RRGGBB` value.
     pub fn accent_rgb(&self) -> Option<(u8, u8, u8)> {
         self.accent_color.as_deref().and_then(parse_hex_color)
     }
@@ -250,6 +322,7 @@ impl Default for AppConfig {
             recent_locations: Vec::new(),
             reduced_motion: false,
             color_mode: ColorMode::Kind,
+            treemap_colors: TreemapColors::default(),
         }
     }
 }
@@ -395,7 +468,7 @@ pub fn store_ui_scale(path: &Path, scale: f32) -> Result<(), ConfigError> {
     save_to(path, &config)
 }
 
-/// Saves the custom accent colour. `None` restores the theme's own accent.
+/// Saves the custom accent color. `None` restores the theme's own accent.
 pub fn store_accent_color(path: &Path, accent: Option<(u8, u8, u8)>) -> Result<(), ConfigError> {
     let mut config = layered_load(path, None)?;
     config.accent_color = accent.map(|(r, g, b)| format!("#{r:02x}{g:02x}{b:02x}"));
@@ -492,6 +565,13 @@ pub fn store_shortcuts(
 pub fn store_color_mode(path: &Path, mode: ColorMode) -> Result<(), ConfigError> {
     let mut config = layered_load(path, None)?;
     config.color_mode = mode;
+    save_to(path, &config)
+}
+
+/// Saves the treemap palette and color overrides. Reads the file without environment overrides.
+pub fn store_treemap_colors(path: &Path, colors: TreemapColors) -> Result<(), ConfigError> {
+    let mut config = layered_load(path, None)?;
+    config.treemap_colors = colors;
     save_to(path, &config)
 }
 

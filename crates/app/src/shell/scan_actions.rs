@@ -47,7 +47,7 @@ impl Shell {
         folders: Vec<PathBuf>,
         cx: &mut Context<Self>,
     ) {
-        let extensions = timberstat_engine::options::normalise_extensions(&extensions);
+        let extensions = timberstat_engine::options::normalize_extensions(&extensions);
         self.exclude_extensions = extensions.clone();
         self.exclude_paths = folders.clone();
         match config::default_config_path() {

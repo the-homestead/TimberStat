@@ -87,7 +87,7 @@ fn a_preset_replaces_the_primary_and_ring() {
 }
 
 #[test]
-fn the_users_own_colour_wins_over_a_preset() {
+fn the_users_own_color_wins_over_a_preset() {
     let selection = ThemeSelection {
         primary: Some("teal".into()),
         custom_primary: theme_palette::parse_hex("#ff8800"),

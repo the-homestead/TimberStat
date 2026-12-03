@@ -13,14 +13,14 @@ use timberstat_scanner::{ScanOptions, is_excluded_extension, is_skipped_name};
 pub fn scan_options(extensions: &[String], folders: &[PathBuf]) -> ScanOptions {
     ScanOptions {
         exclude: folders.to_vec(),
-        exclude_extensions: normalise_extensions(extensions),
+        exclude_extensions: normalize_extensions(extensions),
         ..ScanOptions::default()
     }
 }
 
 /// Extensions as the walk compares them: trimmed, without a leading dot, lowercase, no empty
 /// entries and no repeats. `".TMP, log ,"` becomes `["tmp", "log"]`.
-pub fn normalise_extensions<S: AsRef<str>>(list: &[S]) -> Vec<String> {
+pub fn normalize_extensions<S: AsRef<str>>(list: &[S]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for item in list {
         for part in item.as_ref().split(',') {
@@ -96,7 +96,7 @@ mod tests {
     #[test]
     fn extensions_are_trimmed_undotted_lowercase_and_unique() {
         assert_eq!(
-            normalise_extensions(&[".TMP, log ,", "tmp", " .Bak"]),
+            normalize_extensions(&[".TMP, log ,", "tmp", " .Bak"]),
             ["tmp", "log", "bak"]
         );
     }

@@ -1,7 +1,7 @@
 //! Whole-file BLAKE3 digests and streamed byte comparison.
 //!
 //! Both read in 1 MiB chunks and check the cancel flag before every chunk, so
-//! a cancel is honoured within one chunk read.
+//! a cancel is honored within one chunk read.
 
 use std::fs::File;
 use std::io::{self, Read};

@@ -29,8 +29,8 @@ pub(super) fn empty(icon: Glyph, title: &str, description: &str) -> Empty {
     )
 }
 
-/// Centres an empty state in the widget body.
-pub(super) fn centred(empty: Empty) -> Div {
+/// Centers an empty state in the widget body.
+pub(super) fn centerd(empty: Empty) -> Div {
     div().size_full().flex().child(empty)
 }
 
@@ -66,7 +66,7 @@ pub(super) fn no_scan(shell: &Shell, handle: Entity<Shell>) -> Div {
     } else {
         EmptyContent::new().child(drives)
     };
-    centred(empty(Glyph::HardDrive, "No scan yet", description).content(content))
+    centerd(empty(Glyph::HardDrive, "No scan yet", description).content(content))
 }
 
 /// A widget that needs the folder tree, before there is one.
@@ -95,7 +95,7 @@ pub(super) fn no_tree(kind: WidgetKind, scanning: bool) -> Div {
     } else {
         "Scan a drive to fill this in. Pick one in the toolbar or in Summary."
     };
-    centred(empty(icon, title, description))
+    centerd(empty(icon, title, description))
 }
 
 /// The workspace with every widget closed.
@@ -106,7 +106,7 @@ pub(super) fn no_widgets(handle: Entity<Shell>) -> Div {
         .on_click(move |_, _, cx| {
             handle.update(cx, |shell, cx| shell.reset_layout(cx));
         });
-    centred(
+    centerd(
         empty(
             Glyph::LayoutDashboard,
             "No widgets shown",

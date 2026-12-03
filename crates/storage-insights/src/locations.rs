@@ -44,7 +44,7 @@ impl LocationSet {
         label: impl Into<String>,
     ) -> Self {
         let display_path = path.into();
-        let match_path = normalise_for_match(&display_path);
+        let match_path = normalize_for_match(&display_path);
         if !self
             .locations
             .iter()
@@ -75,7 +75,7 @@ impl LocationSet {
     }
 
     fn best_match(&self, path: &Path, role: Option<LocationRole>) -> Option<&KnownLocation> {
-        let needle = normalise_for_match(path);
+        let needle = normalize_for_match(path);
         self.locations
             .iter()
             .filter(|location| role.is_none_or(|wanted| location.role == wanted))
@@ -85,7 +85,7 @@ impl LocationSet {
 
     /// A direct child of a game-library root represents one installation.
     pub(crate) fn game_installation(&self, path: &Path) -> Option<&KnownLocation> {
-        let needle = normalise_for_match(path);
+        let needle = normalize_for_match(path);
         self.locations.iter().find(|location| {
             location.role == LocationRole::GameInstalls
                 && needle.parent() == Some(location.match_path.as_path())
@@ -226,7 +226,7 @@ fn starts_with_components(path: &Path, prefix: &Path) -> bool {
 }
 
 #[cfg(windows)]
-fn normalise_for_match(path: &Path) -> PathBuf {
+fn normalize_for_match(path: &Path) -> PathBuf {
     let mut result = PathBuf::new();
     for component in path.components() {
         match component {
@@ -240,6 +240,6 @@ fn normalise_for_match(path: &Path) -> PathBuf {
 }
 
 #[cfg(not(windows))]
-fn normalise_for_match(path: &Path) -> PathBuf {
+fn normalize_for_match(path: &Path) -> PathBuf {
     path.to_path_buf()
 }

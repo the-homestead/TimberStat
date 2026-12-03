@@ -10,7 +10,7 @@
   <a href="RELEASE.md">Releases</a>
 </p>
 
-TimberStat is a native disk analyser and file manager for **Windows 10/11**, with **Linux**
+TimberStat is a native disk analyzer and file manager for **Windows 10/11**, with **Linux**
 support in progress. Scan a drive, see what fills it as a folder tree, treemap, sunburst and
 pie chart, find duplicate files, and delete, move, copy or rename right from the results.
 Written in Rust with [GPUI](https://www.gpui.rs/) and [GPUI Kit](https://gpui-kit.com/).
@@ -65,10 +65,10 @@ every change to `main` that passes CI. Check downloads against `SHA256SUMS.txt`.
   Recycle Bin.
 - **More views.** Age heatmap, modification timeline and storage composition beside the treemap,
   sunburst, pie, icicle and circle packing.
-- **Colour by kind or age.** The treemap colours what data *is*: code, build output, caches,
+- **Color by kind or age.** The treemap colors what data *is*: code, build output, caches,
   toolchains, Git, cloud-synced folders, video, images, documents, programs and more. Files take
-  the colour of the folder that defines them, so a whole `node_modules` reads as one cache.
-  Press **T** to switch to colour by age (fresh files bright, untouched ones faded) or by folder.
+  the color of the folder that defines them, so a whole `node_modules` reads as one cache.
+  Press **T** to switch to color by age (fresh files bright, untouched ones faded) or by folder.
   A legend shows what is on screen.
 - **Keyboard first.** Arrows, Enter and Backspace move through the treemap; `[` `]` change the
   detail, `d` the size basis, `x` marks, Delete opens the Recycle Bin dialog, `/` searches, `r`
@@ -87,7 +87,7 @@ every change to `main` that passes CI. Check downloads against `SHA256SUMS.txt`.
   installs it and restarts.
 - **Command line.** `timberstat-cli` scans, lists large files, hashes, finds duplicates and
   compares scans without opening the window. See [Command line](#command-line).
-- **Themes.** Light, dark, high-contrast and colour palettes, an accent colour, a corner radius
+- **Themes.** Light, dark, high-contrast and color palettes, an accent color, a corner radius
   setting, and adjustable UI scale.
 
 ## Search
@@ -181,7 +181,8 @@ For one run, override with environment variables: `HMSTD_THEME=dark` (`system`, 
 Other keys in `config.json`:
 
 - `theme`: `system`, `light`, `dark` or `high_contrast` (black surfaces, white text, yellow focus ring).
-- `accent_color`: `"#RRGGBB"`, recolours buttons, links, selection and the focus ring. An invalid value is ignored.
+- `accent_color`: `"#RRGGBB"`, recolors buttons, links, selection and the focus ring. An invalid value is ignored.
+- `treemap_colors`: `palette` (`spectrum`, `colorblind`, `muted`, `warm` or `custom`), `custom` (a list of `#RRGGBB` folder colors) and `kinds` (a `#RRGGBB` color per kind, such as `"cache": "#ff8800"`). Change them in Settings, under Treemap colors.
 - `shortcuts`: command id to key, for example `"find_files": "ctrl-alt-f"`. An empty string removes the key.
   Ids and defaults: `command_palette` (`ctrl-shift-p`), `find_files` (`ctrl-f`), `open_settings` (`ctrl-,`),
   `open_scan_folder` (`ctrl-o`), `find_duplicates` (`ctrl-shift-d`), `stop_scan` (`ctrl-shift-x`),

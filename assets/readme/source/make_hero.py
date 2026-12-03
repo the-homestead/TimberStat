@@ -100,7 +100,7 @@ for x, y, w, h, (name, gib, i) in tiles:
 
 svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}" role="img" aria-labelledby="title desc">
   <title id="title">TimberStat</title>
-  <desc id="desc">TimberStat, a disk usage analyser and file manager for Windows and Linux. Beside the name, a treemap of a real 1.2 TiB C: drive scan: Users 668 GiB, Program Files 130 GiB, Program Files (x86) 115 GiB and smaller folders.</desc>
+  <desc id="desc">TimberStat, a disk usage analyzer and file manager for Windows and Linux. Beside the name, a treemap of a real 1.2 TiB C: drive scan: Users 668 GiB, Program Files 130 GiB, Program Files (x86) 115 GiB and smaller folders.</desc>
   <rect x="3" y="3" width="{W - 6}" height="{H - 6}" rx="26" fill="{CARD}" stroke="{INK}" stroke-width="5"/>
   <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif">
 {logo(50, 46, 120)}

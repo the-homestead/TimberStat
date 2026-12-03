@@ -67,7 +67,7 @@ pub fn key_of(files: &FileTree, node: NodeId) -> String {
         .unwrap_or_default()
 }
 
-/// True for the free-space and not-yet-scanned slices, which are drawn grey.
+/// True for the free-space and not-yet-scanned slices, which are drawn gray.
 pub fn is_synthetic(name: &str) -> bool {
     name == FREE_NAME || name == UNSCANNED_NAME
 }

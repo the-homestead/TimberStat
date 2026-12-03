@@ -1,4 +1,4 @@
-//! Shared visual pieces: the colour palette, stat cards, section headings, and the
+//! Shared visual pieces: the color palette, stat cards, section headings, and the
 //! text shown for each phase.
 
 use gpui_kit::component::*;
@@ -27,7 +27,7 @@ impl Shell {
     }
 }
 
-/// Colours copied out of the theme once per frame, so no borrow of `cx` is held.
+/// Colors copied out of the theme once per frame, so no borrow of `cx` is held.
 #[derive(Clone, Copy)]
 pub struct Palette {
     pub background: Hsla,
@@ -38,9 +38,9 @@ pub struct Palette {
     pub warning: Hsla,
     /// Error text, such as a search that does not parse.
     pub danger: Hsla,
-    /// Theme chart colours, in order, for pie slices, treemap tiles and sunburst rings.
+    /// Theme chart colors, in order, for pie slices, treemap tiles and sunburst rings.
     pub chart: [Hsla; 5],
-    /// The colour of the keyboard focus ring: the theme's ring colour.
+    /// The color of the keyboard focus ring: the theme's ring color.
     pub focus: Hsla,
     /// The theme's corner radius, for cards and panels.
     ///
@@ -133,7 +133,7 @@ pub fn section_heading(title: &str, p: Palette) -> Div {
         .child(title.to_uppercase())
 }
 
-/// Centred message for empty and busy states.
+/// Centerd message for empty and busy states.
 pub fn message_block(title: &str, detail: &str, p: Palette) -> Div {
     div()
         .v_flex()

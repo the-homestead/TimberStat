@@ -23,6 +23,7 @@ fn context_menu_stays_inside_the_window(cx: &mut TestAppContext) {
                 relayout: config.relayout,
             },
             ShellStart {
+                treemap_colors: Default::default(),
                 scan: ScanSettings::default(),
                 key_focus: cx.focus_handle(),
                 saved_searches: Vec::new(),

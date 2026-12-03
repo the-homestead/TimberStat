@@ -137,10 +137,10 @@ fn options_for(settings: &AppConfig, filters: &Filters) -> ScanOptions {
     options.exclude.extend(filters.exclude.iter().cloned());
     options
         .exclude_extensions
-        .extend(shared::options::normalise_extensions(
+        .extend(shared::options::normalize_extensions(
             &filters.exclude_extensions,
         ));
-    options.exclude_extensions = shared::options::normalise_extensions(&options.exclude_extensions);
+    options.exclude_extensions = shared::options::normalize_extensions(&options.exclude_extensions);
     if !options.exclude.is_empty() || !options.exclude_extensions.is_empty() {
         eprintln!(
             "scan: leaving out {} folder(s) and {} file type(s)",

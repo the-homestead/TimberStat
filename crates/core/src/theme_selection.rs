@@ -1,9 +1,9 @@
 //! What the user picked in the theme picker, and the palette it resolves to.
 //!
 //! A [`ThemeSelection`] is deliberately small: a theme family (`ghibli`, `catppuccin-mocha`),
-//! the accent or primary colour that recolours it, the user's own colour, and a corner radius.
+//! the accent or primary color that recolors it, the user's own color, and a corner radius.
 //! [`ThemeSelection::resolve`] turns it into a [`Palette`], applying the same precedence as the
-//! web's customizer: the user's own colour wins over a preset, which wins over the theme's own.
+//! web's customizer: the user's own color wins over a preset, which wins over the theme's own.
 
 use crate::config::{AppConfig, ThemePreference};
 use crate::theme_palette::{self, Palette, Token};
@@ -19,15 +19,15 @@ pub struct ThemeSelection {
     pub family: Option<String>,
     /// A Catppuccin accent, such as `mauve`.
     pub accent: Option<String>,
-    /// A primary-colour preset for shadcn families, such as `teal`.
+    /// A primary-color preset for shadcn families, such as `teal`.
     pub primary: Option<String>,
-    /// The user's own primary colour as `0xRRGGBBAA`. Wins over `primary` and `accent`.
+    /// The user's own primary color as `0xRRGGBBAA`. Wins over `primary` and `accent`.
     pub custom_primary: Option<u32>,
     /// Corner radius in pixels. `None` keeps the theme's own.
     pub radius: Option<u8>,
 }
 
-/// A [`ThemeSelection`] resolved to concrete colours.
+/// A [`ThemeSelection`] resolved to concrete colors.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ResolvedTheme {
     pub palette: Palette,
@@ -76,7 +76,7 @@ impl ThemeSelection {
             .is_some()
     }
 
-    /// The colours to paint, or `None` when no theme family is picked.
+    /// The colors to paint, or `None` when no theme family is picked.
     ///
     /// A Catppuccin flavour is light or dark by itself (Latte is the light one), as on the web;
     /// the mode only chooses between a shadcn family's palettes.

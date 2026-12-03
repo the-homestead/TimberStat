@@ -2,8 +2,8 @@
 //! so area tracks size. A folder's circle encloses its children, and the whole tree fits the
 //! unit circle. Pure geometry, no GPUI types.
 
-/// A circle in the packed layout. For `pack_siblings` the centre is relative to the group's
-/// centre; for `layout` it is absolute within the unit circle.
+/// A circle in the packed layout. For `pack_siblings` the center is relative to the group's
+/// center; for `layout` it is absolute within the unit circle.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Circle {
     pub x: f64,
@@ -12,9 +12,9 @@ pub struct Circle {
 }
 
 /// Packs circles of the given radii so none overlap, with the largest first and each next
-/// circle tangent to two already placed, as close to the packing's centre as it can get.
-/// Returns the circles in input order, centred on the origin, and the radius of an enclosing
-/// circle centred there. Non-positive radii are placed at the origin with radius 0.
+/// circle tangent to two already placed, as close to the packing's center as it can get.
+/// Returns the circles in input order, centerd on the origin, and the radius of an enclosing
+/// circle centerd there. Non-positive radii are placed at the origin with radius 0.
 pub fn pack_siblings(radii: &[f64]) -> (Vec<Circle>, f64) {
     let mut out = vec![
         Circle {
@@ -45,7 +45,7 @@ pub fn pack_siblings(radii: &[f64]) -> (Vec<Circle>, f64) {
         placed.push(circle);
     }
 
-    // Centre the enclosing circle on the origin, using the middle of the bounding box.
+    // Center the enclosing circle on the origin, using the middle of the bounding box.
     let min_x = placed.iter().map(|c| c.x - c.r).fold(f64::MAX, f64::min);
     let max_x = placed.iter().map(|c| c.x + c.r).fold(f64::MIN, f64::max);
     let min_y = placed.iter().map(|c| c.y - c.r).fold(f64::MAX, f64::min);
@@ -64,7 +64,7 @@ pub fn pack_siblings(radii: &[f64]) -> (Vec<Circle>, f64) {
 }
 
 /// The non-overlapping position for a circle of radius `r`, tangent to a pair of placed
-/// circles and closest to the area-weighted centre of the placed ones. Falls back to a spot
+/// circles and closest to the area-weighted center of the placed ones. Falls back to a spot
 /// beyond the right edge, which never overlaps.
 fn best_tangent(placed: &[Circle], r: f64) -> Circle {
     let total_area: f64 = placed.iter().map(|c| c.r * c.r).sum();
@@ -129,7 +129,7 @@ pub struct Packed<T> {
     pub circle: Circle,
 }
 
-/// Node tree used while packing. `at` is relative to the parent's centre.
+/// Node tree used while packing. `at` is relative to the parent's center.
 struct Node<T> {
     item: T,
     depth: u32,
@@ -140,7 +140,7 @@ struct Node<T> {
 /// Packs `items` (value, largest first) and each folder's children inside it, down to `rings`
 /// levels. Leaves are sized by the square root of their value. A folder's circle is the larger
 /// of its own square-root size and the enclosing circle of its children, so children always
-/// fit inside it. The result is scaled so the top level fits the unit circle centred at the
+/// fit inside it. The result is scaled so the top level fits the unit circle centerd at the
 /// origin, and comes back parents first.
 pub fn layout<T: Clone, F: Fn(&T) -> Vec<(T, f64)>>(
     items: &[(T, f64)],
@@ -187,15 +187,15 @@ fn pack_level<T: Clone, F: Fn(&T) -> Vec<(T, f64)>>(
         });
     }
     let radii: Vec<f64> = nodes.iter().map(|node| node.at.r).collect();
-    let (centres, enclosing) = pack_siblings(&radii);
-    for (node, centre) in nodes.iter_mut().zip(centres) {
-        node.at.x = centre.x;
-        node.at.y = centre.y;
+    let (centers, enclosing) = pack_siblings(&radii);
+    for (node, center) in nodes.iter_mut().zip(centers) {
+        node.at.x = center.x;
+        node.at.y = center.y;
     }
     (nodes, enclosing)
 }
 
-/// Writes absolute circles, scaled by `scale`, for `nodes` centred at (`ox`, `oy`) in
+/// Writes absolute circles, scaled by `scale`, for `nodes` centerd at (`ox`, `oy`) in
 /// pre-scale units.
 fn flatten<T: Clone>(nodes: &[Node<T>], ox: f64, oy: f64, scale: f64, out: &mut Vec<Packed<T>>) {
     for node in nodes {

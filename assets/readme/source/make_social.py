@@ -27,7 +27,7 @@ svg = f"""<svg xmlns="http://www.w3.org/2000/svg" width="640" height="320" viewB
 {hero["logo"](30, 22, 86)}
   <text x="126" y="84" font-size="50" font-weight="800" fill="{INK}" letter-spacing="-1">TimberStat</text>
   <text x="38" y="138" font-size="21" fill="{TEXT2}">See where your disk space went, then clean it up.</text>
-  <text x="38" y="170" font-size="14" fill="{MUTED}" font-family="{MONO}">Disk analyser + file manager · Windows · Linux · Rust</text>
+  <text x="38" y="170" font-size="14" fill="{MUTED}" font-family="{MONO}">Disk analyzer + file manager · Windows · Linux · Rust</text>
 {chr(10).join(parts)}
   </g>
 </svg>

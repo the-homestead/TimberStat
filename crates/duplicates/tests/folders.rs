@@ -296,7 +296,7 @@ fn compare_files_reports_same_different_and_missing() {
 }
 
 #[test]
-fn compare_files_honours_cancel() {
+fn compare_files_honors_cancel() {
     let dir = tempfile::tempdir().expect("tempdir");
     let a = dir.path().join("a.bin");
     let b = dir.path().join("b.bin");

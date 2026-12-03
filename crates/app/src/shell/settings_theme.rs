@@ -1,37 +1,47 @@
-//! The Themes page: the palettes the app can wear, their colors and their corners.
+//! The Themes page: the palette the app wears, its accent and its corners.
 //!
-//! One grid of theme tiles (the shadcn families, the Neutral default first, then Catppuccin
-//! flavours). Then ONE color section whose contents follow the chosen theme:
-//! a Catppuccin flavour offers its own accent swatches; a shadcn family offers its primary
-//! presets; picking no theme leaves a hint. A corner-radius row follows. Every tile is live:
-//! clicking it applies the palette at once through [`crate::theme::set_theme_selection`].
+//! One grid of palette tiles (the shadcn families, the Neutral default first, then Catppuccin
+//! flavours). Then the Accent group: a custom `#RRGGBB` field, then swatches that follow the
+//! chosen palette (a Catppuccin flavour's accents, or a shadcn family's primaries). A
+//! corner-radius row ends the page. Every tile is live: clicking it applies the palette at once
+//! through [`crate::theme::set_theme_selection`].
 
-use gpui_kit::component::setting::{SettingGroup, SettingItem, SettingPage};
+use gpui_kit::component::button::Button;
+use gpui_kit::component::color_picker::ColorPicker;
+use gpui_kit::component::setting::{SettingField, SettingGroup, SettingItem, SettingPage};
 use gpui_kit::component::*;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
+use timberstat_core::config::ThemePreference;
 use timberstat_core::theme_palette::{self, Palette, Token};
 use timberstat_core::theme_selection::{RADII, ThemeSelection};
 
-use super::Shell;
+use super::{
+    Shell,
+    color_pickers::{ColorPickers, sync_color_pickers},
+};
 
-/// The Themes page.
-pub(super) fn themes_page(shell: Entity<Shell>) -> SettingPage {
+/// The Themes page: palette, accent and corner radius.
+pub(super) fn themes_page(shell: Entity<Shell>, pickers: ColorPickers) -> SettingPage {
     SettingPage::new("Themes")
-        .description("Palettes, colors and corners.")
+        .description("Light, dark or high contrast, the palette, its accent and the corners.")
         .groups(vec![
+            SettingGroup::new()
+                .title("Theme")
+                .items(vec![theme_mode_item()]),
             SettingGroup::new()
                 .title("Palette")
                 .items(vec![SettingItem::render({
                     let shell = shell.clone();
                     move |_, _, cx| palette_grid(&shell, cx)
                 })]),
-            SettingGroup::new()
-                .title("Color")
-                .items(vec![SettingItem::render({
+            SettingGroup::new().title("Accent").items(vec![
+                accent_item(&shell, &pickers),
+                SettingItem::render({
                     let shell = shell.clone();
                     move |_, _, cx| color_section(&shell, cx)
-                })]),
+                }),
+            ]),
             SettingGroup::new()
                 .title("Radius")
                 .items(vec![SettingItem::render({
@@ -43,7 +53,7 @@ pub(super) fn themes_page(shell: Entity<Shell>) -> SettingPage {
 
 /// The color a token carries: the palette's own, or the live theme's when there is no palette
 /// (the Application look with no family chosen).
-fn token_colour(token: Token, palette: Option<Palette>, cx: &App) -> Hsla {
+fn token_color(token: Token, palette: Option<Palette>, cx: &App) -> Hsla {
     match palette {
         Some(palette) => rgba(palette.get(token)).into(),
         None => match token {
@@ -122,17 +132,17 @@ fn theme_tile(
     sel: ThemeSelection,
     cx: &App,
 ) -> AnyElement {
-    let background = token_colour(Token::Background, palette, cx);
-    let primary = token_colour(Token::Primary, palette, cx);
-    let muted = token_colour(Token::Muted, palette, cx);
-    let accent = token_colour(Token::Accent, palette, cx);
+    let background = token_color(Token::Background, palette, cx);
+    let primary = token_color(Token::Primary, palette, cx);
+    let muted = token_color(Token::Muted, palette, cx);
+    let accent = token_color(Token::Accent, palette, cx);
     // The edge belongs to the palette being previewed, not to whatever theme happens to be
     // live. Slate, Stone, Zinc and Gray all draw a 10%-white edge; taking the live theme's
     // edge instead drew them with a hard white outline.
     let border = if is_active {
         cx.theme().primary
     } else {
-        token_colour(Token::Border, palette, cx)
+        token_color(Token::Border, palette, cx)
     };
     let check = cx.theme().primary;
     let radius = cx.theme().radius;
@@ -193,9 +203,9 @@ fn theme_tile(
         .into_any_element()
 }
 
-/// One Catppuccin accent swatch: the colour itself over its name.
+/// One Catppuccin accent swatch: the color itself over its name.
 ///
-/// The colour has to *be* the colour — a filled circle — not its name painted in that colour,
+/// The color has to *be* the color — a filled circle — not its name painted in that color,
 /// which reads as a label rather than a choice.
 fn accent_tile(
     id: SharedString,
@@ -310,6 +320,72 @@ fn primary_tile(
         .into_any_element()
 }
 
+/// The theme mode: follow the system, light, dark or high contrast.
+fn theme_mode_item() -> SettingItem {
+    SettingItem::new(
+        "Theme mode",
+        SettingField::dropdown(
+            vec![
+                ("system".into(), "Follow the system".into()),
+                ("light".into(), "Light".into()),
+                ("dark".into(), "Dark".into()),
+                ("high_contrast".into(), "High contrast".into()),
+            ],
+            |cx: &App| {
+                match crate::theme::current_preference(cx) {
+                    ThemePreference::System => "system",
+                    ThemePreference::Light => "light",
+                    ThemePreference::Dark => "dark",
+                    ThemePreference::HighContrast => "high_contrast",
+                }
+                .into()
+            },
+            |value: SharedString, cx: &mut App| {
+                let preference = match value.as_ref() {
+                    "light" => ThemePreference::Light,
+                    "dark" => ThemePreference::Dark,
+                    "high_contrast" => ThemePreference::HighContrast,
+                    _ => ThemePreference::System,
+                };
+                crate::theme::set_theme_preference(preference, cx);
+            },
+        ),
+    )
+    .description(
+        "Follow the system switches with Windows or the desktop. High contrast uses solid colors \
+         and a bright focus ring.",
+    )
+}
+
+/// The custom accent: a color picker. The button returns the accent to the palette's own.
+fn accent_item(shell: &Entity<Shell>, pickers: &ColorPickers) -> SettingItem {
+    let shell = shell.clone();
+    let pickers = pickers.clone();
+    let accent = pickers.accent.clone();
+    SettingItem::new(
+        "Custom accent",
+        SettingField::render(move |_, _, _| {
+            let shell = shell.clone();
+            let pickers = pickers.clone();
+            h_flex()
+                .gap_2()
+                .items_center()
+                .child(ColorPicker::new(&accent).accessibility_label("Custom accent"))
+                .child(
+                    Button::new("use-palette-accent")
+                        .outline()
+                        .small()
+                        .label("Use the palette's accent")
+                        .on_click(move |_, window, cx| {
+                            crate::theme::set_accent_color(None, cx);
+                            sync_color_pickers(&shell, &pickers, window, cx);
+                        }),
+                )
+        }),
+    )
+    .description("Color for focus rings, selection and links. Empty uses the palette's accent.")
+}
+
 /// The color section: one section whose contents follow the chosen theme.
 ///
 /// A Catppuccin flavour shows its accent swatches; a shadcn family shows its primary
@@ -367,7 +443,7 @@ fn color_section(_shell: &Entity<Shell>, cx: &App) -> AnyElement {
         }
     }
 
-    // Application look: nothing to recolor here — the custom accent color lives on General.
+    // Application look: no palette, so no accent swatches. The custom accent field above still works.
     let radius = cx.theme().radius;
     div()
         .p_3()

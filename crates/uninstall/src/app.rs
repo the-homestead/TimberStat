@@ -406,7 +406,7 @@ mod tests {
             Some(PathBuf::from(r"C:\Tools\Tool\tool.exe"))
         );
 
-        // A relative icon is ignored in favour of the uninstaller.
+        // A relative icon is ignored in favor of the uninstaller.
         let relative = from_registry_fields(
             Hive::LocalMachine,
             key(),

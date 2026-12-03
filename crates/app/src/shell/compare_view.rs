@@ -85,7 +85,7 @@ fn no_snapshots(handle: Entity<Shell>) -> Div {
         .on_click(move |_, _, cx| {
             handle.update(cx, |shell, cx| shell.save_snapshot(cx));
         });
-    empty_state::centred(
+    empty_state::centerd(
         empty_state::empty(
             Glyph::Layers,
             "No snapshots of this folder",
@@ -212,7 +212,7 @@ fn summary(comparison: &ScanComparison, unreadable: usize, p: Palette) -> Div {
     section
 }
 
-/// Changed entries, largest change first, each with its category colour and a bar.
+/// Changed entries, largest change first, each with its category color and a bar.
 fn changes(comparison: &ScanComparison, p: Palette) -> Div {
     let ranked = compare_model::ranked_changes(comparison);
     let mut section = div().v_flex().gap_1().child(section_heading("Changes", p));
@@ -421,8 +421,8 @@ fn bar(fraction: f32, color: Hsla, p: Palette) -> Div {
         )
 }
 
-/// Colour for a change kind: new in the first chart colour, deleted in the danger colour,
-/// modified in the warning colour.
+/// Color for a change kind: new in the first chart color, deleted in the danger color,
+/// modified in the warning color.
 fn category_color(category: ChangeCategory, p: Palette) -> Hsla {
     match category {
         ChangeCategory::New => p.chart[0],
@@ -431,7 +431,7 @@ fn category_color(category: ChangeCategory, p: Palette) -> Hsla {
     }
 }
 
-/// Growth reads in the warning colour, shrinkage in the muted one.
+/// Growth reads in the warning color, shrinkage in the muted one.
 fn delta_color(delta: i128, p: Palette) -> Hsla {
     if delta > 0 {
         p.warning

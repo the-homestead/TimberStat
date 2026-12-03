@@ -54,7 +54,7 @@ fn start_button(handle: Entity<Shell>, label: &'static str) -> Button {
 /// Before the first run: what the search does, and the button that starts it.
 fn idle(handle: Entity<Shell>) -> Div {
     let content = EmptyContent::new().child(start_button(handle, "Find duplicates"));
-    empty_state::centred(
+    empty_state::centerd(
         empty_state::empty(
             Glyph::Copy,
             "No duplicate search yet",

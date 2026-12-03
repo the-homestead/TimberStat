@@ -31,9 +31,9 @@ pub struct Tile {
     /// The folder has a name strip, and its children sit inside the strip and padding. A
     /// folder too small for one draws its children across its whole box.
     pub header: bool,
-    /// What the tile holds, for colouring by kind. Worked out once per layout.
+    /// What the tile holds, for coloring by kind. Worked out once per layout.
     pub kind: Option<crate::kinds::Kind>,
-    /// Last modification, for colouring by age. `None` for folders and unknown times.
+    /// Last modification, for coloring by age. `None` for folders and unknown times.
     pub modified: Option<i64>,
 }
 
@@ -161,7 +161,7 @@ fn place(
     for (child, placed) in all[..keep].iter().zip(boxes.by_ref()) {
         let rect = unit(&placed);
         let share = parent_share * rect.area();
-        // A speck: too small to see, so it is not drawn (its folder's colour shows there).
+        // A speck: too small to see, so it is not drawn (its folder's color shows there).
         if rect.area() <= 0.0 || placed.w < min_px || placed.h < min_px {
             continue;
         }

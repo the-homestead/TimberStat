@@ -5,7 +5,8 @@ use gpui_kit::{
 };
 use timberstat_core::config::AppConfig;
 
-use super::panel;
+use super::{GROUPS, group_panel, keys_words};
+use crate::shell::keymap::commands;
 use crate::shell::widgets::Palette;
 use crate::shell::{ChartConfig, ScanSettings, Shell, ShellStart};
 
@@ -24,6 +25,7 @@ fn shell(cx: &mut TestAppContext) -> Entity<Shell> {
                 relayout: config.relayout,
             },
             ShellStart {
+                treemap_colors: Default::default(),
                 scan: ScanSettings::default(),
                 key_focus: cx.focus_handle(),
                 saved_searches: Vec::new(),
@@ -52,7 +54,7 @@ impl Render for Root {
         let p = Palette::from_app(cx);
         div()
             .w(px(360.0))
-            .child(panel(self.shell.read(cx), p, self.shell.clone()))
+            .child(group_panel(self.shell.read(cx), p, self.shell.clone(), 0))
     }
 }
 
@@ -64,7 +66,7 @@ fn shortcut_controls_fit_the_settings_field(cx: &mut TestAppContext) {
         shell: shell.clone(),
     });
     view.update(|window, cx| window.draw(cx).clear(cx));
-    let panel = view.debug_bounds("shortcut-panel").expect("panel bounds");
+    let panel = view.debug_bounds("shortcut-group-0").expect("group bounds");
     let change = view
         .debug_bounds("shortcut-change-0")
         .expect("change button bounds");
@@ -73,4 +75,32 @@ fn shortcut_controls_fit_the_settings_field(cx: &mut TestAppContext) {
         change.origin.x >= panel.origin.x && change.right() <= panel.right(),
         "Change is clipped: {change:?} outside {panel:?}"
     );
+}
+
+#[test]
+fn every_command_is_in_exactly_one_group() {
+    for command in commands() {
+        let homes = GROUPS
+            .iter()
+            .filter(|(_, ids)| ids.contains(&command.id))
+            .count();
+        assert_eq!(homes, 1, "{} is in {homes} groups", command.id);
+    }
+    let known: Vec<&str> = commands().iter().map(|command| command.id).collect();
+    for (title, ids) in GROUPS {
+        for id in ids {
+            assert!(known.contains(id), "{title} lists unknown command {id}");
+        }
+    }
+}
+
+#[test]
+fn keys_read_as_words() {
+    assert_eq!(keys_words("ctrl-shift-p"), "Ctrl+Shift+P");
+    assert_eq!(keys_words("alt-left"), "Alt+Left arrow");
+    assert_eq!(keys_words("ctrl--"), "Ctrl+-");
+    assert_eq!(keys_words("?"), "?");
+    assert_eq!(keys_words("backspace"), "Backspace");
+    assert_eq!(keys_words("ctrl-k ctrl-s"), "Ctrl+K, then Ctrl+S");
+    assert_eq!(keys_words("  "), "no key");
 }

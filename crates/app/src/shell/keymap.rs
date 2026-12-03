@@ -177,7 +177,7 @@ pub fn commands() -> Vec<Command> {
         ),
         Command::new(
             "cycle_colors",
-            "Colours: kind, age, folder",
+            "Colors: kind, age, folder",
             "t",
             true,
             || Box::new(CycleColors),

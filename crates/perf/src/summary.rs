@@ -34,7 +34,7 @@ pub fn median(values: &mut [f64]) -> f64 {
     }
 }
 
-/// Groups records by dataset and summarises each group. Output is sorted by dataset id.
+/// Groups records by dataset and summarizes each group. Output is sorted by dataset id.
 pub fn summarize(records: &[RunRecord]) -> Vec<DatasetSummary> {
     let mut datasets: Vec<&str> = records.iter().map(|r| r.dataset.as_str()).collect();
     datasets.sort_unstable();

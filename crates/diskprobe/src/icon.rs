@@ -1,6 +1,6 @@
 //! The shell icon of a program's executable, as PNG bytes for display.
 //!
-//! `SHGetFileInfoW` returns the icon the shell shows in Explorer. Its colour bitmap is read as
+//! `SHGetFileInfoW` returns the icon the shell shows in Explorer. Its color bitmap is read as
 //! 32-bit BGRA and re-encoded as PNG. Docs:
 //! <https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shgetfileinfow> and
 //! <https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-geticoninfo>.
@@ -46,7 +46,7 @@ mod imp {
     use windows_sys::Win32::UI::Shell::{SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGetFileInfoW};
     use windows_sys::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, ICONINFO};
 
-    /// Reads the large shell icon of `path` as top-down RGBA. `None` when there is no colour
+    /// Reads the large shell icon of `path` as top-down RGBA. `None` when there is no color
     /// bitmap (a monochrome icon) or any call fails.
     pub fn shell_icon_rgba(path: &Path) -> Option<(u32, u32, Vec<u8>)> {
         let wide: Vec<u16> = path.as_os_str().encode_wide_nul();
@@ -66,13 +66,13 @@ mod imp {
             return None;
         }
         let icon = info.hIcon;
-        let result = read_colour_bitmap(icon);
+        let result = read_color_bitmap(icon);
         // SAFETY: `icon` came from SHGetFileInfoW and is destroyed exactly once, here.
         unsafe { DestroyIcon(icon) };
         result
     }
 
-    fn read_colour_bitmap(
+    fn read_color_bitmap(
         icon: windows_sys::Win32::UI::WindowsAndMessaging::HICON,
     ) -> Option<(u32, u32, Vec<u8>)> {
         // SAFETY: all-zero is a valid ICONINFO; the call fills it.
@@ -81,17 +81,17 @@ mod imp {
         if unsafe { GetIconInfo(icon, &mut meta) } == 0 {
             return None;
         }
-        let colour = meta.hbmColor;
+        let color = meta.hbmColor;
         let mask = meta.hbmMask;
-        let pixels = if colour.is_null() {
+        let pixels = if color.is_null() {
             None
         } else {
-            bitmap_pixels(colour)
+            bitmap_pixels(color)
         };
         // SAFETY: GetIconInfo returned owned bitmaps; each is deleted once.
         unsafe {
-            if !colour.is_null() {
-                DeleteObject(colour);
+            if !color.is_null() {
+                DeleteObject(color);
             }
             if !mask.is_null() {
                 DeleteObject(mask);

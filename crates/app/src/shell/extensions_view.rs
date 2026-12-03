@@ -1,5 +1,5 @@
 //! The Extensions widget: the file types under the focused folder, largest first. Each row has a
-//! colour swatch, a share bar, its size and its file count. Rows are read only, so nothing here
+//! color swatch, a share bar, its size and its file count. Rows are read only, so nothing here
 //! is a control.
 
 use gpui_kit::component::*;

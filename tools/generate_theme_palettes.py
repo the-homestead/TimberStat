@@ -20,7 +20,7 @@ from pathlib import Path
 UI = Path("A:/Homestead/source/packages/ui/src")
 OUT = Path(__file__).resolve().parent.parent / "crates/core/src/theme_palette_data.rs"
 
-# Colour tokens copied from each theme block, in `Palette` field order.
+# Color tokens copied from each theme block, in `Palette` field order.
 TOKENS = [
     "background",
     "foreground",

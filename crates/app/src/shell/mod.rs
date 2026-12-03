@@ -5,6 +5,7 @@ mod analysis;
 mod archive_state;
 mod archive_view;
 mod circles;
+mod color_pickers;
 mod compare_ui;
 mod compare_view;
 mod config_watch;
@@ -258,8 +259,16 @@ pub struct Shell {
     tween_task: Option<Task<()>>,
     /// Live charts jump to each layout instead of animating. Saved in config.json.
     reduced_motion: bool,
-    /// What the treemap's colours mean. Saved in config.json.
+    /// What the treemap's colors mean. Saved in config.json.
     color_mode: timberstat_core::config::ColorMode,
+    /// The palette and kind colors the user chose. Saved in config.json.
+    treemap_colors: timberstat_core::config::TreemapColors,
+    /// `treemap_colors` resolved for drawing; rebuilt whenever they change.
+    pub(super) treemap_scheme: Arc<treemap::color::Scheme>,
+    /// The Settings color pickers, created the first time Settings opens.
+    color_pickers: Option<color_pickers::ColorPickers>,
+    /// Keeps the picker change handlers alive.
+    color_subscriptions: Vec<Subscription>,
     /// Free bytes of the scanned drive when the scan root is a whole drive, for the treemap.
     drive_free: Option<u64>,
     /// The keyboard shortcut list and editor.
@@ -295,6 +304,7 @@ pub struct ShellStart {
     pub recent_locations: Vec<PathBuf>,
     pub reduced_motion: bool,
     pub color_mode: timberstat_core::config::ColorMode,
+    pub treemap_colors: timberstat_core::config::TreemapColors,
     pub shortcuts: std::collections::BTreeMap<String, String>,
     /// Widths of the Files tree's columns, read from config.json.
     pub tree_column_widths: Vec<f32>,
@@ -410,6 +420,10 @@ impl Shell {
             tween_task: None,
             reduced_motion: start.reduced_motion,
             color_mode: start.color_mode,
+            treemap_scheme: Arc::new(treemap::color::Scheme::from_config(&start.treemap_colors)),
+            treemap_colors: start.treemap_colors,
+            color_pickers: None,
+            color_subscriptions: Vec::new(),
             drive_free: None,
             shortcuts: shortcuts::ShortcutsUi::new(start.shortcuts),
             config_watch: None,

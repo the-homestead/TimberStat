@@ -1,5 +1,5 @@
 //! The duplicate search in the app: starting and cancelling a run, keeping its result, and
-//! the click behaviour of a duplicate row. The pipeline lives in `timberstat-duplicates`; this
+//! the click behavior of a duplicate row. The pipeline lives in `timberstat-duplicates`; this
 //! module only drives it on the background executor. Nothing here deletes a file. Deleting goes
 //! through the context menu and the delete preview.
 

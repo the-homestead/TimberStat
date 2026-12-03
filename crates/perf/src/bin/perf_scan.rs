@@ -3,7 +3,7 @@
 //! Usage:
 //!   perf-scan --root PATH [--runs N] [--cache cold|warm] [--threads N]
 //!   perf-scan --env                      print the machine record as JSON
-//!   perf-scan summarize FILE...          summarise JSON-lines run files
+//!   perf-scan summarize FILE...          summarize JSON-lines run files
 //!
 //! `--cache` is recorded as given. This tool cannot flush the OS cache, so a
 //! `cold` label is only valid when the caller flushed it first (benchmarks/README.md).

@@ -85,7 +85,7 @@ impl DevLocationSet {
         label: impl Into<String>,
     ) -> Self {
         let display_path = path.into();
-        let match_path = normalise_for_match(&display_path);
+        let match_path = normalize_for_match(&display_path);
         if !self.locations.iter().any(|existing| {
             existing.role == role && existing.kind == kind && existing.match_path == match_path
         }) {
@@ -108,14 +108,14 @@ impl DevLocationSet {
     /// a known cache, without probing the cache outside the scanned tree.
     pub(crate) fn directory_match(&self, path: &Path) -> Option<(usize, &KnownLocation)> {
         // Most folders sit on a drive no known location is on; rule those out before building
-        // the normalised path, which costs an allocation per folder.
+        // the normalized path, which costs an allocation per folder.
         let on_a_known_root = self.locations.iter().any(|location| {
             location.kind == LocationKind::Directory && same_root(path, &location.match_path)
         });
         if !on_a_known_root {
             return None;
         }
-        let needle = normalise_for_match(path);
+        let needle = normalize_for_match(path);
         self.locations
             .iter()
             .enumerate()
@@ -140,7 +140,7 @@ impl DevLocationSet {
     }
 
     pub(crate) fn file_match(&self, path: &Path) -> Option<(usize, &KnownLocation)> {
-        let needle = normalise_for_match(path);
+        let needle = normalize_for_match(path);
         self.locations.iter().enumerate().find(|(_, location)| {
             location.kind == LocationKind::File && needle == location.match_path
         })
@@ -330,7 +330,7 @@ fn starts_with_components(path: &Path, prefix: &Path) -> bool {
 }
 
 #[cfg(windows)]
-fn normalise_for_match(path: &Path) -> PathBuf {
+fn normalize_for_match(path: &Path) -> PathBuf {
     let mut result = PathBuf::new();
     for component in path.components() {
         match component {
@@ -344,6 +344,6 @@ fn normalise_for_match(path: &Path) -> PathBuf {
 }
 
 #[cfg(not(windows))]
-fn normalise_for_match(path: &Path) -> PathBuf {
+fn normalize_for_match(path: &Path) -> PathBuf {
     path.to_path_buf()
 }

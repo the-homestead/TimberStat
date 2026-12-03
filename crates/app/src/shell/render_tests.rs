@@ -88,6 +88,7 @@ pub(super) fn new_shell(cx: &mut TestAppContext) -> Entity<Shell> {
                 relayout: config.relayout,
             },
             ShellStart {
+                treemap_colors: Default::default(),
                 scan: ScanSettings::default(),
                 key_focus: cx.focus_handle(),
                 saved_searches: Vec::new(),
@@ -295,7 +296,18 @@ fn dialogs_and_overlays_draw(cx: &mut TestAppContext) {
     with_window(cx, window, &shell, |s, _, cx| s.toggle_places(cx));
     with_window(cx, window, &shell, |s, _, cx| s.toggle_searches_menu(cx));
     with_window(cx, window, &shell, |s, _, cx| s.toggle_searches_menu(cx));
-    for page in 0..3 {
+    use super::settings::{
+        PAGE_APPEARANCE, PAGE_CHARTS, PAGE_DIAGNOSTICS, PAGE_SHORTCUTS, PAGE_THEMES,
+        PAGE_TREEMAP_COLORS,
+    };
+    for page in [
+        PAGE_APPEARANCE,
+        PAGE_THEMES,
+        PAGE_TREEMAP_COLORS,
+        PAGE_CHARTS,
+        PAGE_SHORTCUTS,
+        PAGE_DIAGNOSTICS,
+    ] {
         with_window(cx, window, &shell, |s, w, cx| {
             s.open_settings_at(page, w, cx)
         });

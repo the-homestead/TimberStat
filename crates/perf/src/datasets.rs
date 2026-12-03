@@ -237,7 +237,7 @@ pub fn generate(kind: Kind, root: &Path) -> Result<Manifest, DatasetError> {
         }
     }
     let manifest = builder.finish(kind);
-    let json = serde_json::to_string_pretty(&manifest).expect("manifest serialises");
+    let json = serde_json::to_string_pretty(&manifest).expect("manifest serializes");
     let path = manifest_path(&root);
     fs::write(&path, json).map_err(io_at(&path))?;
     Ok(manifest)

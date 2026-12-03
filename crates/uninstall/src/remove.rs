@@ -692,7 +692,7 @@ mod tests {
     }
 
     #[test]
-    fn access_denied_errors_are_recognised() {
+    fn access_denied_errors_are_recognized() {
         assert!(is_access_denied("Access is denied. (os error 5)"));
         assert!(is_access_denied("Permission DENIED"));
         assert!(is_access_denied("HRESULT 0x80270021"));

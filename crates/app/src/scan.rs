@@ -27,7 +27,7 @@ pub struct ScanSummary {
     pub method: &'static str,
 }
 
-/// How many unreadable paths the result lists before summarising the rest.
+/// How many unreadable paths the result lists before summarizing the rest.
 const ISSUE_PATHS_SHOWN: usize = 5;
 
 /// Reduces a finished scan to what the window displays.

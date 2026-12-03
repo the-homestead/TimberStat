@@ -56,7 +56,7 @@ pub(crate) fn is_yarn_project_cache(path: &Path) -> bool {
             .is_some_and(|name| name_is(name, ".yarn"))
 }
 
-/// Recognise Docker Desktop and WSL virtual disks by path as well as by the
+/// Recognize Docker Desktop and WSL virtual disks by path as well as by the
 /// explicitly registered known locations. No file is opened by this check.
 pub(crate) fn is_docker_or_wsl_disk(path: &Path) -> bool {
     if !path

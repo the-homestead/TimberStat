@@ -172,7 +172,7 @@ impl DropZone {
             Self::Right => "right",
             Self::Top => "top",
             Self::Bottom => "bottom",
-            Self::Center => "centre",
+            Self::Center => "center",
         }
     }
 }

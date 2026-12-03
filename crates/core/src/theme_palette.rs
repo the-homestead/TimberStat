@@ -1,15 +1,15 @@
-//! The colour palettes the theme picker offers, generated from the web UI's CSS.
+//! The color palettes the theme picker offers, generated from the web UI's CSS.
 //!
-//! A [`Palette`] is 25 colour tokens as `0xRRGGBBAA` plus a corner radius in pixels. The
+//! A [`Palette`] is 25 color tokens as `0xRRGGBBAA` plus a corner radius in pixels. The
 //! tokens are exactly the web's custom properties: the shadcn set (`--background`, `--primary`,
 //! `--sidebar-*` …). [`FAMILIES`] holds the nine shadcn families
 //! in light and dark, [`CATPPUCCIN`] the four flavours with their accents, and
-//! [`PRIMARIES`] the primary-colour overrides.
+//! [`PRIMARIES`] the primary-color overrides.
 //!
 //! The data lives in `theme_palette_data.rs`, written by
-//! `tools/generate_theme_palettes.py`. Change a colour on the web and run the script again.
+//! `tools/generate_theme_palettes.py`. Change a color on the web and run the script again.
 
-/// The colour tokens a palette carries, in the order the generated file stores them.
+/// The color tokens a palette carries, in the order the generated file stores them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Token {
     Background,
@@ -101,20 +101,20 @@ impl Token {
     }
 }
 
-/// How many colour tokens a palette carries.
+/// How many color tokens a palette carries.
 pub const TOKEN_COUNT: usize = 25;
 
-/// One theme's colours and corner radius.
+/// One theme's colors and corner radius.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Palette {
-    /// The colour tokens, in [`Token`] order.
+    /// The color tokens, in [`Token`] order.
     pub tokens: [u32; TOKEN_COUNT],
     /// `--radius` in pixels.
     pub radius: f32,
 }
 
 impl Palette {
-    /// The colour token as `0xRRGGBBAA`.
+    /// The color token as `0xRRGGBBAA`.
     pub fn get(&self, token: Token) -> u32 {
         self.tokens[token.index()]
     }
@@ -134,17 +134,17 @@ pub struct ThemeFamily {
     pub dark: Palette,
 }
 
-/// A Catppuccin flavour: its base palette and the primary colour of each accent.
+/// A Catppuccin flavour: its base palette and the primary color of each accent.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CatppuccinFlavor {
     pub id: &'static str,
     pub label: &'static str,
     pub base: Palette,
-    /// Accent id and the primary colour it paints.
+    /// Accent id and the primary color it paints.
     pub accents: &'static [(&'static str, u32)],
 }
 
-/// A primary-colour override from the theme customizer.
+/// A primary-color override from the theme customizer.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PrimaryOverride {
     pub id: &'static str,
@@ -185,7 +185,7 @@ pub fn is_known(id: &str) -> bool {
     family(id).is_some() || catppuccin(id).is_some()
 }
 
-/// The primary-colour override `id` names, or `None` when it is not one.
+/// The primary-color override `id` names, or `None` when it is not one.
 pub fn primary_override(id: &str) -> Option<&'static PrimaryOverride> {
     PRIMARIES.iter().find(|primary| primary.id == id)
 }
@@ -206,7 +206,7 @@ pub fn to_hex(token: u32) -> String {
     format!("#{:06x}", token >> 8)
 }
 
-/// Perceived brightness of a `0xRRGGBBAA` colour, from 0 (black) to 1 (white).
+/// Perceived brightness of a `0xRRGGBBAA` color, from 0 (black) to 1 (white).
 fn luminance(token: u32) -> f32 {
     let channel = |shift: u32| f32::from(((token >> shift) & 0xff) as u8) / 255.0;
     (0.299 * channel(24) + 0.587 * channel(16) + 0.114 * channel(8)).clamp(0.0, 1.0)

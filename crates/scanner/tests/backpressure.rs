@@ -1,4 +1,4 @@
-//! Bounded-queue behaviour of the generic scanner under load.
+//! Bounded-queue behavior of the generic scanner under load.
 //!
 //! The walk passes directories through two bounded queues. These tests drive a wide
 //! tree (thousands of directories, so thousands of listings) through few listing

@@ -1,13 +1,13 @@
-//! What a file or folder *is*, for colouring the treemap by kind. Pure data, no GPUI, so it
+//! What a file or folder *is*, for coloring the treemap by kind. Pure data, no GPUI, so it
 //! tests without a window.
 //!
 //! Two rules:
-//! - **Opaque folders** colour everything inside them: caches, build output, installed
+//! - **Opaque folders** color everything inside them: caches, build output, installed
 //!   packages and modules, Git stores, toolchains and the operating system. A whole
-//!   `node_modules` or Rust `target` reads as one block of one colour.
-//! - **Everywhere else a file is coloured by its type**: images, video, audio, documents,
+//!   `node_modules` or Rust `target` reads as one block of one color.
+//! - **Everywhere else a file is colored by its type**: images, video, audio, documents,
 //!   code, archives, programs, disk images, 3D and assets, fonts, data. A folder named
-//!   `src` or `projects` only colours its own name strip; the files inside keep their types.
+//!   `src` or `projects` only colors its own name strip; the files inside keep their types.
 //!
 //! A folder that names no kind takes the kind of its largest content ([`display_kind`]).
 
@@ -40,6 +40,59 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// Every kind, in legend order.
+    pub const ALL: [Kind; 19] = [
+        Kind::Dependencies,
+        Kind::BuildOutput,
+        Kind::Cache,
+        Kind::Toolchain,
+        Kind::Git,
+        Kind::System,
+        Kind::Synced,
+        Kind::Code,
+        Kind::Documents,
+        Kind::Images,
+        Kind::Video,
+        Kind::Audio,
+        Kind::Models,
+        Kind::Fonts,
+        Kind::Archives,
+        Kind::Programs,
+        Kind::DiskImages,
+        Kind::Data,
+        Kind::Other,
+    ];
+
+    /// The stable id stored in config.json (`build_output`, `images`).
+    pub fn id(self) -> &'static str {
+        match self {
+            Kind::Dependencies => "dependencies",
+            Kind::BuildOutput => "build_output",
+            Kind::Cache => "cache",
+            Kind::Toolchain => "toolchain",
+            Kind::Git => "git",
+            Kind::System => "system",
+            Kind::Synced => "synced",
+            Kind::Code => "code",
+            Kind::Documents => "documents",
+            Kind::Images => "images",
+            Kind::Video => "video",
+            Kind::Audio => "audio",
+            Kind::Models => "models",
+            Kind::Fonts => "fonts",
+            Kind::Archives => "archives",
+            Kind::Programs => "programs",
+            Kind::DiskImages => "disk_images",
+            Kind::Data => "data",
+            Kind::Other => "other",
+        }
+    }
+
+    /// The kind with this config id, if any.
+    pub fn from_id(id: &str) -> Option<Kind> {
+        Kind::ALL.into_iter().find(|kind| kind.id() == id)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Kind::Dependencies => "Packages & modules",
@@ -64,7 +117,7 @@ impl Kind {
         }
     }
 
-    /// Hue (0-1) and saturation. Neutral kinds sit near grey so the coloured ones stand out.
+    /// Hue (0-1) and saturation. Neutral kinds sit near gray so the colored ones stand out.
     pub fn hue_sat(self) -> (f32, f32) {
         match self {
             Kind::Dependencies => (0.05, 0.60),
@@ -94,7 +147,7 @@ impl Kind {
         matches!(self, Kind::BuildOutput | Kind::Cache | Kind::Dependencies)
     }
 
-    /// Folder roles that colour everything inside them.
+    /// Folder roles that color everything inside them.
     pub fn is_opaque(self) -> bool {
         matches!(
             self,
@@ -237,7 +290,7 @@ pub fn file_kind(name: &str) -> Kind {
     }
 }
 
-/// The kind of `node` for colouring:
+/// The kind of `node` for coloring:
 /// - inside an opaque folder (cache, build output, packages, Git, toolchain, system), that
 ///   folder's kind, for files and folders alike;
 /// - a folder: its own name's kind, if it names one;
@@ -277,9 +330,9 @@ fn role(tree: &FileTree, folder: NodeId) -> Option<Kind> {
     Some(kind)
 }
 
-/// The colour kind of `node`: [`kind_of`], or for a folder that names no kind, the kind of its
+/// The color kind of `node`: [`kind_of`], or for a folder that names no kind, the kind of its
 /// largest content (followed down the largest child, a few levels deep). A folder of game
-/// archives then reads as Data, not grey.
+/// archives then reads as Data, not gray.
 pub fn display_kind(tree: &FileTree, node: NodeId) -> Option<Kind> {
     if let Some(kind) = kind_of(tree, node) {
         return Some(kind);
@@ -349,7 +402,7 @@ fn looks_like_project(tree: &FileTree, folder: NodeId) -> bool {
     })
 }
 
-/// Age buckets for colouring by age: label and upper bound in days. The last is "older".
+/// Age buckets for coloring by age: label and upper bound in days. The last is "older".
 pub const AGE_STEPS: [(&str, i64); 6] = [
     ("This week", 7),
     ("This month", 30),
@@ -398,7 +451,7 @@ mod tests {
     }
 
     #[test]
-    fn files_inherit_the_nearest_recognised_folder() {
+    fn files_inherit_the_nearest_recognized_folder() {
         let mut tree = FileTree::with_root(NewEntry::directory(
             OsString::from("root"),
             Metadata::default(),
@@ -419,7 +472,7 @@ mod tests {
         assert_eq!(
             kind_of(&tree, plain),
             None,
-            "unrecognised folders stay neutral"
+            "unrecognized folders stay neutral"
         );
         assert!(Kind::Dependencies.is_reclaimable());
         let src = dir(&mut tree, NodeId::ROOT, "src");
@@ -467,5 +520,22 @@ mod tests {
         assert_eq!(age_step(Some(now - 20 * 86_400), now), Some(1));
         assert_eq!(age_step(Some(now - 4000 * 86_400), now), Some(5));
         assert_eq!(age_step(None, now), None);
+    }
+}
+
+#[cfg(test)]
+mod id_tests {
+    use super::Kind;
+
+    #[test]
+    fn every_kind_has_a_unique_id_that_round_trips() {
+        let mut ids: Vec<&str> = Kind::ALL.iter().map(|kind| kind.id()).collect();
+        for kind in Kind::ALL {
+            assert_eq!(Kind::from_id(kind.id()), Some(kind));
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        assert_eq!(ids.len(), Kind::ALL.len());
+        assert_eq!(Kind::from_id("not-a-kind"), None);
     }
 }

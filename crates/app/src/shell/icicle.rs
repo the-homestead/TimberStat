@@ -71,7 +71,7 @@ struct BoxCtx<'a, 'b> {
     look: &'a Look<'b>,
 }
 
-/// One box of the icicle: coloured by its top-level slot, faded with depth, dimmed when a
+/// One box of the icicle: colored by its top-level slot, faded with depth, dimmed when a
 /// search is active and it does not match.
 fn icicle_box(
     ctx: &BoxCtx<'_, '_>,

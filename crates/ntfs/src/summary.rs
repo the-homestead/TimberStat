@@ -38,7 +38,7 @@ pub enum SummaryProgress {
     Building,
 }
 
-/// Reads and summarises a raw volume such as `//./C:`. Needs administrator rights.
+/// Reads and summarizes a raw volume such as `//./C:`. Needs administrator rights.
 pub fn summarize_volume(volume: &str) -> Result<VolumeSummary, NtfsError> {
     summarize_volume_with_progress(volume, |_| {}).map(|(summary, _)| summary)
 }

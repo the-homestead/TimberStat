@@ -41,7 +41,7 @@ pub(super) fn body(shell: &Shell, p: Palette) -> Div {
             .justify_center()
             .child(message_block(
                 "No developer storage found",
-                "The scanned tree holds no repositories, build output, caches or virtual environments that the rules recognise.",
+                "The scanned tree holds no repositories, build output, caches or virtual environments that the rules recognize.",
                 p,
             ));
     }

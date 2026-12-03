@@ -1,7 +1,7 @@
 //! Read-only developer storage analysis over an existing
 //! [`timberstat_filesystem::FileTree`].
 //!
-//! The analyser performs no filesystem traversal or mutation. It detects source
+//! The analyzer performs no filesystem traversal or mutation. It detects source
 //! repositories, build output, package-manager caches, virtual environments,
 //! Docker/WSL disks, and VM images from the scanned tree. Every recommendation
 //! reuses the storage-insights item model and its fixed `review only` action.

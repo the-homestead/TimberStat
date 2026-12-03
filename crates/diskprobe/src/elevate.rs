@@ -57,7 +57,7 @@ mod imp {
         info.lpParameters = parameters.as_ptr();
         info.nShow = 0; // SW_HIDE: no window of the helper is shown.
 
-        // SAFETY: `info` is initialised, and the wide strings it points to stay alive until the
+        // SAFETY: `info` is initialized, and the wide strings it points to stay alive until the
         // call returns.
         let ok = unsafe { ShellExecuteExW(&mut info) };
         if ok == 0 {

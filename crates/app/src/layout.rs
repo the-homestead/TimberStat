@@ -134,7 +134,7 @@ fn lay_row(row: &[f64], cells: &mut [Rect], rest: Rect) -> Rect {
 
 /// One arc of the sunburst. `start` and `end` are fractions of a full turn, clockwise
 /// from 12 o'clock. `depth` is 1 for the innermost ring. `slot` is the index of the
-/// top-level item the arc descends from, used for colour.
+/// top-level item the arc descends from, used for color.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Arc<T> {
     pub item: T,

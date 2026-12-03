@@ -1,6 +1,6 @@
 //! The toolbar under the menu row. Three zones on one 44 px line:
 //! - left: the app mark, the drive picker and the scan mode
-//! - centre: the query field, with its errors in a popover under it so the bar never grows
+//! - center: the query field, with its errors in a popover under it so the bar never grows
 //! - right: the size basis
 //!
 //! Drives, modes and sizes are segmented groups, so the active choice reads at a glance. Layout,
