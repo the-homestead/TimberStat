@@ -20,6 +20,7 @@ use crate::app::{Hive, InstalledApp, Source};
 use crate::elevated::Work;
 use crate::leftovers::{Leftover, Target, hive_name};
 use crate::safety::{Roots, check_deletable};
+use timberstat_diskprobe::process::Process;
 
 /// Outcome of a removal run. `failed` lists what was not removed and why.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -222,48 +223,9 @@ fn still_registered(hive: Hive, key: &str) -> bool {
     filled("DisplayName") && (filled("UninstallString") || filled("QuietUninstallString"))
 }
 
-/// One running process.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Process {
-    pid: u32,
-    name: String,
-    path: String,
-}
-
 /// Every running process, or `None` when the list cannot be read.
-#[cfg(windows)]
 fn processes() -> Option<Vec<Process>> {
-    use std::os::windows::process::CommandExt;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let script = "Get-CimInstance Win32_Process | ForEach-Object { \
-                  [string]$_.ProcessId + \"`t\" + $_.Name + \"`t\" + $_.ExecutablePath }";
-    let output = Command::new("powershell.exe")
-        .args(["-NoProfile", "-NonInteractive", "-Command", script])
-        .creation_flags(CREATE_NO_WINDOW)
-        .output()
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    Some(parse_processes(&String::from_utf8_lossy(&output.stdout)))
-}
-
-#[cfg(not(windows))]
-fn processes() -> Option<Vec<Process>> {
-    None
-}
-
-/// Parses `pid<TAB>name<TAB>path` lines. Lines without a numeric pid or a name are skipped.
-fn parse_processes(text: &str) -> Vec<Process> {
-    text.lines()
-        .filter_map(|line| {
-            let mut parts = line.splitn(3, '\t');
-            let pid = parts.next()?.trim().parse().ok()?;
-            let name = parts.next()?.trim().to_string();
-            let path = parts.next().unwrap_or("").trim().to_string();
-            (!name.is_empty()).then_some(Process { pid, name, path })
-        })
-        .collect()
+    timberstat_diskprobe::process::list()
 }
 
 /// Names of processes that started after the uninstall began and run from the uninstaller's
@@ -631,16 +593,6 @@ mod tests {
                 Some("unins000.exe".to_string())
             ))
         );
-    }
-
-    #[test]
-    fn process_lines_parse_and_bad_lines_are_skipped() {
-        let text = "4\tSystem\t\n812\tsteam.exe\tC:\\Steam\\steam.exe\nx\tbad.exe\tC:\\b\n9\t\t\n";
-        let list = parse_processes(text);
-        assert_eq!(list.len(), 2);
-        assert_eq!(list[1].pid, 812);
-        assert_eq!(list[1].name, "steam.exe");
-        assert_eq!(list[1].path, r"C:\Steam\steam.exe");
     }
 
     #[test]
@@ -1023,7 +975,13 @@ mod tests {
         #[test]
         fn the_process_list_includes_this_test() {
             let list = processes().expect("process list");
-            assert!(list.iter().any(|process| process.pid == std::process::id()));
+            let me = list
+                .iter()
+                .find(|process| process.pid == std::process::id())
+                .expect("this process");
+            let exe = std::env::current_exe().unwrap();
+            assert!(me.path.eq_ignore_ascii_case(&exe.to_string_lossy()));
+            assert!(exe.ends_with(&me.name));
         }
 
         #[test]
