@@ -13,9 +13,11 @@ use timberstat_fileops::Control;
 use crate::error::{ArchiveError, ArchiveResult};
 use crate::format::ArchiveFormat;
 use crate::handler::{HandlerCatalog, HandlerFamily, HandlerSpec};
+use crate::links::check_links;
 use crate::ops::{CommandSpec, Op, build};
 use crate::parse::{
-    ParsedListing, parse_7z, parse_stream_listing, parse_tar_verbose, parse_unzip, parse_xz_robot,
+    ParsedEntry, ParsedListing, parse_7z, parse_stream_listing, parse_tar_verbose, parse_unzip,
+    parse_xz_robot,
 };
 use crate::runner::{ProcessOutcome, RunOptions, run};
 
@@ -470,7 +472,7 @@ enum ExtractPlan {
 }
 
 /// Refuses entries that would land outside `dest` (absolute paths, drive
-/// prefixes, `..`), then applies the overwrite policy to the files that exist.
+/// prefixes, `..`) and links that lead there, then applies the overwrite policy to the files that exist.
 fn plan_extract(
     listing: &ArchiveListing,
     dest: &Path,
@@ -487,13 +489,16 @@ fn plan_extract(
                     .is_some_and(|rest| rest.starts_with('/'))
         }),
     };
+    let entries: Vec<&ParsedEntry> = listing
+        .entries
+        .iter()
+        .filter(|entry| chosen(&entry.path.replace('\\', "/")))
+        .collect();
+    check_links(&entries)?;
     let mut files = Vec::new();
     let mut taken = Vec::new();
-    for entry in &listing.entries {
+    for entry in entries {
         let path = entry.path.replace('\\', "/");
-        if !chosen(&path) {
-            continue;
-        }
         // A file entry must name something below `dest`; `./` alone is only a folder.
         let target = safe_target(dest, &path)
             .filter(|target| entry.directory || target.as_path() != dest)
@@ -614,7 +619,6 @@ fn listing(format: ArchiveFormat, archive: &Path, parsed: ParsedListing) -> Arch
 #[cfg(test)]
 mod plan_tests {
     use super::*;
-    use crate::parse::ParsedEntry;
 
     fn entry(path: &str, directory: bool) -> ParsedEntry {
         ParsedEntry {
@@ -623,6 +627,7 @@ mod plan_tests {
             packed: Some(1),
             directory,
             encrypted: false,
+            link: None,
         }
     }
 

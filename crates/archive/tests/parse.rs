@@ -1,5 +1,6 @@
 use timberstat_archive::parse::{
-    ParsedEntry, parse_7z, parse_stream_listing, parse_tar_verbose, parse_unzip, parse_xz_robot,
+    Link, ParsedEntry, parse_7z, parse_stream_listing, parse_tar_verbose, parse_unzip,
+    parse_xz_robot,
 };
 
 fn find<'a>(entries: &'a [ParsedEntry], name: &str) -> &'a ParsedEntry {
@@ -48,6 +49,10 @@ fn tar_symlink_name_drops_the_target() {
     let listing =
         parse_tar_verbose("lrwxrwxrwx root/root 0 2026-01-01 00:00 link -> target/file.txt\n");
     assert_eq!(listing.entries[0].path, "link");
+    assert_eq!(
+        listing.entries[0].link,
+        Some(Link::Symbolic("target/file.txt".into()))
+    );
     assert!(!listing.entries[0].directory);
 }
 
@@ -164,4 +169,41 @@ fn gzip_listing_reads_compressed_then_uncompressed() {
     assert_eq!(listing.entries[0].path, "b.txt");
     assert_eq!(listing.entries[0].packed, Some(28));
     assert_eq!(listing.entries[0].size, Some(2));
+}
+
+#[test]
+fn tar_hard_link_name_drops_the_target() {
+    let listing =
+        parse_tar_verbose("hrw-r--r-- 0/0 0 2026-01-01 00:00 my copy link to dir/file.txt\n");
+    assert_eq!(listing.entries[0].path, "my copy");
+    assert_eq!(
+        listing.entries[0].link,
+        Some(Link::Hard("dir/file.txt".into()))
+    );
+}
+
+#[test]
+fn seven_zip_slt_reads_link_targets() {
+    let text = "\
+----------
+Path = soft
+Symbolic Link = ../out
+Hard Link = 
+Path = hard
+Symbolic Link = 
+Hard Link = f.txt
+Path = f.txt
+Symbolic Link = 
+Hard Link = 
+";
+    let listing = parse_7z(text);
+    assert_eq!(
+        find(&listing.entries, "soft").link,
+        Some(Link::Symbolic("../out".into()))
+    );
+    assert_eq!(
+        find(&listing.entries, "hard").link,
+        Some(Link::Hard("f.txt".into()))
+    );
+    assert_eq!(find(&listing.entries, "f.txt").link, None);
 }

@@ -396,3 +396,42 @@ fn quiet_command(program: impl AsRef<std::ffi::OsStr>) -> std::process::Command 
     }
     command
 }
+
+/// A tar with one symbolic link, written by hand: making a link needs extra rights on Windows.
+fn tar_with_symlink(name: &str, target: &str) -> Vec<u8> {
+    let mut header = [0u8; 512];
+    let mut put = |at: usize, bytes: &[u8]| header[at..at + bytes.len()].copy_from_slice(bytes);
+    put(0, name.as_bytes());
+    put(100, b"0000777\0");
+    put(108, b"0000000\0");
+    put(116, b"0000000\0");
+    put(124, b"00000000000\0");
+    put(136, b"00000000000\0");
+    put(148, b"        ");
+    put(156, b"2");
+    put(157, target.as_bytes());
+    put(257, b"ustar\x0000");
+    let sum: u32 = header.iter().map(|byte| u32::from(*byte)).sum();
+    header[148..156].copy_from_slice(format!("{sum:06o}\0 ").as_bytes());
+    let mut tar = header.to_vec();
+    tar.resize(512 * 3, 0);
+    tar
+}
+
+#[test]
+fn a_link_that_leads_outside_is_refused_before_any_write() {
+    let manager = manager();
+    if program_for(&manager, HandlerFamily::Tar).is_none() {
+        return;
+    }
+    let dir = scratch("archive-link");
+    let archive = dir.join("link.tar");
+    write(&archive, &tar_with_symlink("escape", "../outside"));
+    let dest = dir.join("out");
+    let result = manager.extract(&archive, &dest);
+    assert!(
+        matches!(result, Err(ArchiveError::UnsafeEntry(_))),
+        "{result:?}"
+    );
+    assert!(fs::read_dir(&dest).unwrap().next().is_none());
+}

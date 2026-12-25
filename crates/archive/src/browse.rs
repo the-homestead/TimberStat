@@ -291,6 +291,7 @@ mod tests {
             packed: Some(packed),
             directory: false,
             encrypted: false,
+            link: None,
         }
     }
 
@@ -301,6 +302,7 @@ mod tests {
             packed: None,
             directory: true,
             encrypted: false,
+            link: None,
         }
     }
 
@@ -361,6 +363,7 @@ mod tests {
             packed: None,
             directory: false,
             encrypted: true,
+            link: None,
         };
         let tree = ArchiveTree::from_entries(&[entry]);
         assert_eq!(tree.total_size(), None);

@@ -106,6 +106,7 @@ fn entry_ratio_uses_its_own_sizes() {
         packed: Some(50),
         directory: false,
         encrypted: false,
+        link: None,
     };
     assert_eq!(entry.ratio(), Some(0.25));
     let folder = ParsedEntry {
@@ -114,6 +115,7 @@ fn entry_ratio_uses_its_own_sizes() {
         packed: None,
         directory: true,
         encrypted: false,
+        link: None,
     };
     assert_eq!(folder.ratio(), None);
 }

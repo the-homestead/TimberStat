@@ -11,6 +11,18 @@ pub struct ParsedEntry {
     pub packed: Option<u64>,
     pub directory: bool,
     pub encrypted: bool,
+    /// Set when the entry is a link and the listing says where it leads. `unzip`, and 7-Zip for
+    /// zip archives, do not say.
+    pub link: Option<Link>,
+}
+
+/// Where a link entry leads, as the archive stores it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Link {
+    /// Resolved from the folder that holds the link.
+    Symbolic(String),
+    /// The path of another entry in the archive.
+    Hard(String),
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -67,12 +79,14 @@ pub fn parse_7z(output: &str) -> ParsedListing {
     let mut packed: Option<u64> = None;
     let mut directory = false;
     let mut encrypted = false;
+    let mut link: Option<Link> = None;
 
     let mut flush = |path: &mut Option<String>,
                      size: &mut Option<u64>,
                      packed: &mut Option<u64>,
                      directory: &mut bool,
-                     encrypted: &mut bool| {
+                     encrypted: &mut bool,
+                     link: &mut Option<Link>| {
         if let Some(path) = path.take() {
             entries.push(ParsedEntry {
                 path,
@@ -80,10 +94,12 @@ pub fn parse_7z(output: &str) -> ParsedListing {
                 packed: packed.take(),
                 directory: *directory,
                 encrypted: *encrypted,
+                link: link.take(),
             });
         }
         *directory = false;
         *encrypted = false;
+        *link = None;
     };
 
     for raw in output.lines() {
@@ -96,6 +112,7 @@ pub fn parse_7z(output: &str) -> ParsedListing {
                     &mut packed,
                     &mut directory,
                     &mut encrypted,
+                    &mut link,
                 );
             }
             in_entries = true;
@@ -115,6 +132,7 @@ pub fn parse_7z(output: &str) -> ParsedListing {
                     &mut packed,
                     &mut directory,
                     &mut encrypted,
+                    &mut link,
                 );
                 path = Some(value.to_owned());
             }
@@ -140,6 +158,10 @@ pub fn parse_7z(output: &str) -> ParsedListing {
                     ));
                 }
             }
+            "Symbolic Link" if !value.is_empty() => {
+                link = Some(Link::Symbolic(value.to_owned()));
+            }
+            "Hard Link" if !value.is_empty() => link = Some(Link::Hard(value.to_owned())),
             _ => {}
         }
     }
@@ -149,6 +171,7 @@ pub fn parse_7z(output: &str) -> ParsedListing {
         &mut packed,
         &mut directory,
         &mut encrypted,
+        &mut link,
     );
 
     finish(entries, None, warnings)
@@ -202,11 +225,18 @@ pub fn parse_tar_verbose(output: &str) -> ParsedListing {
             }
         }
         let mut path = name.unwrap_or_else(|| tokens[tokens.len() - 1].to_owned());
+        // Links print "name -> target" and "name link to target"; the member name comes first.
+        let mut link = None;
         if tokens[0].starts_with('l') {
-            // Symlinks print "link -> target"; the member name is the link.
-            if let Some((link, _target)) = path.split_once(" -> ") {
-                path = link.to_owned();
+            if let Some((name, target)) = path.split_once(" -> ") {
+                link = Some(Link::Symbolic(target.to_owned()));
+                path = name.to_owned();
             }
+        } else if tokens[0].starts_with('h')
+            && let Some((name, target)) = path.split_once(" link to ")
+        {
+            link = Some(Link::Hard(target.to_owned()));
+            path = name.to_owned();
         }
         entries.push(ParsedEntry {
             path,
@@ -214,6 +244,7 @@ pub fn parse_tar_verbose(output: &str) -> ParsedListing {
             packed: None,
             directory,
             encrypted: false,
+            link,
         });
     }
     finish(entries, None, Vec::new())
@@ -244,6 +275,7 @@ pub fn parse_unzip(output: &str) -> ParsedListing {
             size: Some(size),
             packed: None,
             encrypted: false,
+            link: None,
         });
     }
     finish(entries, None, Vec::new())
@@ -296,6 +328,7 @@ pub fn parse_stream_listing(output: &str) -> ParsedListing {
             packed,
             directory: false,
             encrypted: false,
+            link: None,
         });
     }
     finish(entries, None, warnings)
@@ -324,6 +357,7 @@ pub fn parse_xz_robot(output: &str) -> ParsedListing {
                     packed: compressed.parse().ok(),
                     directory: false,
                     encrypted: false,
+                    link: None,
                 });
             }
             _ => {}
@@ -341,5 +375,6 @@ pub fn fallback_entry(name: &str, packed: Option<u64>, original: Option<u64>) ->
         packed,
         directory: false,
         encrypted: false,
+        link: None,
     }
 }
