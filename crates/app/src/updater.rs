@@ -5,13 +5,18 @@
 //! the new build. Only downloads from this repository's release assets are accepted.
 //!
 //! The installer is the per-user one, so only a copy it installed can be replaced this way; see
-//! [`can_self_update`]. The checksum comes from the same release as the installer: it catches a
-//! damaged download, not a release published by someone who took over the repository.
+//! [`can_self_update`].
+//!
+//! `SHA256SUMS.txt` comes from the same release as the installer, so on its own it only catches a
+//! damaged download. Once `update-key.pub` holds a key, the file must also carry a signature made
+//! with the private half, which is kept off GitHub: someone who takes over the repository still
+//! cannot publish an update this app installs. RELEASE.md describes the key.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use minisign_verify::{PublicKey, Signature};
 use semver::Version;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -20,6 +25,9 @@ const LATEST_URL: &str = "https://api.github.com/repos/the-homestead/TimberStat/
 const DOWNLOAD_PREFIX: &str = "https://github.com/the-homestead/TimberStat/releases/download/";
 const SETUP_SUFFIX: &str = "-windows-x64-setup.exe";
 const SUMS_NAME: &str = "SHA256SUMS.txt";
+const SIGNATURE_NAME: &str = "SHA256SUMS.txt.minisig";
+/// The public half of the update key, as minisign writes it. Empty until the project has a key.
+const UPDATE_KEY: &str = include_str!("../update-key.pub");
 const USER_AGENT: &str = "TimberStat-updater";
 /// The page a copy that cannot update itself sends the user to.
 pub const RELEASES_PAGE: &str = "https://github.com/the-homestead/TimberStat/releases/latest";
@@ -37,6 +45,8 @@ pub struct Update {
     pub setup_name: String,
     pub setup_url: String,
     pub sums_url: String,
+    /// Where the signature of `SHA256SUMS.txt` is, when the release has one.
+    pub signature_url: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -93,22 +103,15 @@ pub fn offered_update(json: &str, current: &Version) -> Result<Option<Update>, S
     if version <= *current {
         return Ok(None);
     }
-    let setup = release
-        .assets
-        .iter()
-        .find(|asset| asset.name.ends_with(SETUP_SUFFIX))
-        .ok_or_else(|| "the release has no Windows installer".to_string())?;
-    let sums = release
-        .assets
-        .iter()
-        .find(|asset| asset.name == SUMS_NAME)
-        .ok_or_else(|| "the release has no SHA256SUMS.txt".to_string())?;
-    // The name becomes a file name on this computer.
-    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+');
-    if !setup.name.chars().all(plain) {
-        return Err(format!("unexpected installer name: {}", setup.name));
-    }
-    for url in [&setup.browser_download_url, &sums.browser_download_url] {
+    let asset = |name: &str| release.assets.iter().find(|asset| asset.name == name);
+    // The signed file names the installer, so a name that must hold the version also stops an
+    // old signed release from being published again as a new one.
+    let setup_name = format!("TimberStat-{version}{SETUP_SUFFIX}");
+    let setup = asset(&setup_name).ok_or_else(|| format!("the release has no {setup_name}"))?;
+    let sums = asset(SUMS_NAME).ok_or_else(|| format!("the release has no {SUMS_NAME}"))?;
+    let signature = asset(SIGNATURE_NAME);
+    for asset in [Some(setup), Some(sums), signature].into_iter().flatten() {
+        let url = &asset.browser_download_url;
         if !url.starts_with(DOWNLOAD_PREFIX) {
             return Err(format!(
                 "refusing a download from outside the repository: {url}"
@@ -117,9 +120,10 @@ pub fn offered_update(json: &str, current: &Version) -> Result<Option<Update>, S
     }
     Ok(Some(Update {
         version,
-        setup_name: setup.name.clone(),
+        setup_name,
         setup_url: setup.browser_download_url.clone(),
         sums_url: sums.browser_download_url.clone(),
+        signature_url: signature.map(|asset| asset.browser_download_url.clone()),
     }))
 }
 
@@ -132,6 +136,20 @@ pub fn expected_hash(sums: &str, file: &str) -> Option<String> {
         let well_formed = hash.len() == 64 && hash.bytes().all(|byte| byte.is_ascii_hexdigit());
         (name == file && well_formed).then(|| hash.to_ascii_lowercase())
     })
+}
+
+/// Checks that `signature` is the owner of `key`'s signature of `sums`. An empty `key` means the
+/// project has none yet, and every release passes.
+fn verify_signature(key: &str, sums: &[u8], signature: Option<&str>) -> Result<(), String> {
+    if key.trim().is_empty() {
+        return Ok(());
+    }
+    let signature = signature
+        .ok_or_else(|| "the release is not signed, so it was not installed".to_string())?;
+    let key = PublicKey::decode(key).map_err(|error| format!("the update key: {error}"))?;
+    Signature::decode(signature)
+        .and_then(|signature| key.verify(sums, &signature, false))
+        .map_err(|error| format!("the release's signature is not valid: {error}"))
 }
 
 /// SHA-256 of `bytes` as lower-case hex.
@@ -181,11 +199,16 @@ fn read_limited(reader: impl Read, max_bytes: u64) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// Downloads the installer, checks it against `SHA256SUMS.txt` from the same release, and
-/// writes it to a new temp folder of its own. A mismatch deletes nothing and installs nothing.
+/// Downloads the installer, checks it against the signed `SHA256SUMS.txt` from the same release,
+/// and writes it to a new temp folder of its own. A mismatch deletes nothing and installs nothing.
 pub fn fetch_verified(update: &Update) -> Result<PathBuf, String> {
-    let sums = String::from_utf8(download(&update.sums_url, MAX_SUMS_BYTES, SHORT_REQUEST)?)
-        .map_err(|error| error.to_string())?;
+    let text = |url: &str| {
+        String::from_utf8(download(url, MAX_SUMS_BYTES, SHORT_REQUEST)?)
+            .map_err(|error| error.to_string())
+    };
+    let sums = text(&update.sums_url)?;
+    let signature = update.signature_url.as_deref().map(text).transpose()?;
+    verify_signature(UPDATE_KEY, sums.as_bytes(), signature.as_deref())?;
     let expected = expected_hash(&sums, &update.setup_name)
         .ok_or_else(|| "SHA256SUMS.txt has no entry for the installer".to_string())?;
     let bytes = download(&update.setup_url, MAX_SETUP_BYTES, SETUP_REQUEST)?;
@@ -318,6 +341,80 @@ mod tests {
             r#""name": "..\\\\TimberStat-0.4.0"#,
         );
         assert!(offered_update(&odd, &current("0.3.0")).is_err());
+    }
+
+    #[test]
+    fn an_installer_named_for_another_version_is_refused() {
+        let replayed = RELEASE.replace("\"tag_name\": \"v0.4.0\"", "\"tag_name\": \"v9.0.0\"");
+        assert!(offered_update(&replayed, &current("0.3.0")).is_err());
+    }
+
+    #[test]
+    fn the_signature_is_found_and_must_come_from_the_repository() {
+        let with = |host: &str| {
+            RELEASE.replacen(
+                "\"assets\": [",
+                &format!(
+                    r#""assets": [{{"name": "{SIGNATURE_NAME}",
+                        "browser_download_url": "{host}v0.4.0/{SIGNATURE_NAME}"}},"#
+                ),
+                1,
+            )
+        };
+        let update = offered_update(&with(DOWNLOAD_PREFIX), &current("0.3.0"))
+            .unwrap()
+            .expect("an update");
+        assert_eq!(
+            update.signature_url,
+            Some(format!("{DOWNLOAD_PREFIX}v0.4.0/{SIGNATURE_NAME}"))
+        );
+        assert!(offered_update(&with("https://example.com/"), &current("0.3.0")).is_err());
+    }
+
+    // Made once with a throwaway key whose private half was never kept.
+    const TEST_KEY: &str = "untrusted comment: minisign public key: B827E475F094A6DC
+RWTcppTwdeQnuIVXzKVbvRuUa2jMzl0XNpD0Fge94m64JB7L86wp7J2C
+";
+    const TEST_SIGNATURE: &str = "untrusted comment: test signature
+RUTcppTwdeQnuNzeWEY6P5QLDcd2eGZA+ZwGUTIL9AM5ZQZu77U4UwjMUWaVmaFE6saI8UESn6QUOyQ1tHRNUrUbFUgLaS6fdAQ=
+trusted comment: TimberStat test
+sngthILUtE8gQvfM/VHwPYTyia4fzHOMqtzb16h5lU7/LMq5GclHSfo6aSNr2utt9e/AtbCXMLKJQNiaTwPZDQ==
+";
+    /// The key in minisign's own documentation.
+    const OTHER_KEY: &str = "untrusted comment: another key
+RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3
+";
+
+    fn signed_sums() -> String {
+        format!(
+            "{}  TimberStat-0.4.0-windows-x64-setup.exe\n",
+            "a".repeat(64)
+        )
+    }
+
+    #[test]
+    fn only_the_key_owners_signature_of_these_sums_is_accepted() {
+        let sums = signed_sums();
+        let check = |key, sums: &str, signature| verify_signature(key, sums.as_bytes(), signature);
+        assert_eq!(check(TEST_KEY, &sums, Some(TEST_SIGNATURE)), Ok(()));
+        let changed = sums.replacen('a', "b", 1);
+        assert!(check(TEST_KEY, &changed, Some(TEST_SIGNATURE)).is_err());
+        assert!(check(OTHER_KEY, &sums, Some(TEST_SIGNATURE)).is_err());
+        assert!(check(TEST_KEY, &sums, None).is_err());
+        assert!(check(TEST_KEY, &sums, Some("")).is_err());
+        assert!(check("not a key", &sums, Some(TEST_SIGNATURE)).is_err());
+    }
+
+    #[test]
+    fn releases_pass_unsigned_only_while_there_is_no_key() {
+        assert_eq!(verify_signature("", b"sums", None), Ok(()));
+        assert_eq!(verify_signature("\r\n", b"sums", None), Ok(()));
+    }
+
+    /// A key file this build cannot read would block every later update.
+    #[test]
+    fn the_built_in_key_is_absent_or_readable() {
+        assert!(UPDATE_KEY.trim().is_empty() || PublicKey::decode(UPDATE_KEY).is_ok());
     }
 
     #[test]

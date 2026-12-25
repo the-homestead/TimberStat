@@ -35,6 +35,8 @@ serde_json.workspace = true
 semver = "1"
 sha2 = "0.10"
 ureq = "2"
+# Checks the signature on updates; no dependencies of its own.
+minisign-verify = "0.3.2"
 tempfile.workspace = true
 
 [dev-dependencies]
