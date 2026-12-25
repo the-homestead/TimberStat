@@ -6,6 +6,8 @@ use gpui_kit::*;
 gpui_kit::assets::icon_assets!(
     ExtraIcons,
     [
+        Bookmark,
+        BookmarkCheck,
         ChartPie,
         Disc,
         FolderTree,

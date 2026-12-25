@@ -28,6 +28,7 @@ mod menu;
 mod menubar;
 mod navigation;
 mod palette;
+mod places;
 mod render;
 #[cfg(test)]
 mod render_tests;

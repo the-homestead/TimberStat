@@ -348,7 +348,9 @@ pub(super) fn bind(root: Div, cx: &mut Context<Shell>) -> Div {
         .on_action(cx.listener(|s: &mut Shell, _: &UninstallPrograms, _, c| s.open_uninstall(c)))
         .on_action(cx.listener(|s: &mut Shell, _: &GoBack, _, c| s.go_back(c)))
         .on_action(cx.listener(|s: &mut Shell, _: &GoForward, _, c| s.go_forward(c)))
-        .on_action(cx.listener(|s: &mut Shell, _: &OpenPlaces, _, c| s.toggle_places(c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &OpenPlaces, w, c| {
+            s.open_places(w, c);
+        }))
         .on_action(cx.listener(|s: &mut Shell, _: &MarkAllHere, _, c| s.mark_all_here(c)))
         .on_action(cx.listener(|s: &mut Shell, _: &InvertMarks, _, c| s.invert_marks_here(c)))
         .on_action(cx.listener(|s: &mut Shell, _: &ClearMarks, _, c| s.clear_marks(c)))

@@ -29,10 +29,11 @@ pub enum CommandId {
     VerifyChecksums,
     RestoreFromBin,
     UninstallPrograms,
+    OpenPlaces,
 }
 
 impl CommandId {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::StartScan,
         Self::StopScan,
         Self::RefreshScan,
@@ -50,6 +51,7 @@ impl CommandId {
         Self::VerifyChecksums,
         Self::RestoreFromBin,
         Self::UninstallPrograms,
+        Self::OpenPlaces,
     ];
 
     pub const fn definition(self) -> CommandDefinition {
@@ -122,6 +124,11 @@ impl CommandId {
                     "store app",
                     "apps",
                 ],
+            ),
+            Self::OpenPlaces => (
+                "Open Places",
+                "Files",
+                &["bookmarks", "recent folders", "favorites"],
             ),
         };
         CommandDefinition {

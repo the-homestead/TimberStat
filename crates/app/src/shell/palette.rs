@@ -267,6 +267,9 @@ impl Shell {
             CommandId::VerifyChecksums => self.verify_manifest_prompt(cx),
             CommandId::RestoreFromBin => self.open_restore(cx),
             CommandId::UninstallPrograms => self.open_uninstall(cx),
+            CommandId::OpenPlaces => {
+                self.open_places(window, cx);
+            }
         }
     }
 }

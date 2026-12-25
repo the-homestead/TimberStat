@@ -309,8 +309,10 @@ fn dialogs_and_overlays_draw(cx: &mut TestAppContext) {
 
     with_window(cx, window, &shell, |s, w, cx| s.open_command_palette(w, cx));
     close_dialogs(cx, window);
-    with_window(cx, window, &shell, |s, _, cx| s.toggle_places(cx));
-    with_window(cx, window, &shell, |s, _, cx| s.toggle_places(cx));
+    with_window(cx, window, &shell, |s, w, cx| {
+        s.open_places(w, cx);
+    });
+    close_dialogs(cx, window);
     with_window(cx, window, &shell, |s, _, cx| s.toggle_searches_menu(cx));
     with_window(cx, window, &shell, |s, _, cx| s.toggle_searches_menu(cx));
     use super::settings::{

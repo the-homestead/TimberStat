@@ -28,7 +28,6 @@ pub struct NavigationUi {
     forward: Vec<NodeId>,
     pub(super) bookmarks: Vec<PathBuf>,
     pub(super) recent: Vec<PathBuf>,
-    pub(super) places_open: bool,
 }
 
 impl NavigationUi {
@@ -323,18 +322,47 @@ impl Shell {
         if let Some(path) = self.path_of_node(node)
             && !self.nav.bookmarks.contains(&path)
         {
-            self.nav.bookmarks.push(path);
-            self.store_places();
+            self.toggle_bookmark(&path, cx);
         }
         cx.notify();
     }
 
-    pub(super) fn remove_bookmark(&mut self, index: usize, cx: &mut Context<Self>) {
-        if index < self.nav.bookmarks.len() {
-            self.nav.bookmarks.remove(index);
-            self.store_places();
-            cx.notify();
+    /// Adds a bookmark, or removes it when the folder has one. Returns true when it was added.
+    pub(super) fn toggle_bookmark(&mut self, path: &Path, cx: &mut Context<Self>) -> bool {
+        let before = self.nav.bookmarks.len();
+        self.nav.bookmarks.retain(|old| old != path);
+        let added = self.nav.bookmarks.len() == before;
+        if added {
+            self.nav.bookmarks.push(path.to_path_buf());
         }
+        self.store_places();
+        cx.notify();
+        added
+    }
+
+    /// Forgets one bookmark and returns its folder.
+    pub(super) fn remove_bookmark(
+        &mut self,
+        index: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<PathBuf> {
+        let removed =
+            (index < self.nav.bookmarks.len()).then(|| self.nav.bookmarks.remove(index))?;
+        self.store_places();
+        cx.notify();
+        Some(removed)
+    }
+
+    /// Forgets one recent folder and returns it.
+    pub(super) fn remove_recent(
+        &mut self,
+        index: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<PathBuf> {
+        let removed = (index < self.nav.recent.len()).then(|| self.nav.recent.remove(index))?;
+        self.store_places();
+        cx.notify();
+        Some(removed)
     }
 
     /// Notes a folder that was just scanned at the front of Recent.
@@ -346,14 +374,8 @@ impl Shell {
         self.store_places();
     }
 
-    pub(super) fn toggle_places(&mut self, cx: &mut Context<Self>) {
-        self.nav.places_open = !self.nav.places_open;
-        cx.notify();
-    }
-
     /// Scans a bookmarked or recent folder. A folder that no longer exists says so.
     pub(super) fn open_place(&mut self, path: PathBuf, cx: &mut Context<Self>) {
-        self.nav.places_open = false;
         if !path.is_dir() {
             self.view_note = Some(format!(
                 "{} is not a folder on this computer now.",
@@ -377,111 +399,4 @@ impl Shell {
             Err(error) => tracing::error!(%error, "places changed but no config path is available"),
         }
     }
-}
-
-/// The Places dialog: bookmarks and recently scanned folders. A click scans that folder.
-pub(super) fn places_overlay(
-    shell: &Shell,
-    p: super::widgets::Palette,
-    handle: Entity<Shell>,
-) -> Option<Div> {
-    use gpui_kit::component::{
-        button::{Button, ButtonVariants},
-        tag::Tag,
-        *,
-    };
-    if !shell.nav.places_open {
-        return None;
-    }
-    let busy = shell.is_busy();
-    let row = |id: (&'static str, usize), path: &PathBuf, handle: Entity<Shell>| {
-        let target = path.clone();
-        div()
-            .id(id)
-            .px_2()
-            .py_1()
-            .rounded(p.radius_sm)
-            .text_sm()
-            .truncate()
-            .cursor_pointer()
-            .hover(|style| style.bg(p.background))
-            .child(path.display().to_string())
-            .on_click(move |_, _, cx| {
-                let target = target.clone();
-                handle.update(cx, |shell, cx| shell.open_place(target, cx))
-            })
-    };
-    let mut body = div().v_flex().gap_2();
-    if busy {
-        body = body.child(
-            div()
-                .text_sm()
-                .text_color(p.warning)
-                .child("A scan or file operation is running. Places open once it ends."),
-        );
-    }
-    body = body.child(div().font_weight(FontWeight::SEMIBOLD).child("Bookmarks"));
-    if shell.nav.bookmarks.is_empty() {
-        body = body.child(
-            div()
-                .text_sm()
-                .text_color(p.muted_foreground)
-                .child("Right-click a folder and choose Bookmark folder."),
-        );
-    }
-    for (index, path) in shell.nav.bookmarks.iter().enumerate() {
-        let remove = handle.clone();
-        body = body.child(
-            div()
-                .h_flex()
-                .gap_2()
-                .items_center()
-                .child(div().flex_1().min_w_0().child(row(
-                    ("place-bookmark", index),
-                    path,
-                    handle.clone(),
-                )))
-                .child(
-                    Button::new(("place-bookmark-remove", index))
-                        .xsmall()
-                        .ghost()
-                        .label("Remove")
-                        .on_click(move |_, _, cx| {
-                            remove.update(cx, |shell, cx| shell.remove_bookmark(index, cx))
-                        }),
-                ),
-        );
-    }
-    body = body.child(
-        div()
-            .pt_2()
-            .font_weight(FontWeight::SEMIBOLD)
-            .child("Recent"),
-    );
-    if shell.nav.recent.is_empty() {
-        body = body.child(
-            div()
-                .text_sm()
-                .text_color(p.muted_foreground)
-                .child("No folders scanned yet."),
-        );
-    }
-    for (index, path) in shell.nav.recent.iter().enumerate() {
-        body = body.child(row(("place-recent", index), path, handle.clone()));
-    }
-    let close = handle;
-    body = body.child(
-        div().h_flex().justify_end().child(
-            Button::new("places-close")
-                .outline()
-                .label("Close")
-                .on_click(move |_, _, cx| close.update(cx, |shell, cx| shell.toggle_places(cx))),
-        ),
-    );
-    Some(super::fileops_ui::dialog_frame(
-        "Places",
-        Tag::secondary().child("Ctrl+B"),
-        body,
-        p,
-    ))
 }

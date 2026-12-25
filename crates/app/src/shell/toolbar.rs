@@ -1,11 +1,12 @@
 //! The toolbar under the menu row. Three zones on one 44 px line:
-//! - left: the app mark, the drive picker and the scan mode
+//! - left: the app mark, the drive picker and Places
 //! - center: the query field, with its errors in a popover under it so the bar never grows
 //! - right: the size basis
 //!
 //! Drives, modes and sizes are segmented groups, so the active choice reads at a glance. Layout,
 //! theme, settings and every other action live in the menu row above.
 
+use gpui_kit::assets::IconName as Glyph;
 use gpui_kit::component::{
     IconName,
     button::{Button, ButtonGroup, ButtonVariants},
@@ -15,7 +16,7 @@ use gpui_kit::component::{
 use gpui_kit::*;
 
 use super::scanning::drive_letter;
-use super::{Shell, widgets::*};
+use super::{Shell, menubar::OpenPlaces, widgets::*};
 use crate::{explore, explore::Basis, platform, search::Query};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
 use timberstat_core::scan_mode::ScanModeChoice;
@@ -37,6 +38,7 @@ pub(super) fn bar(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
         .bg(p.surface)
         .child(brand(p))
         .child(drives(shell, handle.clone()))
+        .child(places())
         .child(divider(p))
         .child(
             div()
@@ -62,6 +64,23 @@ fn brand(p: Palette) -> Div {
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(timberstat_core::config::APP_NAME),
         )
+}
+
+/// Opens Places. It sends the menu's action, so the tooltip shows the key it is bound to.
+fn places() -> Div {
+    div().flex_shrink_0().child(
+        Button::new("open-places")
+            .ghost()
+            .small()
+            .icon(Glyph::Bookmark)
+            .label("Places")
+            .tooltip_with_action(
+                "Bookmarks and recent folders",
+                &OpenPlaces,
+                Some(super::keymap::ROOT_CONTEXT),
+            )
+            .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenPlaces), cx)),
+    )
 }
 
 fn divider(p: Palette) -> Div {
