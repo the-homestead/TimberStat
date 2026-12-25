@@ -43,6 +43,7 @@ const CORNER: f32 = 22.0;
 pub(super) enum Target {
     Drives,
     Places,
+    Uninstall,
     /// The whole widget area. It stands in for a widget that is not shown.
     Widgets,
     Tree,
@@ -59,7 +60,7 @@ struct Step {
     keys: &'static [(&'static str, &'static str)],
 }
 
-const STEPS: [Step; 6] = [
+const STEPS: &[Step] = &[
     Step {
         target: Target::Drives,
         title: "Start with a scan",
@@ -92,6 +93,13 @@ const STEPS: [Step; 6] = [
         target: Target::Workspaces,
         title: "Switch workspaces",
         text: "A workspace is a set of widgets for one job, such as finding duplicates. Switch here in the status bar. Move or resize widgets as you like, then save the result as your own layout.",
+        keys: &[],
+    },
+    #[cfg(windows)]
+    Step {
+        target: Target::Uninstall,
+        title: "Uninstall programs",
+        text: "Remove a program here, then look for the files and settings it left behind. You see the list first and choose what goes.",
         keys: &[],
     },
     Step {
@@ -323,7 +331,7 @@ pub(super) fn anchor(shell: &Shell, target: Target) -> Option<Canvas<()>> {
     let inset = match target {
         Target::Widgets => px(6.),
         Target::Menus | Target::Tree | Target::Treemap => px(0.),
-        Target::Drives | Target::Places | Target::Workspaces => px(-3.),
+        Target::Drives | Target::Places | Target::Uninstall | Target::Workspaces => px(-3.),
     };
     Some(
         canvas(

@@ -99,6 +99,28 @@ pub(super) fn no_tree(kind: WidgetKind, scanning: bool) -> Div {
     centerd(empty(icon, title, description))
 }
 
+/// The folder tree before the first scan. It is the tallest panel of the start screen, so it also
+/// offers the one tool that needs no scan.
+pub(super) fn no_folders(shell: &Shell, handle: Entity<Shell>) -> Div {
+    if shell.is_scanning() || !crate::platform::UNINSTALL_AVAILABLE {
+        return no_tree(WidgetKind::Tree, shell.is_scanning());
+    }
+    let uninstall = Button::new("empty-uninstall")
+        .outline()
+        .icon(Glyph::PackageX)
+        .label("Uninstall programs")
+        .disabled(shell.is_busy())
+        .on_click(move |_, _, cx| handle.update(cx, |shell, cx| shell.open_uninstall(cx)));
+    centerd(
+        empty(
+            Glyph::FolderTree,
+            "No folder tree yet",
+            "Scan a drive to fill this in. To free up space without a scan, uninstall programs you no longer use.",
+        )
+        .content(EmptyContent::new().child(uninstall)),
+    )
+}
+
 /// The workspace with every widget closed.
 pub(super) fn no_widgets(handle: Entity<Shell>) -> Div {
     let reset = Button::new("empty-reset-layout")

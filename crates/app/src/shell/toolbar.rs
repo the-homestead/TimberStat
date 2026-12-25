@@ -1,5 +1,5 @@
 //! The toolbar under the menu row. Three zones on one 44 px line:
-//! - left: the app mark, the drive picker and Places
+//! - left: the app mark, the drive picker, Places and Uninstall
 //! - center: the query field, with its errors in a popover under it so the bar never grows
 //! - right: the size basis
 //!
@@ -13,10 +13,16 @@ use gpui_kit::component::{
     input::Input,
     *,
 };
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::scanning::drive_letter;
-use super::{Shell, menubar::OpenPlaces, tour, widgets::*};
+use super::{
+    Shell,
+    menubar::{OpenPlaces, UninstallPrograms},
+    tour,
+    widgets::*,
+};
 use crate::{explore, explore::Basis, platform, search::Query};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
 use timberstat_core::scan_mode::ScanModeChoice;
@@ -24,8 +30,13 @@ use timberstat_core::scan_mode::ScanModeChoice;
 /// Height of the bar in pixels. The menu row sits above it; overlays open under both.
 pub(super) const BAR_PX: f32 = 44.0;
 
+/// Below this width, in rem, Places and Uninstall show only their icons, so the search field
+/// keeps its room.
+const COMPACT_REM: f32 = 62.0;
+
 /// The whole bar.
-pub(super) fn bar(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
+pub(super) fn bar(shell: &Shell, p: Palette, handle: Entity<Shell>, window: &Window) -> Div {
+    let compact = window.viewport_size().width < window.rem_size() * COMPACT_REM;
     div()
         .h(px(BAR_PX))
         .flex_shrink_0()
@@ -42,7 +53,16 @@ pub(super) fn bar(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
                 .relative()
                 .children(tour::anchor(shell, tour::Target::Drives)),
         )
-        .child(places(shell))
+        .child(
+            div()
+                .h_flex()
+                .flex_shrink_0()
+                .gap_1()
+                .child(places(shell, compact))
+                .when(platform::UNINSTALL_AVAILABLE, |group| {
+                    group.child(uninstall(shell, compact))
+                }),
+        )
         .child(divider(p))
         .child(
             div()
@@ -71,7 +91,7 @@ fn brand(p: Palette) -> Div {
 }
 
 /// Opens Places. It sends the menu's action, so the tooltip shows the key it is bound to.
-fn places(shell: &Shell) -> Div {
+fn places(shell: &Shell, compact: bool) -> Div {
     div()
         .relative()
         .flex_shrink_0()
@@ -80,7 +100,8 @@ fn places(shell: &Shell) -> Div {
                 .ghost()
                 .small()
                 .icon(Glyph::Bookmark)
-                .label("Places")
+                .when(!compact, |button| button.label("Places"))
+                .accessibility_label("Places")
                 .tooltip_with_action(
                     "Bookmarks and recent folders",
                     &OpenPlaces,
@@ -89,6 +110,25 @@ fn places(shell: &Shell) -> Div {
                 .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenPlaces), cx)),
         )
         .children(tour::anchor(shell, tour::Target::Places))
+}
+
+/// Opens the uninstaller. Off while something else runs, as the menu item is.
+fn uninstall(shell: &Shell, compact: bool) -> Div {
+    div()
+        .relative()
+        .flex_shrink_0()
+        .child(
+            Button::new("open-uninstall")
+                .ghost()
+                .small()
+                .icon(Glyph::PackageX)
+                .when(!compact, |button| button.label("Uninstall"))
+                .accessibility_label("Uninstall programs")
+                .tooltip("Uninstall programs and find what they leave behind")
+                .disabled(shell.is_busy())
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(UninstallPrograms), cx)),
+        )
+        .children(tour::anchor(shell, tour::Target::Uninstall))
 }
 
 fn divider(p: Palette) -> Div {

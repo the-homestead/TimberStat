@@ -77,7 +77,7 @@ fn every_step_points_somewhere_else_and_names_real_shortcuts() {
         .collect();
     assert_eq!(targets.len(), STEPS.len());
     let commands = keymap::commands();
-    for step in &STEPS {
+    for step in STEPS {
         for (_, id) in step.keys {
             assert!(commands.iter().any(|command| command.id == *id), "{id}");
         }
@@ -113,6 +113,61 @@ fn the_callout_follows_every_step(cx: &mut TestAppContext) {
     }
     seen.dedup();
     assert_eq!(seen.len(), STEPS.len(), "each step has its own place");
+}
+
+/// The step rings the toolbar button, and that button opens the uninstaller.
+#[cfg(windows)]
+#[gpui_kit::test]
+fn the_uninstall_step_rings_the_button_that_opens_it(cx: &mut TestAppContext) {
+    use super::Target;
+    use gpui_kit::{
+        AppContext as _, InputEvent, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, point,
+        px,
+    };
+    let (shell, window) = started(cx);
+    let at = STEPS
+        .iter()
+        .position(|step| step.target == Target::Uninstall)
+        .unwrap();
+    for _ in 0..at {
+        press(cx, window, "right");
+    }
+    let [x, y, w, h] = cx.read(|cx| {
+        let tour = shell.read(cx).tour.as_ref().unwrap();
+        tour.motion.borrow().part.unwrap().1
+    });
+    press(cx, window, "escape");
+    let position = point(px((x + w / 2.0) as f32), px((y + h / 2.0) as f32));
+    cx.update_window(window, |_, window, cx| {
+        for event in [
+            MouseDownEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            }
+            .to_platform_input(),
+            MouseUpEvent {
+                button: MouseButton::Left,
+                position,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+            }
+            .to_platform_input(),
+        ] {
+            window.dispatch_event(event, cx);
+        }
+    })
+    .unwrap();
+    cx.read(|cx| {
+        assert!(shell.read(cx).tools.is_open());
+        assert!(
+            shell.read(cx).is_busy(),
+            "the button is off while it is open"
+        );
+    });
+    with_window(cx, window, &shell, |s, _, cx| s.close_tool(cx));
 }
 
 const VIEW: (f64, f64) = (1400.0, 900.0);

@@ -55,7 +55,7 @@ impl Render for Shell {
             .bg(p.background)
             .text_color(p.foreground)
             .child(menubar::title_bar(self, cx))
-            .child(toolbar::bar(self, p, handle.clone()))
+            .child(toolbar::bar(self, p, handle.clone(), window))
             .child(
                 div()
                     .relative()

@@ -152,7 +152,7 @@ pub(super) fn body(
 /// totals, and how many items in the scan match the search.
 fn tree(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
     let (Some(files), Some(state)) = (shell.tree.clone(), shell.tree_state.clone()) else {
-        return empty_state::no_tree(WidgetKind::Tree, shell.is_scanning());
+        return empty_state::no_folders(shell, handle);
     };
     let count = shell.query.is_active().then(|| shell.query.match_count());
     let room = room(shell, WidgetKind::Tree);

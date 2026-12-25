@@ -8,6 +8,10 @@
 /// NTFS volume, Windows administrator approval and the Windows helper, so it is Windows only.
 pub use timberstat_engine::FAST_NTFS_AVAILABLE;
 
+/// Whether installed programs can be listed and uninstalled. The list comes from the Windows
+/// registry and the Microsoft Store, so it is Windows only.
+pub const UNINSTALL_AVAILABLE: bool = cfg!(windows);
+
 /// Tooltip for the Fast NTFS control when it is not available.
 pub const FAST_NTFS_UNAVAILABLE: &str = "Fast NTFS reads the Windows NTFS file table. It is not available on this system. Walk works everywhere.";
 
