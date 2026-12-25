@@ -60,6 +60,8 @@ workspace = true
 product-name = "TimberStat"
 identifier = "com.the-homestead.timberstat"
 publisher = "The Homestead"
+# Same as COPYRIGHT in build.rs.
+copyright = "Copyright (C) 2026 The Homestead"
 description = "Disk usage analyzer and file manager"
 homepage = "https://github.com/the-homestead/TimberStat"
 category = "Utility"
@@ -74,6 +76,8 @@ icons = ["../../assets/favicon.ico", "../../assets/icons/*.png"]
 # Per-user install: no administrator prompt, Start menu entry and uninstaller.
 installer-mode = "currentUser"
 installer-icon = "../../assets/favicon.ico"
+# cargo-packager fills in every file detail of the installer but the company.
+preinstall-section = 'VIAddVersionKey "CompanyName" "The Homestead"'
 
 [package.metadata.packager.deb]
 # GPUI's runtime libraries (the -dev packages CI installs to build it).
