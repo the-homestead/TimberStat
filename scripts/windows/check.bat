@@ -2,6 +2,12 @@
 rem Runs the checks that CI runs. Stops at the first one that fails.
 setlocal
 cd /d "%~dp0..\.." || exit /b 1
+rem The archive tests run gzip. Git for Windows has one, but does not put it on PATH.
+where gzip >nul 2>nul || for /f "delims=" %%G in ('git --exec-path') do set "PATH=%PATH%;%%~fG\..\..\..\usr\bin"
+where gzip >nul 2>nul || (
+    echo gzip is missing, and the archive tests need it. It comes with Git for Windows.
+    exit /b 1
+)
 
 echo == Formatting
 cargo fmt --all -- --check || (
