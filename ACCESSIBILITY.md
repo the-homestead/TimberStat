@@ -37,6 +37,10 @@ without a keyboard path, a focus state and a label is not finished.
 - **Toolbar:** Places and Uninstall are buttons. In a narrow window they show only an icon and
   keep their names for screen readers. Uninstall is only there on Windows, and is also on the
   start screen, in the File menu and in the command palette.
+- **Uninstall programs:** opens with the search box focused. The program list is one tab stop: Up,
+  Down, Page Up, Page Down, Home and End choose a program, and its label reads the name, size and
+  install date. Enter moves on to the buttons for that program and never removes anything by
+  itself. The column titles are buttons that sort the list.
 - **Workspaces:** every workspace in the dialog is a button, built-in ones first, then your own.
   The **...** button after one of your own renames or deletes it. Enter in the name field saves.
 - **Largest files:** the list is one tab stop. Up, Down, Page Up, Page Down, Home and End move
