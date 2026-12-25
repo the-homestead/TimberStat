@@ -65,8 +65,8 @@ pub struct ExportRow {
 impl ExportRow {
     pub(crate) fn csv_fields(&self) -> Vec<String> {
         vec![
-            self.path.clone(),
-            self.name.clone(),
+            text_cell(&self.path),
+            text_cell(&self.name),
             self.kind.as_str().to_owned(),
             self.logical_size.to_string(),
             optional_number(self.allocated_size),
@@ -74,6 +74,16 @@ impl ExportRow {
             self.depth.to_string(),
             optional_number(self.hard_link_count),
         ]
+    }
+}
+
+/// A file name as CSV text. Spreadsheets run a cell that starts with one of these characters as
+/// a formula, and anyone can choose a file's name, so such a cell gets a leading apostrophe.
+fn text_cell(value: &str) -> String {
+    if value.starts_with(['=', '+', '-', '@', '\t', '\r', '\n']) {
+        format!("'{value}")
+    } else {
+        value.to_owned()
     }
 }
 

@@ -41,6 +41,23 @@ fn escapes_comma_quote_crlf_and_lf() {
 }
 
 #[test]
+fn names_that_read_as_formulas_are_marked_as_text() {
+    let names = ["=1+1.txt", "+a", "-b", "@c", "\td", "plain=.txt"];
+    let mut tree = tree_with_files(&names);
+    let mut old = file("old.txt", 1);
+    old.metadata.modified_unix_secs = Some(-5);
+    tree.add_child(tree.root(), old).unwrap();
+
+    let rows = parse_csv(&scan_to_csv(&tree).unwrap());
+    for (index, name) in names[..5].iter().enumerate() {
+        assert_eq!(rows[index + 2][1], format!("'{name}"));
+    }
+    assert_eq!(rows[7][1], "plain=.txt");
+    // Numbers stay numbers.
+    assert_eq!(rows[8][5], "-5");
+}
+
+#[test]
 fn unicode_and_windows_long_paths_round_trip() {
     let root_name = format!(r"\\?\C:\{}\root", "目".repeat(100));
     let long_name = format!("{}-naïve-😀.txt", "長".repeat(140));
