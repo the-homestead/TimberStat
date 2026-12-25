@@ -85,6 +85,7 @@ pub fn apply_theme(
     // Scrollbars stay visible, so a list that holds more than it shows says so. Through
     // `set_scrollbar_mode`, so the base theme the scrollbars read is updated too.
     Theme::set_scrollbar_mode(ScrollbarMode::Always, cx);
+    apply_status_text(cx);
 }
 
 /// Applies `preference` with the palette and accent already in force, and saves it.
@@ -339,6 +340,27 @@ fn apply_accent(parts: (u8, u8, u8), keep_ring: bool, cx: &mut App) {
         if !keep_ring {
             colors.ring = accent;
         }
+    });
+}
+
+/// Black or white text on the status colors, whichever reads better. The kit's own text colors
+/// for them are tints of the same hue, which cannot be read on a filled tag.
+fn apply_status_text(cx: &mut App) {
+    fn text_on(fill: Hsla) -> Hsla {
+        let fill = gpui_kit::Rgba::from(fill);
+        let byte = |part: f32| (part * 255.0).round() as u8;
+        if relative_luminance(byte(fill.r), byte(fill.g), byte(fill.b)) > 0.45 {
+            rgb(0x000000).into()
+        } else {
+            rgb(0xffffff).into()
+        }
+    }
+    Theme::update(cx, |theme| {
+        let colors = &mut theme.colors;
+        colors.success_foreground = text_on(colors.success);
+        colors.warning_foreground = text_on(colors.warning);
+        colors.danger_foreground = text_on(colors.danger);
+        colors.info_foreground = text_on(colors.info);
     });
 }
 

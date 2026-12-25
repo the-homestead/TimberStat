@@ -76,3 +76,38 @@ fn the_selection_is_remembered_for_the_picker(cx: &mut TestAppContext) {
         assert_eq!(current.radius, Some(16));
     });
 }
+
+/// Tags fill with the status color, so their text has to stand out from it in every theme.
+#[gpui_kit::test]
+fn status_text_stands_out_from_its_fill(cx: &mut TestAppContext) {
+    cx.update(gpui_kit::init);
+    let ghibli = ThemeSelection {
+        family: Some("ghibli".into()),
+        ..ThemeSelection::default()
+    };
+    for selection in [ThemeSelection::default(), ghibli] {
+        for preference in [
+            ThemePreference::Light,
+            ThemePreference::Dark,
+            ThemePreference::HighContrast,
+        ] {
+            cx.update(|cx| apply_theme(preference, &selection, None, cx));
+            cx.read(|cx| {
+                let colors = &cx.theme().colors;
+                for (fill, text) in [
+                    (colors.success, colors.success_foreground),
+                    (colors.warning, colors.warning_foreground),
+                    (colors.danger, colors.danger_foreground),
+                    (colors.info, colors.info_foreground),
+                ] {
+                    let light = |color| {
+                        let c = gpui_kit::Rgba::from(color);
+                        0.299 * c.r + 0.587 * c.g + 0.114 * c.b
+                    };
+                    let apart: f32 = light(fill) - light(text);
+                    assert!(apart.abs() > 0.4, "{preference:?}: {fill:?} {text:?}");
+                }
+            });
+        }
+    }
+}
