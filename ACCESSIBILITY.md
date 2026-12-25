@@ -31,6 +31,13 @@ without a keyboard path, a focus state and a label is not finished.
 - **Treemap:** Tab reaches the treemap board. Arrow keys then move between its items, Enter
   enters a folder or selects a file, Space selects, and Backspace goes back up.
 - **Sunburst:** the disc itself is not focusable. Its legend rows are, and are the keyboard path.
+- **Places** (`Ctrl+B`): opens with the first folder focused. Up, Down, Home and End move between
+  folders, Enter scans one, and Tab reaches the bookmark and remove buttons beside it. Esc or
+  `Ctrl+B` closes it.
+- **Workspaces:** every workspace in the dialog is a button, built-in ones first, then your own.
+  The **...** button after one of your own renames or deletes it. Enter in the name field saves.
+- **Tour:** Enter or Right goes on, Left goes back, and Esc skips the rest. It opens by itself
+  once, on the first start. Help > Take the tour opens it again.
 - **Marking items:** Ctrl+click marks several items; the `x` key marks the focused item.
 - **Delete permanently:** you type to confirm, so the confirmation can be completed by keyboard.
 - **Back and forward:** Alt+Left and Alt+Right.
@@ -49,6 +56,10 @@ report it using the accessibility issue template.
   50% of C:\Games."
 - **Settings** lists every page, group and setting by its title, with its description. The
   settings use gpui-kit's setting controls. Their accessible names have not been audited yet.
+- **Places** rows read the folder's name, its path, and "not found" when it is gone. Bookmarking
+  or removing a folder is announced.
+- **Workspaces** rows read the name, what it is for, and whether it is the active one.
+- **The tour** announces each step: its number, title, text and any shortcuts.
 - **Progress bars** for scanning, transfers, deletes, renames and duplicate searches carry a label,
   such as "Deleting selected entries".
 - **Color-by-kind legend** rows are plain text, such as "Caches" or "Build output (reclaimable)",
@@ -154,6 +165,10 @@ reader speaks them. The manual test script covers that.
 - **Color settings** (`crates/core/src/config_a11y_tests.rs`): saved colors round-trip through
   `config.json`, a kind color is normalized to `#rrggbb`, bad text is refused, and an empty
   field restores the default.
+- **Places** (`crates/app/src/shell/places_tests.rs`): moving by keyboard, Enter, Esc, what a row
+  says, and where focus goes after a row is removed.
+- **Tour** (`crates/app/src/shell/tour_tests.rs`): every step by keyboard, skipping from each step,
+  and starting again.
 - **Kinds** (`crates/app/src/kinds.rs`): every kind has a unique id that round-trips.
 - **Settings pages** (`crates/app/src/shell/render_tests.rs`): every Settings page opens, including
   Treemap colors.
