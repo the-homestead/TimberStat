@@ -39,8 +39,13 @@ describe what that means for each feature.
 - **What it reads.** File-table metadata only: names, sizes, timestamps and link counts, for any
   drive letter. It does not read file contents. The `timberstat-ntfs` crate has no `unsafe` code and
   reads boot-sector and MFT records only.
-- **What it accepts.** Only drive volumes (`//./X:`). The result path must be a direct child of the
-  helper's folder. The helper writes only inside that folder.
+- **What it accepts.** A request is one small file holding a drive volume (`//./X:`) and a number.
+  It cannot name a path. The helper picks the result names itself.
+- **Where it writes.** Only new files, directly inside the run folder. Before anything else it
+  checks that the folder is a plain folder named like a run folder and holding only run files. It
+  then resolves the path once and keeps a file open inside, so the folder and its parents cannot be
+  renamed or swapped for a junction while it runs (`timberstat_diskprobe::helper_folder`). On exit it
+  removes the files it knows by name, never a whole folder tree.
 - **Lifetime.** The helper exits 30 seconds after the app stops refreshing its `alive` file.
 - **Same-user read exposure.** One consent grants every process running as the same user a way to
   ask the helper for a listing of any drive, for as long as the helper stays up. Requests,
@@ -49,47 +54,71 @@ describe what that means for each feature.
   volume, including other users' folders. The app deletes result files after a normal read, but a
   crash can leave them behind.
 - **What this does not allow.** Same-user code cannot read file contents through the helper and
-  cannot run code in the helper. It also cannot change files on the volume through it.
+  cannot run code in the helper. It also cannot create, change or delete files outside the run folder
+  through it.
 
-Open items for this surface are tracked as F-01 to F-04 in the review record.
+### Elevated removal helper
+
+- **What it does.** Force Removal starts an elevated copy (`--registry-helper`) when the normal user
+  may not delete an item. Each run has its own Windows consent prompt and ends when its list is done.
+- **What it accepts.** Registry keys, registry values and paths, as command-line arguments. It checks
+  every item again against the same protected-location rules as the app
+  (`crates/uninstall/src/safety.rs`, `check_registry_key`). Files go to the Recycle Bin, and registry
+  items are exported to the backup folder first.
+- **Where it writes.** Only new files in the backup folder, which it holds open in the same way as the
+  Fast-scan helper. It deletes nothing when it cannot create its result file.
+- **What this does not stop.** The consent prompt names TimberStat, not the items. Another program of
+  the same user could start this helper with a list of its own, and an approved prompt would remove
+  those items if the rules allow them. Decline a prompt you did not ask for.
 
 ### Unsafe code
 
 - Only `timberstat-diskprobe` may use `unsafe`. Its `Cargo.toml` sets `unsafe_code = "allow"`. Every
   other crate that inherits the workspace lints has `unsafe_code = "forbid"`.
-- The crate has 15 `unsafe` blocks across three files:
-  - `elevate.rs` (5): `ShellExecuteExW`, `WaitForSingleObject`, `CloseHandle`, `GetLastError`.
-  - `lib.rs` (4): `GetDiskFreeSpaceExW`, `CreateFileW` with zero access, the seek-penalty
-    `DeviceIoControl`, `CloseHandle`.
-  - `file_facts.rs` (6): `CreateFileW` with `FILE_READ_ATTRIBUTES` only, `GetFileInformationByHandle`,
-    `GetCompressedFileSizeW`, `GetLastError`, `CloseHandle`, and one `zeroed()`.
-- Every volume or file opened by this crate is opened without write access. The only device control
-  used is the read-only `IOCTL_STORAGE_QUERY_PROPERTY`. No write, FSCTL or set-information call exists
-  in the crate.
+- The crate has 40 `unsafe` blocks across six files:
+  - `icon.rs` (13): reads a file type's icon through the shell and GDI.
+  - `dir_list.rs` (6): opens a folder for listing and reads its entries.
+  - `process.rs` (6): lists running processes and their program paths.
+  - `usn.rs` (6): reads the NTFS change journal.
+  - `elevate.rs` (5): starts the elevated helper and waits for it.
+  - `lib.rs` (4): drive free space and the seek-penalty query.
+- No file or volume is opened with write access in these blocks. The device controls used only read:
+  `IOCTL_STORAGE_QUERY_PROPERTY`, `FSCTL_QUERY_USN_JOURNAL` and `FSCTL_READ_USN_JOURNAL`.
 - Changes to this crate need a reviewer who reads each `unsafe` block against its `SAFETY:` comment.
 
 ### Archive handlers
 
-- **Current status.** `timberstat-archive` is a library crate. No other crate in this workspace
-  depends on it, so the shipped app does not run archive handlers yet. The points below apply before
-  archive features are wired in.
+- **Where it is used.** The app and `timberstat-cli` list, test, extract, create and add to archives.
 - **How it runs tools.** Archive work calls external programs (7-Zip family, tar/bsdtar, unzip,
-  UnRAR) with an argument vector. No shell string is built.
-- **Path safety is delegated.** TimberStat does not validate archive entry paths before or after
-  extraction. The `UnsafeEntry` error variant exists but is never raised, and no traversal or
-  symlink tests exist. Safety depends on the external tool.
-- **Overwrite.** Extraction does not check that the destination is empty. 7-Zip is run with `-y`
-  and tar overwrites by default; unzip is run with `-n`.
+  UnRAR) with an argument vector. No shell string is built. File names that start with `-` or `@` are
+  passed so that a tool cannot read them as options or list files.
+- **Entry paths.** Before extracting, TimberStat lists the archive and refuses it when an entry is
+  absolute, has a drive prefix or climbs out with `..`. A listing too long to read whole is an error.
+  Entries that are links are not refused; handling them safely is left to the external tool.
+- **Overwrite.** Extraction stops and asks when a file is already there. Files are replaced only when
+  the user chooses that.
+- **Size.** There is no limit on how much an archive may unpack to. Stop ends the running tool.
 - **Handler discovery.** Detection runs candidate programs found on `PATH` with a version argument
   and treats a successful version probe as a valid handler.
-- **Required before wiring.** Entry validation (reject absolute, drive-prefixed and `..` paths and
-  link entries), no-overwrite by default, an empty destination, and malicious-archive fixtures in
-  tests. Tracked as F-06 to F-10.
+
+### Updates
+
+- The Windows app asks the GitHub API for the latest release, downloads over HTTPS from this
+  repository's release assets only, and limits the size and time of each download.
+- The installer must match `SHA256SUMS.txt`. That file comes from the same release, so it catches a
+  damaged download but not a release published by someone who took over the repository. Updates are
+  **not signed**.
+- Portable copies and copies under Program Files do not update themselves.
+
+### Builds
+
+- Workflow actions are pinned to commit hashes. Only the job that publishes a release can write to the
+  repository.
 
 ## Known limitations
 
-- The helper's binary identity is not checked before elevation (F-03). Signing status of current
-  builds has not been confirmed.
+- Builds are not code-signed, and the program's identity is not checked before it is started elevated.
+  Anything that can replace the TimberStat program file can have its own code approved at the prompt.
 - The helper runs only on Windows. Other platforms return no data for these calls.
-- Installing the app outside a user-writable folder is the main mitigation for F-03. It is not yet
-  enforced.
+- The setup program installs into the user's own profile, which that user's programs can write to. The
+  MSI installs under Program Files, which they cannot, so it is the safer choice.
