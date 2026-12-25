@@ -3,7 +3,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::app::{Hive, InstalledApp, fold, from_registry_fields, from_store_json};
+use crate::app::{Hive, InstalledApp, Source, fold, from_registry_fields, from_store_json};
 
 /// Registry values read from each Uninstall key. Anything else is ignored.
 const FIELDS: &[&str] = &[
@@ -24,8 +24,18 @@ const FIELDS: &[&str] = &[
 /// Every program the current user can see, sorted by name. Entries that appear under more than
 /// one key (a per-user and a per-machine install of the same version) are listed once.
 pub fn installed_apps() -> Vec<InstalledApp> {
-    let mut apps = registry_apps();
-    apps.extend(store_apps());
+    // Each PowerShell call takes a second or two, so they run side by side.
+    let mut apps = std::thread::scope(|scope| {
+        let store = scope.spawn(store_apps);
+        let titles = scope.spawn(start_menu_titles);
+        let mut apps = registry_apps();
+        let titles = titles.join().unwrap_or_default();
+        apps.extend(store.join().unwrap_or_default().into_iter().map(|mut app| {
+            app.store_title = package_family(&app).and_then(|family| titles.get(&family).cloned());
+            app
+        }));
+        apps
+    });
     apps.sort_by_key(|app| fold(&app.name));
     let mut seen = std::collections::HashSet::new();
     apps.retain(|app| seen.insert((fold(&app.name), fold(&app.version))));
@@ -102,6 +112,54 @@ fn store_apps() -> Vec<InstalledApp> {
         .collect()
 }
 
+/// Start menu names by package family, for families with exactly one entry there. With several,
+/// none of them names the package as a whole.
+fn start_menu_titles() -> BTreeMap<String, String> {
+    const SCRIPT: &str = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
+         Get-StartApps | Where-Object { $_.AppID -like '*!*' } \
+         | Select-Object Name,AppID | ConvertTo-Json -Compress";
+    crate::remove::powershell(SCRIPT)
+        .ok()
+        .and_then(|text| serde_json::from_str(text.trim().trim_start_matches('\u{feff}')).ok())
+        .map(|value| titles_by_family(&value))
+        .unwrap_or_default()
+}
+
+fn titles_by_family(value: &serde_json::Value) -> BTreeMap<String, String> {
+    let records = match value {
+        serde_json::Value::Array(items) => items.as_slice(),
+        single => std::slice::from_ref(single),
+    };
+    let mut found: BTreeMap<String, Option<String>> = BTreeMap::new();
+    for record in records {
+        let text = |field: &str| record.get(field).and_then(|value| value.as_str());
+        let (Some(name), Some((family, _))) = (
+            text("Name").map(str::trim).filter(|name| !name.is_empty()),
+            text("AppID").and_then(|id| id.split_once('!')),
+        ) else {
+            continue;
+        };
+        found
+            .entry(family.to_ascii_lowercase())
+            .and_modify(|title| *title = None)
+            .or_insert_with(|| Some(name.to_string()));
+    }
+    found
+        .into_iter()
+        .filter_map(|(family, title)| Some((family, title?)))
+        .collect()
+}
+
+/// `Name_1.0.0.0_x64__publisher` belongs to the family `name_publisher`.
+fn package_family(app: &InstalledApp) -> Option<String> {
+    let Source::StoreApp { package_full_name } = &app.source else {
+        return None;
+    };
+    let name = package_full_name.split('_').next()?;
+    let publisher = package_full_name.rsplit('_').next()?;
+    Some(format!("{name}_{publisher}").to_ascii_lowercase())
+}
+
 /// Store packages that Windows or other installed software depends on, or that people almost
 /// never want removed. Hidden from the list. Compared case-insensitively, by full package name.
 const KEPT_STORE_PACKAGES: &[&str] = &[
@@ -163,6 +221,23 @@ fn is_kept_store_package(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_family_takes_its_start_menu_name_only_when_there_is_one() {
+        let titles = titles_by_family(&serde_json::json!([
+            { "Name": "Media Player", "AppID": "Contoso.Zune_abc!App" },
+            { "Name": "Word", "AppID": "Contoso.Office_abc!Word" },
+            { "Name": "Excel", "AppID": "Contoso.Office_abc!Excel" },
+            { "Name": "Notepad", "AppID": "C:\\notepad.exe" },
+        ]));
+        assert_eq!(titles.len(), 1);
+        let app = from_store_json(&serde_json::json!({
+            "Name": "Contoso.Zune",
+            "PackageFullName": "Contoso.Zune_1.2.0.0_x64__abc",
+        }))
+        .unwrap();
+        assert_eq!(titles[&package_family(&app).unwrap()], "Media Player");
+    }
 
     #[test]
     fn the_list_is_sorted_by_name_and_has_no_repeats() {

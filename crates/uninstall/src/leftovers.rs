@@ -296,6 +296,7 @@ mod tests {
             icon_source: None,
             estimated_size_kib: None,
             install_date: None,
+            store_title: None,
             source: Source::StoreApp {
                 package_full_name: "x".to_string(),
             },

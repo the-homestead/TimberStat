@@ -36,13 +36,49 @@ pub struct InstalledApp {
     /// The executable whose shell icon represents the program (`DisplayIcon`, else the uninstaller).
     pub icon_source: Option<PathBuf>,
     pub estimated_size_kib: Option<u64>,
+    /// As the registry holds it, usually `20260131`. See [`InstalledApp::installed_on`].
     pub install_date: Option<String>,
+    /// The Start menu name of a Store app. `name` keeps the package name, which removal and
+    /// the hidden-package list go by.
+    pub store_title: Option<String>,
     pub source: Source,
 }
 
 impl InstalledApp {
     pub fn is_store_app(&self) -> bool {
         matches!(self.source, Source::StoreApp { .. })
+    }
+
+    /// The name to show. A Store app's own name is a package name, so its Start menu name is
+    /// used, or failing that the readable part of the package name.
+    pub fn title(&self) -> String {
+        if !self.is_store_app() {
+            return self.name.clone();
+        }
+        self.store_title
+            .clone()
+            .unwrap_or_else(|| readable_package_name(&self.name))
+    }
+
+    /// The install date as `2026-01-31`. `None` when it is absent or not year first: in a date
+    /// like `3/4/2026` the day and the month cannot be told apart.
+    pub fn installed_on(&self) -> Option<String> {
+        let text = self.install_date.as_deref()?.trim();
+        let digits: String = match text.len() {
+            8 => text.to_string(),
+            10 if text.split('-').map(str::len).eq([4, 2, 2]) => text.replace('-', ""),
+            _ => return None,
+        };
+        if !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        let (year, month, day) = (&digits[..4], &digits[4..6], &digits[6..]);
+        let within = |text: &str, low: u32, high: u32| {
+            text.parse::<u32>()
+                .is_ok_and(|number| (low..=high).contains(&number))
+        };
+        (within(year, 1980, 9999) && within(month, 1, 12) && within(day, 1, 31))
+            .then(|| format!("{year}-{month}-{day}"))
     }
 
     /// Why the vendor's uninstaller cannot run: the drive it was installed on is not connected,
@@ -55,6 +91,29 @@ impl InstalledApp {
             .or(self.quiet_uninstall_command.as_deref())?;
         missing_reason(&exe_of_command(command)?)
     }
+}
+
+/// `Contoso.PhotoEditor` becomes `Photo Editor`: the part after the publisher, split into words.
+/// A name whose last part says too little (`tool.cli`) is kept whole.
+fn readable_package_name(name: &str) -> String {
+    let part = name.rsplit('.').next().unwrap_or(name);
+    if part.chars().filter(|c| c.is_alphabetic()).count() < 4 {
+        return name.to_string();
+    }
+    let chars: Vec<char> = part.chars().collect();
+    let mut out = String::new();
+    for (at, &ch) in chars.iter().enumerate() {
+        if at > 0 && ch.is_uppercase() {
+            let after_lower = chars[at - 1].is_lowercase();
+            let ends_capitals = chars[at - 1].is_uppercase()
+                && chars.get(at + 1).is_some_and(|next| next.is_lowercase());
+            if after_lower || ends_capitals {
+                out.push(' ');
+            }
+        }
+        out.push(ch);
+    }
+    out
 }
 
 /// `None` when `path` exists; otherwise a sentence saying whether its drive or the file is gone.
@@ -142,6 +201,7 @@ pub fn from_registry_fields(
         icon_source,
         estimated_size_kib: get("EstimatedSize").and_then(|value| value.parse().ok()),
         install_date: get("InstallDate").map(str::to_string),
+        store_title: None,
         source: Source::Registry {
             hive,
             key: key.to_string(),
@@ -209,6 +269,7 @@ pub fn from_store_json(value: &serde_json::Value) -> Option<InstalledApp> {
         icon_source: None,
         estimated_size_kib: None,
         install_date: None,
+        store_title: None,
         source: Source::StoreApp { package_full_name },
     })
 }
@@ -226,6 +287,46 @@ mod tests {
 
     fn key() -> &'static str {
         r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{ABC}"
+    }
+
+    fn store(name: &str) -> InstalledApp {
+        let record = serde_json::json!({ "Name": name, "PackageFullName": format!("{name}_1") });
+        from_store_json(&record).unwrap()
+    }
+
+    #[test]
+    fn a_store_app_shows_its_start_menu_name_or_a_readable_package_name() {
+        for (package, title) in [
+            ("Contoso.RealtekAudioControl", "Realtek Audio Control"),
+            ("NVIDIACorp.NVIDIAControlPanel", "NVIDIA Control Panel"),
+            ("Contoso.Windows.DevHome", "Dev Home"),
+            ("Claude", "Claude"),
+            ("tool.cli", "tool.cli"),
+            ("Contoso.Runtime.1.8", "Contoso.Runtime.1.8"),
+        ] {
+            assert_eq!(store(package).title(), title);
+        }
+        let mut app = store("Contoso.ZuneMusic");
+        app.store_title = Some("Media Player".into());
+        assert_eq!(app.title(), "Media Player");
+        assert_eq!(
+            app.name, "Contoso.ZuneMusic",
+            "removal goes by the package name"
+        );
+    }
+
+    #[test]
+    fn install_dates_are_read_only_when_the_order_is_certain() {
+        let on = |date: &str| {
+            let mut app = store("Widget");
+            app.install_date = Some(date.into());
+            app.installed_on()
+        };
+        assert_eq!(on("20260131").as_deref(), Some("2026-01-31"));
+        assert_eq!(on("2026-01-31").as_deref(), Some("2026-01-31"));
+        for unclear in ["3/4/2026", "20261301", "1767225600", "", "2026年1月"] {
+            assert_eq!(on(unclear), None, "{unclear}");
+        }
     }
 
     #[test]
