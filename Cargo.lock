@@ -7243,6 +7243,7 @@ dependencies = [
  "timberstat-scan-comparison",
  "timberstat-scan-history",
  "timberstat-scanner",
+ "winreg",
 ]
 
 [[package]]

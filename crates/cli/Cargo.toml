@@ -27,6 +27,10 @@ serde.workspace = true
 serde_json.workspace = true
 signal-hook.workspace = true
 
+# Puts the CLI on the user's PATH (user_path.rs).
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+
 [dev-dependencies]
 tempfile.workspace = true
 

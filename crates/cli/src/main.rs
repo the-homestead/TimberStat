@@ -12,6 +12,8 @@ mod manifest_command;
 mod output;
 mod profile;
 mod scan_command;
+#[cfg(windows)]
+mod user_path;
 
 use std::process::ExitCode;
 use std::time::Instant;
@@ -49,6 +51,8 @@ fn run() -> CliResult<u8> {
             output::stdout(concat!("timberstat-cli ", env!("CARGO_PKG_VERSION"), "\n"))?;
             return Ok(error::EXIT_SUCCESS);
         }
+        #[cfg(windows)]
+        Command::UserPath(edit) => return user_path::run(edit),
         _ => {}
     }
 
@@ -73,6 +77,8 @@ fn run() -> CliResult<u8> {
         Command::Archive(command) => archive_command::run(&command, &cancellation),
         Command::Manifest(command) => manifest_command::run(&command, &cancellation),
         Command::Help | Command::Version => unreachable!("handled before signal setup"),
+        #[cfg(windows)]
+        Command::UserPath(_) => unreachable!("handled before signal setup"),
     };
     eprintln!(
         "{}",

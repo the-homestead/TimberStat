@@ -88,6 +88,9 @@ pub enum Command {
     },
     Archive(ArchiveCommand),
     Manifest(ManifestCommand),
+    /// Run by the Windows installer, so it is not in the help.
+    #[cfg(windows)]
+    UserPath(crate::user_path::PathEdit),
     Help,
     Version,
 }
@@ -109,6 +112,8 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> CliResult<Command> {
         Some("profile") => parse_profile(rest),
         Some("archive") => crate::archive_args::parse(rest).map(Command::Archive),
         Some("manifest") => crate::manifest_command::parse(rest).map(Command::Manifest),
+        #[cfg(windows)]
+        Some("path") => crate::user_path::parse(rest).map(Command::UserPath),
         Some(other) => Err(CliError::usage(format!("unknown command '{other}'"))),
         None => Err(CliError::usage("command must be valid Unicode")),
     }
