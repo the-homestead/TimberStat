@@ -54,6 +54,8 @@ Files built from now on also carry a GitHub build attestation:
   storage*. Change any of them, or save your own.
 - **Largest files.** The 1,000 biggest files under the open folder, at any depth, with folder,
   date and share. Order them by size or oldest first, and narrow them with the search.
+- **Highlight a file type.** Click one in Extensions and the charts dim everything else. Click it
+  again to go back.
 - **Logical or on-disk size.** Switch every view between file size and space actually
   allocated (on-disk sizes come from a Fast NTFS scan).
 - **Duplicates.** Groups files of equal size, compares a sample, then a BLAKE3 hash, then the
