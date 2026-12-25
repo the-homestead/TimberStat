@@ -7,7 +7,7 @@ use timberstat_filesystem::{EntryKind, NodeId};
 
 use super::{ContextMenu, Shell, rings};
 use crate::copy_text::{EntryFacts, metadata_text, relative_below_root};
-use crate::explore::Basis;
+use crate::explore::{Basis, allocated_of, bytes_of};
 
 impl Shell {
     /// A tree row was clicked: a folder becomes the focus of the graphs, a file is selected.
@@ -135,14 +135,15 @@ impl Shell {
     }
 
     fn entry_facts(&self, node: NodeId) -> Option<EntryFacts> {
-        let entry = self.tree.as_deref()?.node(node)?;
+        let tree = self.tree.as_deref()?;
+        let entry = tree.node(node)?;
         let meta = entry.metadata();
         Some(EntryFacts {
             name: entry.name().to_string_lossy().into_owned(),
             full_path: self.path_of_node(node)?.display().to_string(),
             kind: entry.kind(),
-            logical_size: entry.logical_size(),
-            physical_size: entry.physical_size(),
+            logical_size: bytes_of(tree, node, Basis::Logical),
+            physical_size: allocated_of(tree, node),
             modified_unix_secs: meta.modified_unix_secs,
             readonly: meta.readonly,
         })
