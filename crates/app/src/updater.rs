@@ -6,6 +6,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use semver::Version;
 use serde::Deserialize;
@@ -16,6 +17,12 @@ const DOWNLOAD_PREFIX: &str = "https://github.com/the-homestead/TimberStat/relea
 const SETUP_SUFFIX: &str = "-windows-x64-setup.exe";
 const SUMS_NAME: &str = "SHA256SUMS.txt";
 const USER_AGENT: &str = "TimberStat-updater";
+
+/// Largest `SHA256SUMS.txt` and installer accepted, and how long each request may take in all.
+const MAX_SUMS_BYTES: u64 = 1024 * 1024;
+const MAX_SETUP_BYTES: u64 = 512 * 1024 * 1024;
+const SHORT_REQUEST: Duration = Duration::from_secs(60);
+const SETUP_REQUEST: Duration = Duration::from_secs(30 * 60);
 
 /// A newer release the running build can install.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,6 +71,11 @@ pub fn offered_update(json: &str, current: &Version) -> Result<Option<Update>, S
         .iter()
         .find(|asset| asset.name == SUMS_NAME)
         .ok_or_else(|| "the release has no SHA256SUMS.txt".to_string())?;
+    // The name becomes a file name on this computer.
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+');
+    if !setup.name.chars().all(plain) {
+        return Err(format!("unexpected installer name: {}", setup.name));
+    }
     for url in [&setup.browser_download_url, &sums.browser_download_url] {
         if !url.starts_with(DOWNLOAD_PREFIX) {
             return Err(format!(
@@ -97,8 +109,8 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 
 /// Asks GitHub whether a newer stable release exists. Blocking: call it on a worker thread.
 pub fn check_latest(current: &Version) -> Result<Option<Update>, String> {
-    let json = ureq::get(LATEST_URL)
-        .set("User-Agent", USER_AGENT)
+    let json = agent(SHORT_REQUEST)
+        .get(LATEST_URL)
         .set("Accept", "application/vnd.github+json")
         .call()
         .map_err(|error| error.to_string())?
@@ -107,35 +119,58 @@ pub fn check_latest(current: &Version) -> Result<Option<Update>, String> {
     offered_update(&json, current)
 }
 
-fn download(url: &str) -> Result<Vec<u8>, String> {
-    let mut bytes = Vec::new();
-    ureq::get(url)
-        .set("User-Agent", USER_AGENT)
+/// An HTTPS-only client whose requests end after `limit`, reading the body included.
+fn agent(limit: Duration) -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .https_only(true)
+        .timeout(limit)
+        .user_agent(USER_AGENT)
+        .build()
+}
+
+fn download(url: &str, max_bytes: u64, limit: Duration) -> Result<Vec<u8>, String> {
+    let response = agent(limit)
+        .get(url)
         .call()
-        .map_err(|error| error.to_string())?
-        .into_reader()
+        .map_err(|error| error.to_string())?;
+    read_limited(response.into_reader(), max_bytes)
+}
+
+/// Reads to the end, or fails once more than `max_bytes` have arrived.
+fn read_limited(reader: impl Read, max_bytes: u64) -> Result<Vec<u8>, String> {
+    let mut bytes = Vec::new();
+    reader
+        .take(max_bytes + 1)
         .read_to_end(&mut bytes)
         .map_err(|error| error.to_string())?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(format!("the download is larger than {max_bytes} bytes"));
+    }
     Ok(bytes)
 }
 
 /// Downloads the installer, checks it against `SHA256SUMS.txt` from the same release, and
-/// writes it to a temp folder. A mismatch deletes nothing and installs nothing.
+/// writes it to a new temp folder of its own. A mismatch deletes nothing and installs nothing.
 pub fn fetch_verified(update: &Update) -> Result<PathBuf, String> {
-    let sums = String::from_utf8(download(&update.sums_url)?).map_err(|error| error.to_string())?;
+    let sums = String::from_utf8(download(&update.sums_url, MAX_SUMS_BYTES, SHORT_REQUEST)?)
+        .map_err(|error| error.to_string())?;
     let expected = expected_hash(&sums, &update.setup_name)
         .ok_or_else(|| "SHA256SUMS.txt has no entry for the installer".to_string())?;
-    let bytes = download(&update.setup_url)?;
+    let bytes = download(&update.setup_url, MAX_SETUP_BYTES, SETUP_REQUEST)?;
     let actual = sha256_hex(&bytes);
     if actual != expected {
         return Err(format!(
             "the download failed its checksum (expected {expected}, got {actual})"
         ));
     }
-    let dir = std::env::temp_dir().join("TimberStat-update");
-    std::fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-    let path = dir.join(&update.setup_name);
+    let dir = tempfile::Builder::new()
+        .prefix("TimberStat-update-")
+        .tempdir()
+        .map_err(|error| error.to_string())?;
+    let path = dir.path().join(&update.setup_name);
     std::fs::write(&path, &bytes).map_err(|error| error.to_string())?;
+    // Kept for the installer to run; `install_and_restart` removes it afterwards.
+    let _ = dir.keep();
     Ok(path)
 }
 
@@ -147,7 +182,7 @@ fn ps_quote(path: &Path) -> String {
 
 /// Starts a hidden PowerShell that waits for this process to exit, runs the installer
 /// silently (the NSIS installer is per-user, so no administrator prompt), and starts the
-/// installed program. The caller must quit right after this returns.
+/// installed program, then deletes the installer. The caller must quit right after this returns.
 #[cfg(windows)]
 pub fn install_and_restart(setup: &Path, exe: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
@@ -155,10 +190,13 @@ pub fn install_and_restart(setup: &Path, exe: &Path) -> Result<(), String> {
     let script = format!(
         "Wait-Process -Id {} -ErrorAction SilentlyContinue; \
          Start-Process -FilePath {} -ArgumentList '/S' -Wait; \
-         Start-Process -FilePath {}",
+         Start-Process -FilePath {}; \
+         Remove-Item -LiteralPath {} -Force; Remove-Item -LiteralPath {} -Force",
         std::process::id(),
         ps_quote(setup),
         ps_quote(exe),
+        ps_quote(setup),
+        ps_quote(setup.parent().ok_or("the installer has no folder")?),
     );
     std::process::Command::new("powershell.exe")
         .args([
@@ -239,6 +277,21 @@ mod tests {
             "https://example.com/TimberStat",
         );
         assert!(offered_update(&foreign, &current("0.3.0")).is_err());
+    }
+
+    #[test]
+    fn an_installer_name_with_a_path_in_it_is_refused() {
+        let odd = RELEASE.replace(
+            r#""name": "TimberStat-0.4.0"#,
+            r#""name": "..\\\\TimberStat-0.4.0"#,
+        );
+        assert!(offered_update(&odd, &current("0.3.0")).is_err());
+    }
+
+    #[test]
+    fn an_oversized_download_is_refused() {
+        assert_eq!(read_limited(&b"abcd"[..], 4).unwrap(), b"abcd");
+        assert!(read_limited(&b"abcde"[..], 4).is_err());
     }
 
     #[test]
