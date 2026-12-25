@@ -57,6 +57,11 @@ impl WorkspaceUi {
         match default_workspaces_path() {
             Ok(path) => {
                 state.path = Some(path.clone());
+                // Tests run side by side over one folder. Each starts from its own layout, not
+                // from what another one saved a moment ago.
+                if cfg!(test) {
+                    return (state, fallback);
+                }
                 match load_from(&path, fallback) {
                     Ok(document) => state.document = document,
                     Err(error) => {
