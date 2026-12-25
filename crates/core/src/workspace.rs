@@ -52,11 +52,13 @@ pub enum WidgetKind {
     Timeline,
     /// Bytes by file category and size class, and the largest files.
     Composition,
+    /// The largest files under the focused folder at any depth, ranked.
+    LargestFiles,
 }
 
 impl WidgetKind {
     /// Every kind, in the order the View menu lists them.
-    pub const ALL: [WidgetKind; 17] = [
+    pub const ALL: [WidgetKind; 18] = [
         WidgetKind::Tree,
         WidgetKind::Summary,
         WidgetKind::Extensions,
@@ -74,6 +76,7 @@ impl WidgetKind {
         WidgetKind::Heatmap,
         WidgetKind::Timeline,
         WidgetKind::Composition,
+        WidgetKind::LargestFiles,
     ];
 
     /// The title shown in the widget header and the View menu.
@@ -96,6 +99,7 @@ impl WidgetKind {
             Self::Heatmap => "Age heatmap",
             Self::Timeline => "Modification timeline",
             Self::Composition => "Storage composition",
+            Self::LargestFiles => "Largest files",
         }
     }
 
@@ -119,6 +123,7 @@ impl WidgetKind {
             Self::Heatmap => "heatmap",
             Self::Timeline => "timeline",
             Self::Composition => "composition",
+            Self::LargestFiles => "largest_files",
         }
     }
 
@@ -142,6 +147,7 @@ impl WidgetKind {
             Self::Heatmap => Frame::new(0.40, 0.20, 0.60, 0.50),
             Self::Timeline => Frame::new(0.70, 0.20, 0.30, 0.50),
             Self::Composition => Frame::new(0.70, 0.20, 0.30, 0.50),
+            Self::LargestFiles => Frame::new(0.40, 0.20, 0.60, 0.50),
         }
     }
 }
@@ -350,8 +356,8 @@ impl Default for WorkspaceLayout {
 }
 
 impl WorkspaceLayout {
-    /// The tree, summary, extensions and three charts, tiled. The analysis presets start from
-    /// it and leave out what they do not need.
+    /// The tree, summary, extensions and three charts, tiled: a busy layout for the tests.
+    #[cfg(test)]
     pub(crate) fn six_panels() -> Self {
         let kinds = [
             WidgetKind::Tree,

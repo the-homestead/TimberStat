@@ -147,14 +147,14 @@ mod tests {
     fn next_preset_follows_the_list_and_wraps() {
         assert_eq!(
             next_preset_after("Disk overview"),
-            WorkspacePreset::DeepDirectoryAnalysis
+            WorkspacePreset::LargestFiles
         );
         assert_eq!(
-            next_preset_after("File type analysis"),
-            WorkspacePreset::DeveloperStorageAnalysis
+            next_preset_after("Folder explorer"),
+            WorkspacePreset::DeveloperStorage
         );
         assert_eq!(
-            next_preset_after("Developer storage analysis"),
+            next_preset_after("Developer storage"),
             WorkspacePreset::DiskOverview
         );
     }

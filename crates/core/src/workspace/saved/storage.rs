@@ -119,11 +119,12 @@ fn read_existing(path: &Path) -> Result<WorkspaceDocument, WorkspaceStoreError> 
             supported: WORKSPACE_SCHEMA_VERSION,
         });
     }
-    let document: WorkspaceDocument =
+    let mut document: WorkspaceDocument =
         serde_json::from_value(value).map_err(|source| WorkspaceStoreError::Parse {
             path: path.to_path_buf(),
             source,
         })?;
+    document.adopt_current_names();
     document
         .validate()
         .map_err(|reason| WorkspaceStoreError::Invalid {
@@ -176,7 +177,7 @@ mod tests {
 
     fn document() -> WorkspaceDocument {
         let mut document = WorkspaceDocument::default();
-        document.switch("Deep directory analysis").unwrap();
+        document.switch("Folder explorer").unwrap();
         document.layout.hide(WidgetKind::Tree);
         document.save_current_as("Custom layout").unwrap();
         document

@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{WidgetKind, WorkspaceLayout};
+use super::{Frame, Placement, WidgetKind, WorkspaceLayout};
 
 pub const WORKSPACE_SCHEMA_VERSION: u32 = 1;
 pub const WORKSPACES_FILE_NAME: &str = "workspaces.json";
@@ -15,90 +15,118 @@ const MAX_NAME_CHARS: usize = 64;
 mod storage;
 pub use storage::{WorkspaceStoreError, default_workspaces_path, load_from, save_to};
 
-/// Built-in layouts whose required widgets exist in this build. Each preset names only widgets
-/// that are real; none is a placeholder.
+/// The built-in workspaces. Each one answers a single question about the scanned folder, given
+/// in its description, and shows only the widgets that help answer it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WorkspacePreset {
     DiskOverview,
-    DeepDirectoryAnalysis,
-    DuplicateAnalysis,
-    FileTypeAnalysis,
-    DeveloperStorageAnalysis,
+    LargestFiles,
+    FileTypes,
+    OldFiles,
+    Duplicates,
+    Changes,
+    FolderExplorer,
+    DeveloperStorage,
 }
 
-pub const WORKSPACE_PRESETS: [WorkspacePreset; 5] = [
+pub const WORKSPACE_PRESETS: [WorkspacePreset; 8] = [
     WorkspacePreset::DiskOverview,
-    WorkspacePreset::DeepDirectoryAnalysis,
-    WorkspacePreset::DuplicateAnalysis,
-    WorkspacePreset::FileTypeAnalysis,
-    WorkspacePreset::DeveloperStorageAnalysis,
+    WorkspacePreset::LargestFiles,
+    WorkspacePreset::FileTypes,
+    WorkspacePreset::OldFiles,
+    WorkspacePreset::Duplicates,
+    WorkspacePreset::Changes,
+    WorkspacePreset::FolderExplorer,
+    WorkspacePreset::DeveloperStorage,
+];
+
+/// Names that built-in workspaces had in older versions, and still have in saved files.
+const OLD_NAMES: [(&str, WorkspacePreset); 4] = [
+    ("Deep directory analysis", WorkspacePreset::FolderExplorer),
+    ("Duplicate analysis", WorkspacePreset::Duplicates),
+    ("File type analysis", WorkspacePreset::FileTypes),
+    (
+        "Developer storage analysis",
+        WorkspacePreset::DeveloperStorage,
+    ),
 ];
 
 impl WorkspacePreset {
     pub fn name(self) -> &'static str {
         match self {
             Self::DiskOverview => "Disk overview",
-            Self::DeepDirectoryAnalysis => "Deep directory analysis",
-            Self::DuplicateAnalysis => "Duplicate analysis",
-            Self::FileTypeAnalysis => "File type analysis",
-            Self::DeveloperStorageAnalysis => "Developer storage analysis",
+            Self::LargestFiles => "Largest files",
+            Self::FileTypes => "File types",
+            Self::OldFiles => "Old files",
+            Self::Duplicates => "Duplicates",
+            Self::Changes => "Changes",
+            Self::FolderExplorer => "Folder explorer",
+            Self::DeveloperStorage => "Developer storage",
         }
     }
 
     pub fn description(self) -> &'static str {
         match self {
-            Self::DiskOverview => "Folder tree, scan summary and treemap",
-            Self::DeepDirectoryAnalysis => "Folder tree beside treemap and sunburst navigation",
-            Self::DuplicateAnalysis => "Duplicate groups with the tree, summary and treemap",
-            Self::FileTypeAnalysis => "Extension totals and their pie chart beside the tree",
-            Self::DeveloperStorageAnalysis => {
-                "Tree beside developer storage: repositories, build output, caches and review queue"
-            }
+            Self::DiskOverview => "Where did my space go?",
+            Self::LargestFiles => "Which single files are the biggest?",
+            Self::FileTypes => "What kinds of files fill the disk?",
+            Self::OldFiles => "What big files have I not touched in years?",
+            Self::Duplicates => "What do I have more than once?",
+            Self::Changes => "What grew since the last scan I saved?",
+            Self::FolderExplorer => "How is the space spread through nested folders?",
+            Self::DeveloperStorage => "How much is build output, caches and packages?",
         }
     }
 
     pub fn layout(self) -> WorkspaceLayout {
-        let mut layout = WorkspaceLayout::six_panels();
-        match self {
+        use WidgetKind as W;
+        let widgets: &[(WidgetKind, [f32; 4])] = match self {
             Self::DiskOverview => return WorkspaceLayout::default(),
-            Self::DeepDirectoryAnalysis => {
-                for kind in [WidgetKind::Summary, WidgetKind::Extensions, WidgetKind::Pie] {
-                    layout.hide(kind);
-                }
-            }
-            Self::DuplicateAnalysis => {
-                for kind in [
-                    WidgetKind::Extensions,
-                    WidgetKind::Sunburst,
-                    WidgetKind::Pie,
-                ] {
-                    layout.hide(kind);
-                }
-                layout.show(WidgetKind::Duplicates);
-            }
-            Self::FileTypeAnalysis => {
-                for kind in [
-                    WidgetKind::Summary,
-                    WidgetKind::Treemap,
-                    WidgetKind::Sunburst,
-                ] {
-                    layout.hide(kind);
-                }
-            }
-            Self::DeveloperStorageAnalysis => {
-                for kind in [
-                    WidgetKind::Summary,
-                    WidgetKind::Extensions,
-                    WidgetKind::Treemap,
-                    WidgetKind::Sunburst,
-                    WidgetKind::Pie,
-                ] {
-                    layout.hide(kind);
-                }
-                layout.show(WidgetKind::DevStorage);
-            }
+            // The list is the answer; the treemap shows where a file sits.
+            Self::LargestFiles => &[
+                (W::LargestFiles, [0.0, 0.0, 0.55, 1.0]),
+                (W::Treemap, [0.55, 0.0, 0.45, 0.60]),
+                (W::Extensions, [0.55, 0.60, 0.45, 0.40]),
+            ],
+            Self::FileTypes => &[
+                (W::Extensions, [0.0, 0.0, 0.40, 1.0]),
+                (W::Treemap, [0.40, 0.0, 0.60, 0.55]),
+                (W::Composition, [0.40, 0.55, 0.60, 0.45]),
+            ],
+            Self::OldFiles => &[
+                (W::LargestFiles, [0.0, 0.0, 0.50, 1.0]),
+                (W::Heatmap, [0.50, 0.0, 0.50, 0.50]),
+                (W::Timeline, [0.50, 0.50, 0.50, 0.50]),
+            ],
+            // Copies need room for their paths. The tree says what else is in the folder.
+            Self::Duplicates => &[
+                (W::Duplicates, [0.0, 0.0, 0.55, 1.0]),
+                (W::Tree, [0.55, 0.0, 0.45, 1.0]),
+            ],
+            Self::Changes => &[
+                (W::Compare, [0.0, 0.0, 0.55, 1.0]),
+                (W::Tree, [0.55, 0.0, 0.45, 1.0]),
+            ],
+            Self::FolderExplorer => &[
+                (W::Tree, [0.0, 0.0, 0.40, 1.0]),
+                (W::Sunburst, [0.40, 0.0, 0.60, 0.60]),
+                (W::Icicle, [0.40, 0.60, 0.60, 0.40]),
+            ],
+            // The treemap colors build output and caches, so the list and the picture agree.
+            Self::DeveloperStorage => &[
+                (W::DevStorage, [0.0, 0.0, 0.50, 1.0]),
+                (W::Treemap, [0.50, 0.0, 0.50, 1.0]),
+            ],
+        };
+        WorkspaceLayout {
+            widgets: widgets
+                .iter()
+                .map(|&(kind, [x, y, w, h])| Placement {
+                    kind,
+                    frame: Frame::new(x, y, w, h),
+                })
+                .collect(),
         }
-        layout
     }
 }
 
@@ -219,6 +247,42 @@ impl WorkspaceDocument {
         Ok(())
     }
 
+    /// Brings a file from an older version up to date: a built-in workspace that was renamed
+    /// is found under its new name, and a custom one that now shares a name with a built-in one
+    /// gets " (custom)" added. Layouts are never touched.
+    pub(super) fn adopt_current_names(&mut self) {
+        let is_builtin = |name: &str| {
+            WORKSPACE_PRESETS
+                .into_iter()
+                .any(|preset| name_key(preset.name()) == name_key(name))
+        };
+        for index in 0..self.custom.len() {
+            let old = self.custom[index].name.clone();
+            // "Disk overview" was always built in, so a custom one was never valid.
+            if !is_builtin(&old) || name_key(&old) == name_key(WORKSPACE_PRESETS[0].name()) {
+                continue;
+            }
+            let free = (1..).find_map(|count| {
+                let name = match count {
+                    1 => format!("{old} (custom)"),
+                    _ => format!("{old} (custom {count})"),
+                };
+                self.custom_index(&name).is_none().then_some(name)
+            });
+            let Some(new) = free else { continue };
+            // The file is older than the built-in workspace, so its active name means this one.
+            if name_key(&self.active) == name_key(&old) {
+                self.active.clone_from(&new);
+            }
+            self.custom[index].name = new;
+        }
+        if self.custom_index(&self.active).is_none()
+            && let Some((_, preset)) = OLD_NAMES.iter().find(|(old, _)| *old == self.active)
+        {
+            self.active = preset.name().to_string();
+        }
+    }
+
     /// Rejects inconsistent documents before a read is accepted or a write replaces a file.
     pub fn validate(&self) -> Result<(), String> {
         if self.schema_version != WORKSPACE_SCHEMA_VERSION {
@@ -326,7 +390,6 @@ mod tests {
 
     #[test]
     fn every_shipped_preset_is_tiled_and_uses_real_widgets() {
-        assert_eq!(WORKSPACE_PRESETS.len(), 5);
         for preset in WORKSPACE_PRESETS {
             let layout = preset.layout();
             assert!(
@@ -334,27 +397,51 @@ mod tests {
                 "{}: {layout:?}",
                 preset.name()
             );
-            assert!(!layout.widgets.is_empty());
+            assert!(preset.description().ends_with('?'));
         }
-        let duplicates = WorkspacePreset::DuplicateAnalysis.layout();
-        assert!(duplicates.is_shown(WidgetKind::Duplicates));
-        let file_types = WorkspacePreset::FileTypeAnalysis.layout();
-        assert!(file_types.is_shown(WidgetKind::Extensions));
-        assert!(file_types.is_shown(WidgetKind::Pie));
-        let developer = WorkspacePreset::DeveloperStorageAnalysis.layout();
-        assert!(developer.is_shown(WidgetKind::DevStorage));
-        assert!(developer.is_shown(WidgetKind::Tree));
-        assert!(!developer.is_shown(WidgetKind::Treemap));
-        assert_eq!(
-            WorkspacePreset::DeveloperStorageAnalysis.name(),
-            "Developer storage analysis"
-        );
+    }
+
+    #[test]
+    fn old_built_in_names_still_load_under_the_new_ones() {
+        for (old, preset) in super::OLD_NAMES {
+            let mut document = WorkspaceDocument {
+                active: old.to_string(),
+                ..WorkspaceDocument::default()
+            };
+            let on_screen = document.layout.clone();
+            document.adopt_current_names();
+            assert_eq!(document.active, preset.name());
+            assert_eq!(document.layout, on_screen);
+            assert!(document.validate().is_ok());
+        }
+    }
+
+    #[test]
+    fn a_custom_layout_named_like_a_new_built_in_one_is_kept() {
+        let mut layout = WorkspacePreset::DiskOverview.layout();
+        layout.hide(WidgetKind::Tree);
+        let saved = |name: &str| super::SavedWorkspace {
+            name: name.to_string(),
+            layout: layout.clone(),
+        };
+        let mut document = WorkspaceDocument {
+            active: "largest FILES".to_string(),
+            layout: layout.clone(),
+            custom: vec![saved("largest FILES"), saved("Largest files (custom)")],
+            ..WorkspaceDocument::default()
+        };
+        document.adopt_current_names();
+        assert!(document.validate().is_ok());
+        assert_eq!(document.active, "largest FILES (custom 2)");
+        assert_eq!(document.custom[0].layout, layout);
+        assert_eq!(document.custom.len(), 2);
+        assert!(!document.is_modified());
     }
 
     #[test]
     fn custom_workspace_create_update_switch_restore_rename_and_delete() {
         let mut document = WorkspaceDocument::default();
-        document.switch("Deep directory analysis").unwrap();
+        document.switch("Folder explorer").unwrap();
         document.layout.hide(WidgetKind::Tree);
         document.save_current_as("  My analysis  ").unwrap();
         assert_eq!(document.active, "My analysis");
