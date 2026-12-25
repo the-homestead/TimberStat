@@ -117,6 +117,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let stop = Stop::default();
+        let control = stop.control();
         let name = file_label(&request.archive);
         self.tools.prompt = None;
         self.show_job(
@@ -131,7 +132,7 @@ impl Shell {
             ..request.clone()
         };
         let job = cx.background_executor().spawn(async move {
-            ArchiveManager::new().extract_with(
+            ArchiveManager::new().with_control(control).extract_with(
                 &job_request.archive,
                 &job_request.dest,
                 &job_request.options,
@@ -173,6 +174,19 @@ impl Shell {
                         shell.tools.job = None;
                         shell.tools.prompt = Some(Prompt::Overwrite { request, conflicts });
                         cx.notify();
+                    }
+                    Err(ArchiveError::Cancelled) => {
+                        shell.note_disk_change(&request.dest);
+                        shell.finish_job(
+                            "Extract stopped".into(),
+                            false,
+                            format!(
+                                "Stopped. Files already extracted into {} were left there.",
+                                request.dest.display()
+                            ),
+                            Vec::new(),
+                            cx,
+                        )
                     }
                     Err(error) => shell.finish_job(
                         "Extract failed".into(),
@@ -293,6 +307,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let stop = Stop::default();
+        let control = stop.control();
         let verb = if create { "Creating" } else { "Adding to" };
         self.show_job(
             if create {
@@ -306,7 +321,7 @@ impl Shell {
         );
         let job_archive = archive.clone();
         let job = cx.background_executor().spawn(async move {
-            let manager = ArchiveManager::new();
+            let manager = ArchiveManager::new().with_control(control);
             let files = [item];
             if create {
                 manager.create_in(&job_archive, &files, Some(&base))

@@ -14,18 +14,12 @@ mod uninstall;
 pub(in crate::shell) use uninstall::Mode as UninstallMode;
 mod view;
 
-use std::{
-    collections::HashMap,
-    path::PathBuf,
-    sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    },
-};
+use std::{collections::HashMap, path::PathBuf, sync::Arc};
 
 use gpui_kit::component::input::InputState;
 use gpui_kit::*;
 use timberstat_archive::ExtractOptions;
+use timberstat_fileops::Control;
 use timberstat_hashing::{
     Algorithm, ManifestFormat, Observer, VerifyStatus, build_manifest, verify_manifest,
 };
@@ -34,19 +28,24 @@ use super::Shell;
 
 pub(super) use view::overlay;
 
-/// A cancel flag the hashing crate polls between chunks.
+/// A cancel flag the hashing crate polls between chunks, and the archive crate while a handler
+/// runs.
 #[derive(Clone, Default)]
-pub(super) struct Stop(Arc<AtomicBool>);
+pub(super) struct Stop(Arc<Control>);
 
 impl Stop {
     fn stop(&self) {
-        self.0.store(true, Ordering::Relaxed);
+        self.0.cancel();
+    }
+
+    fn control(&self) -> Arc<Control> {
+        self.0.clone()
     }
 }
 
 impl Observer for Stop {
     fn is_cancelled(&self) -> bool {
-        self.0.load(Ordering::Relaxed)
+        self.0.is_cancelled()
     }
 }
 
