@@ -6,10 +6,12 @@
 //! same checks and backups as the normal path, then writes one JSON result file. Nothing else runs
 //! elevated. Arguments are hex-encoded so no quoting can break the command line.
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
+use timberstat_diskprobe::helper_folder::HelperFolder;
 
 use crate::app::Hive;
 use crate::remove::{RegError, check_registry_key, delete_registry};
@@ -116,16 +118,30 @@ pub fn delete_elevated(
 
 /// The elevated copy's entry point: `--registry-helper <result.json> <backup dir> <item>...`.
 /// Performs each removal with the same checks and backups as the normal path, then writes the
-/// results. Returns the process exit code.
+/// results. The backup folder belongs to the normal user, so it is held open and the result is a
+/// new file directly inside it. Returns the process exit code.
 pub fn helper_main(args: &[String]) -> i32 {
     let [result_file, backup, items @ ..] = args else {
         return 2;
     };
     let result_file = PathBuf::from(result_file);
-    let backup = PathBuf::from(backup);
-    if result_file.extension().and_then(|e| e.to_str()) != Some("json") {
+    let Some(result_name) = result_file
+        .file_name()
+        .and_then(|name| name.to_str())
+        .filter(|name| name.starts_with("elevated-") && name.ends_with(".json"))
+    else {
+        return 2;
+    };
+    if result_file.parent() != Some(Path::new(backup)) {
         return 2;
     }
+    // Nothing is deleted unless the answer can be left where the app looks for it.
+    let Ok(folder) = HelperFolder::open(Path::new(backup)) else {
+        return 1;
+    };
+    let Ok(mut answer_file) = folder.create(result_name) else {
+        return 1;
+    };
     let roots = Roots::from_env();
 
     let answers: Vec<HelperResult> = items
@@ -134,7 +150,7 @@ pub fn helper_main(args: &[String]) -> i32 {
             let outcome = decode(encoded)
                 .ok_or_else(|| "the argument was not valid".to_string())
                 .and_then(|text| parse_work(&text))
-                .and_then(|work| run_work(&work, &roots, &backup));
+                .and_then(|work| run_work(&work, &roots, folder.path()));
             match outcome {
                 Ok(()) => HelperResult {
                     ok: true,
@@ -146,7 +162,7 @@ pub fn helper_main(args: &[String]) -> i32 {
         .collect();
 
     match serde_json::to_string(&answers) {
-        Ok(json) => match std::fs::write(&result_file, json) {
+        Ok(json) => match answer_file.write_all(json.as_bytes()) {
             Ok(()) => 0,
             Err(_) => 1,
         },
@@ -264,7 +280,7 @@ mod tests {
     #[test]
     fn helper_reports_bad_items_and_protected_paths_without_deleting() {
         let dir = tempfile::tempdir().unwrap();
-        let result = dir.path().join("out.json");
+        let result = dir.path().join("elevated-1.json");
         let code = helper_main(&[
             result.display().to_string(),
             dir.path().display().to_string(),
@@ -303,14 +319,28 @@ mod tests {
     }
 
     #[test]
-    fn helper_reports_failure_when_it_cannot_write_its_results() {
+    fn helper_deletes_nothing_when_it_cannot_write_its_results() {
         let dir = tempfile::tempdir().unwrap();
-        let result = dir.path().join("missing").join("out.json");
-        let code = helper_main(&[
-            result.display().to_string(),
-            dir.path().display().to_string(),
-        ]);
-        assert_eq!(code, 1);
+        let file = dir.path().join("timberstat-test-kept.txt");
+        std::fs::write(&file, "x").unwrap();
+        let item = encode(&item_text(&Work::File(file.clone())));
+        let run = |result: &Path, backup: &Path| {
+            helper_main(&[
+                result.display().to_string(),
+                backup.display().to_string(),
+                item.clone(),
+            ])
+        };
+        let missing = dir.path().join("missing");
+        assert_eq!(run(&missing.join("elevated-1.json"), &missing), 1);
+        // The result must sit directly in the backup folder.
+        assert_eq!(run(&missing.join("elevated-1.json"), dir.path()), 2);
+        // A file that is already there is not opened.
+        let planted = dir.path().join("elevated-1.json");
+        std::fs::write(&planted, "planted").unwrap();
+        assert_eq!(run(&planted, dir.path()), 1);
+        assert_eq!(std::fs::read_to_string(&planted).unwrap(), "planted");
+        assert!(file.exists());
     }
 
     #[test]
@@ -334,7 +364,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("timberstat-test-elevated.txt");
         std::fs::write(&file, "x").unwrap();
-        let result = dir.path().join("out.json");
+        let result = dir.path().join("elevated-1.json");
         let code = helper_main(&[
             result.display().to_string(),
             dir.path().display().to_string(),
@@ -360,7 +390,7 @@ mod tests {
         let key = KeyGuard::create(&format!(r"SOFTWARE\{}\Widget", unique("Elevated")));
         let _parent = KeyGuard::create(key.path.rsplit_once('\\').unwrap().0);
         let dir = tempfile::tempdir().unwrap();
-        let result = dir.path().join("out.json");
+        let result = dir.path().join("elevated-1.json");
         let work = Work::Registry {
             hive: Hive::CurrentUser,
             key: key.path.clone(),
