@@ -8,7 +8,7 @@ use gpui_kit::{
 use timberstat_core::config::AppConfig;
 
 use super::{line, sort_header};
-use crate::shell::widget_bodies::SCROLL_GUTTER_PX;
+use crate::shell::tree_columns::{DIVIDER, Fit};
 use crate::shell::widgets::Palette;
 use crate::shell::{ChartConfig, ScanSettings, Shell, ShellStart};
 use crate::tree_model::{Column, Sort};
@@ -19,8 +19,8 @@ struct Header {
 
 impl Render for Header {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let widths = self.shell.read(cx).tree_column_widths();
         let sort = Sort::default();
+        let fit = self.shell.read(cx).tree_columns.fit(1000.0, sort.column);
         div().w(px(1000.0)).h(px(24.0)).child(
             line(
                 sort_header("Folder", Column::Name, sort, &self.shell),
@@ -32,7 +32,7 @@ impl Render for Header {
                     sort_header("Modified", Column::Modified, sort, &self.shell),
                     sort_header("Ext", Column::Extension, sort, &self.shell),
                 ],
-                &widths,
+                fit,
                 &self.shell,
                 Palette::from_app(cx),
                 true,
@@ -155,16 +155,14 @@ fn horizontal_header_drag_changes_the_real_column_width(cx: &mut TestAppContext)
         )
         .expect("open test window")
     });
-    let before = cx.read(|cx| shell.read(cx).tree_column_widths());
+    let fit = |cx: &App| -> Fit { shell.read(cx).tree_columns.fit(1000.0, Column::Size) };
+    let before = cx.read(fit);
     cx.update_window(window, |_, window, cx| {
         frame(window, cx);
-        // The name cell flexes. The first divider begins after the right padding and the
-        // fixed-width block of six cells plus their six 8px dividers are subtracted.
-        let fixed_columns = before.iter().sum::<f32>() + 8.0 * before.len() as f32;
-        let first_divider =
-            px(1000.0) - px(super::LINE_INSET + SCROLL_GUTTER_PX) - px(fixed_columns);
-        let start = point(first_divider + px(4.0), px(super::TREE_HEADER_PX / 2.0));
-        let sort_point = point(start.x + px(4.0 + before[0] / 2.0), start.y);
+        // The Folder column ends here, and its handle fills the next 8px.
+        let edge = px(DIVIDER + before.name);
+        let start = point(edge + px(DIVIDER / 2.0), px(super::TREE_HEADER_PX / 2.0));
+        let sort_point = point(start.x + px(4.0 + before.widths[0] / 2.0), start.y);
         pointer_down(window, sort_point, MouseButton::Left, cx);
         pointer_up(window, sort_point, MouseButton::Left, cx);
         assert_eq!(shell.read(cx).tree_sort.column, Column::Percent);
@@ -193,11 +191,9 @@ fn horizontal_header_drag_changes_the_real_column_width(cx: &mut TestAppContext)
     })
     .unwrap();
 
-    let after = cx.read(|cx| shell.read(cx).tree_column_widths()[0]);
-    assert_eq!(
-        after,
-        before[0] + 50.0,
-        "header drag produced the wrong width: {} -> {after}",
-        before[0]
-    );
+    // The Folder column grew by as much as the pointer moved, so its edge is under it.
+    let after = cx.read(fit);
+    assert_eq!(after.name, before.name + 50.0);
+    assert!(after.widths[5] <= 0.0, "Ext made room for it");
+    assert_eq!(after.widths[..4], before.widths[..4]);
 }

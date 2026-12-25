@@ -16,7 +16,11 @@ use gpui_kit::*;
 
 use timberstat_filesystem::{EntryKind, FileTree, NodeId};
 
-use super::{Shell, widgets::*};
+use super::{
+    Shell,
+    tree_columns::{self, DIVIDER, Fit},
+    widgets::*,
+};
 use crate::search::Query;
 use crate::{
     explore::{self, Basis, Level, Row},
@@ -102,97 +106,127 @@ fn row_item(files: &FileTree, row: &Row, view: &TreeView) -> TreeItem {
     item
 }
 
-/// Column widths shared by the header and every row, in pixels.
-/// The name column never gets narrower than this; a narrow widget clips the right columns.
-const COL_NAME_MIN: f32 = 110.;
-
 /// Height of the column header above the folder tree, in pixels.
 const TREE_HEADER_PX: f32 = 24.0;
-/// Space between the list's left edge and the first column, in pixels.
-const LINE_INSET: f32 = 8.0;
 /// Extra indent per tree level, in pixels.
 const INDENT_PX: f32 = 14.0;
 /// One tree line: the name cell, then the six number cells. The header and every row are built
-/// here, so their columns always line up.
+/// here, so their columns always line up. The header gets a handle on every column's right edge.
 fn line<E: Styled + IntoElement>(
     name: E,
     cells: [E; 6],
-    widths: &[f32],
+    fit: Fit,
     handle: &Entity<Shell>,
     p: Palette,
     resizable: bool,
 ) -> Div {
+    let edge = |column: usize| {
+        if resizable {
+            resize_handle(column, fit, handle, p).into_any_element()
+        } else {
+            div().w(px(DIVIDER)).flex_shrink_0().into_any_element()
+        }
+    };
     let mut row = div()
         .h_flex()
         .w_full()
         .min_w_0()
         .items_center()
-        .pl(px(LINE_INSET))
-        .pr(px(LINE_INSET + super::widget_bodies::SCROLL_GUTTER_PX))
-        .child(name.flex_1().min_w(px(COL_NAME_MIN)).overflow_hidden());
-    for (idx, cell) in cells.into_iter().enumerate() {
-        let width = widths[idx];
-        // Rows keep the same 8px spacer; only the header's spacers are drag targets.
-        let divider = div().w(px(8.0)).h_full().flex_shrink_0();
-        if resizable {
-            let drag_handle = handle.clone();
-            let release_handle = handle.clone();
-            let release_outside_handle = handle.clone();
-            let handle = handle.clone();
-            row = row.child(
-                divider
-                    .id(("tree-column-resize", idx))
-                    .test_support()
-                    .cursor(CursorStyle::ResizeLeftRight)
-                    // Drag moves stay with this handle even after the pointer leaves it.
-                    .on_drag_move::<super::tree_columns::TreeColumnDrag>(
-                        move |event: &DragMoveEvent<super::tree_columns::TreeColumnDrag>, _, cx| {
-                            drag_handle.update(cx, |shell, cx| {
-                                shell.tree_column_drag(f32::from(event.event.position.x), cx)
-                            });
-                        },
-                    )
-                    .on_drag(super::tree_columns::TreeColumnDrag, |_, _, _, cx| {
-                        cx.new(|_| super::tree_columns::ColumnDragPreview)
-                    })
-                    .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, _, cx| {
-                        if event.click_count == 2 {
-                            handle.update(cx, |shell, cx| shell.tree_column_reset(idx, cx));
-                        } else {
-                            handle.update(cx, |shell, cx| {
-                                if shell.tree_columns.dragging() {
-                                    shell.tree_column_end_drag(cx);
-                                }
-                                shell
-                                    .tree_columns
-                                    .start_drag(idx, f32::from(event.position.x));
-                            });
-                            cx.notify(handle.entity_id());
-                        }
-                        cx.stop_propagation();
-                    })
-                    .on_mouse_up(MouseButton::Left, move |_, _, cx| {
-                        release_handle.update(cx, |shell, cx| shell.tree_column_end_drag(cx));
-                    })
-                    .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
-                        release_outside_handle
-                            .update(cx, |shell, cx| shell.tree_column_end_drag(cx));
-                    }),
-            );
-        } else {
-            row = row.child(divider);
+        .pl(px(DIVIDER))
+        .pr(px(super::widget_bodies::SCROLL_GUTTER_PX))
+        .child(
+            name.w(px(fit.name))
+                .min_w(px(tree_columns::NAME_MIN))
+                .overflow_hidden(),
+        )
+        .child(edge(tree_columns::NAME));
+    for (column, cell) in cells.into_iter().enumerate() {
+        let width = fit.widths[column];
+        if width <= 0.0 {
+            continue;
         }
-        row = row.child(
-            cell.flex_shrink_0()
-                .w(px(width))
-                .px_1()
-                .border_l_1()
-                .border_color(p.border)
-                .text_right()
-                .truncate(),
-        );
+        row = row
+            .child(
+                cell.flex_shrink_0()
+                    .w(px(width))
+                    .px_1()
+                    .border_l_1()
+                    .border_color(p.border)
+                    .text_right()
+                    .truncate(),
+            )
+            .child(edge(column));
     }
     row
+}
+
+/// The handle on the right edge of a column: drag, arrow keys, double-click or Enter to reset.
+fn resize_handle(column: usize, fit: Fit, handle: &Entity<Shell>, p: Palette) -> Stateful<Div> {
+    let moved = handle.clone();
+    let released = handle.clone();
+    let released_outside = handle.clone();
+    let keys = handle.clone();
+    let handle = handle.clone();
+    let title = tree_columns::title(column);
+    let width = fit.widths.get(column).copied().unwrap_or(fit.name);
+    div()
+        .id(("tree-column-resize", column))
+        .test_support()
+        .w(px(DIVIDER))
+        .h_full()
+        .flex_shrink_0()
+        .flex()
+        .justify_center()
+        .cursor(CursorStyle::ResizeLeftRight)
+        .tab_index(0)
+        .role(Role::Splitter)
+        .aria_label(format!(
+            "{title} column, {width:.0} pixels wide. Left and Right resize it, Enter resets it."
+        ))
+        .rounded(p.radius_sm)
+        .hover(|style| style.bg(p.focus.opacity(0.5)))
+        .focus_visible(move |style| style.bg(p.focus))
+        // A line to grab, so the edge is seen without hovering.
+        .child(div().w(px(2.0)).h_full().bg(p.border))
+        .on_key_down(move |event: &KeyDownEvent, _, cx| {
+            let key = event.keystroke.key.clone();
+            if keys.update(cx, |shell, cx| shell.tree_column_key(column, &key, fit, cx)) {
+                cx.stop_propagation();
+            }
+        })
+        // Drag moves stay with this handle even after the pointer leaves it.
+        .on_drag_move::<tree_columns::TreeColumnDrag>(
+            move |event: &DragMoveEvent<tree_columns::TreeColumnDrag>, _, cx| {
+                moved.update(cx, |shell, cx| {
+                    shell.tree_column_drag(f32::from(event.event.position.x), cx)
+                });
+            },
+        )
+        .on_drag(tree_columns::TreeColumnDrag, |_, _, _, cx| {
+            cx.new(|_| tree_columns::ColumnDragPreview)
+        })
+        .on_mouse_down(MouseButton::Left, move |event: &MouseDownEvent, _, cx| {
+            handle.update(cx, |shell, cx| {
+                if shell.tree_columns.dragging() {
+                    shell.tree_column_end_drag(cx);
+                }
+                if event.click_count == 2 {
+                    shell.tree_column_reset(column, cx);
+                } else {
+                    shell
+                        .tree_columns
+                        .start_drag(column, f32::from(event.position.x), fit);
+                }
+                cx.notify();
+            });
+            cx.stop_propagation();
+        })
+        .on_mouse_up(MouseButton::Left, move |_, _, cx| {
+            released.update(cx, |shell, cx| shell.tree_column_end_drag(cx));
+        })
+        .on_mouse_up_out(MouseButton::Left, move |_, _, cx| {
+            released_outside.update(cx, |shell, cx| shell.tree_column_end_drag(cx));
+        })
 }
 
 /// A header cell that sorts the tree by `column` when clicked. The active column shows its
@@ -233,7 +267,7 @@ pub fn files_view(
     files: Arc<FileTree>,
     p: Palette,
     handle: Entity<Shell>,
-    widths: [f32; super::tree_columns::COLUMNS],
+    fit: Fit,
     look: FilesLook,
 ) -> Div {
     let FilesLook {
@@ -256,7 +290,7 @@ pub fn files_view(
             sort_header("Modified", Column::Modified, sort, &handle),
             sort_header("Ext", Column::Extension, sort, &handle),
         ],
-        &widths,
+        fit,
         &handle,
         p,
         true,
@@ -294,7 +328,7 @@ pub fn files_view(
                     .child(line(
                         div().text_color(p.muted_foreground).child(label),
                         [div(), div(), div(), div(), div(), div()],
-                        &widths,
+                        fit,
                         &handle,
                         p,
                         false,
@@ -324,7 +358,7 @@ pub fn files_view(
                 on_disk,
                 depth: entry.depth(),
                 p,
-                widths,
+                fit,
                 handle: handle.clone(),
             };
             row.child(tree_cells(
@@ -389,7 +423,7 @@ struct RowGeom {
     on_disk: bool,
     depth: usize,
     p: Palette,
-    widths: [f32; super::tree_columns::COLUMNS],
+    fit: Fit,
     handle: Entity<Shell>,
 }
 
@@ -475,7 +509,7 @@ fn tree_cell_row(files: &FileTree, id: NodeId, geom: RowGeom) -> Div {
         on_disk,
         depth,
         p,
-        widths,
+        fit,
         handle,
     } = geom;
     let bytes = explore::bytes_of(files, id, Basis::Logical);
@@ -522,7 +556,7 @@ fn tree_cell_row(files: &FileTree, id: NodeId, geom: RowGeom) -> Div {
             div().text_color(p.muted_foreground).child(modified_text),
             div().text_color(p.muted_foreground).child(extension_text),
         ],
-        &widths,
+        fit,
         &handle,
         p,
         false,

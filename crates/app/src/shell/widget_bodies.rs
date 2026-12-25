@@ -151,6 +151,7 @@ fn tree(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
         return empty_state::no_tree(WidgetKind::Tree, shell.is_scanning());
     };
     let count = shell.query.is_active().then(|| shell.query.match_count());
+    let room = room(shell, WidgetKind::Tree);
     div()
         .relative()
         .size_full()
@@ -175,10 +176,10 @@ fn tree(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
                     files,
                     p,
                     handle,
-                    shell.tree_column_widths(),
+                    // Less the two border pixels.
+                    shell.tree_columns.fit(room.w - 2.0, shell.tree_sort.column),
                     files_tree::FilesLook {
-                        height: (room(shell, WidgetKind::Tree).h - STATUS_PX - 4.0).max(0.0),
-
+                        height: (room.h - STATUS_PX - 4.0).max(0.0),
                         sort: shell.tree_sort,
                         marked: std::sync::Arc::new(shell.nav.marked.clone()),
                     },
