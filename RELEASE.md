@@ -23,7 +23,8 @@ Beta builds never create a version tag.
 
 `.github/workflows/release.yml` runs when a tag like `v0.2.0` is pushed. It checks that the
 tag matches the workspace version in `Cargo.toml`, runs CI, builds, and publishes a GitHub
-release with notes from git-cliff and `SHA256SUMS.txt`. Nothing is published if CI or the
+release with notes from git-cliff and `SHA256SUMS.txt` (a draft once there is an update key, see
+[Signing a release](#signing-a-release)). Nothing is published if CI or the
 Windows build fails. The Linux build is best effort: when it fails, the release ships
 Windows files only.
 
@@ -42,6 +43,54 @@ next=$(git cliff --bumped-version | sed 's/^v//')
 cargo release "$next" --execute
 # Publishing starts here
 git push origin main --follow-tags
+```
+
+### Signing a release
+
+`crates/app/update-key.pub` is the public half of the update key. While it is empty, releases are
+published at once and the app checks updates against `SHA256SUMS.txt` only. Once it holds a key,
+the workflow leaves each release as a **draft**, and installed copies that contain the key refuse
+an update that you have not signed. When the workflow has finished:
+
+```powershell
+./tools/sign-release.ps1 -Version 0.5.0 -Key "$HOME\timberstat-signing\update-key.key"
+```
+
+The script downloads the draft, checks every file against `SHA256SUMS.txt`, checks that GitHub
+built them from the commit your local tag names, asks for the key's password, signs
+`SHA256SUMS.txt`, and uploads `SHA256SUMS.txt.minisig`. Then publish the draft:
+
+```sh
+gh release edit v0.5.0 --draft=false --latest
+```
+
+Creating the key, once, with [minisign](https://jedisct1.github.io/minisign/)
+(`winget install --id jedisct1.minisign -e`):
+
+```powershell
+New-Item -ItemType Directory -Force "$HOME\timberstat-signing"
+minisign -G -E -p "$HOME\timberstat-signing\update-key.pub" -s "$HOME\timberstat-signing\update-key.key"
+Copy-Item "$HOME\timberstat-signing\update-key.pub" crates/app/update-key.pub
+```
+
+Commit only the `.pub` file. Keep the `.key` file and its password off GitHub, with an offline
+backup. Installed copies trust only the key they were built with, so after losing or changing it
+users must install the next version by hand. Versions from before the key do not check signatures.
+
+### winget
+
+`packaging/winget` holds the manifests for the first submission to
+[winget-pkgs](https://github.com/microsoft/winget-pkgs). Check and submit them with:
+
+```powershell
+winget validate --manifest packaging/winget
+wingetcreate submit packaging/winget
+```
+
+Once the package is accepted, submit each later release after publishing it:
+
+```powershell
+wingetcreate update TheHomestead.TimberStat --version 0.5.0 --urls https://github.com/the-homestead/TimberStat/releases/download/v0.5.0/TimberStat-0.5.0-windows-x64-setup.exe --submit
 ```
 
 ### The first release (0.1.0)
@@ -66,6 +115,10 @@ git push origin main --follow-tags
 | Linux x64 | `TimberStat-<version>-linux-x64.AppImage` | best effort |
 | Linux x64 | `TimberStat-<version>-linux-x64-portable.tar.gz` | best effort |
 | All | `SHA256SUMS.txt` | checksums of every file above |
+| All | `SHA256SUMS.txt.minisig` | signature of the checksums, once there is an update key |
+
+Every file also has a GitHub build attestation, which proves the commit and workflow that built it:
+`gh attestation verify <file> --repo the-homestead/TimberStat`.
 
 Builds are **not code-signed**. On first run Windows SmartScreen shows "Windows protected your
 PC"; choose **More info**, then **Run anyway**. Installed builds keep settings and logs in
