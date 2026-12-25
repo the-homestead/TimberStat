@@ -28,7 +28,16 @@ release with notes from git-cliff and `SHA256SUMS.txt` (a draft once there is an
 Windows build fails. The Linux build is best effort: when it fails, the release ships
 Windows files only.
 
-One-time tool install:
+Scripts cover the steps below. None of them pushes or publishes a release:
+
+| Step | Windows | Linux |
+|---|---|---|
+| Install the tools, once | `scripts\windows\setup.bat release` | `scripts/linux/setup.sh release` |
+| Check, bump the version, commit and tag | `scripts\windows\release.bat` | `scripts/linux/release.sh` |
+| Sign the draft | `scripts\windows\sign-release.bat 0.5.0` | |
+| Update winget (opens a public pull request) | `scripts\windows\winget-update.bat 0.5.0` | |
+
+By hand, the one-time tool install is:
 
 ```sh
 cargo install --locked cargo-release git-cliff
