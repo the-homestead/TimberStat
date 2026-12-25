@@ -15,12 +15,50 @@ support in progress. Scan a drive, see what fills it as a folder tree, treemap, 
 pie chart, find duplicate files, and delete, move, copy or rename right from the results.
 Written in Rust with [GPUI](https://www.gpui.rs/) and [GPUI Kit](https://gpui-kit.com/).
 
-<p align="center">
-  <img src="./assets/readme/treemap-c.webp" width="100%" alt="TimberStat after scanning C: (8.5 million files, 1.3 TiB): folder tree, summary, and a treemap of the drive.">
-</p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/overview-dark.webp">
+  <img src="./assets/readme/overview-light.webp" width="100%" alt="TimberStat after a scan: the folder tree on the left, a summary, and a treemap colored by what each file is.">
+</picture>
 
 > **Early beta.** Windows is the main platform. Linux builds are best effort. Builds are not
 > code-signed, so Windows SmartScreen warns on first run: choose **More info**, then **Run anyway**.
+
+## A quick look
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/folder-explorer-dark.webp">
+  <img src="./assets/readme/folder-explorer-light.webp" align="right" width="58%" alt="The Folder explorer workspace: folder tree, sunburst and icicle charts.">
+</picture>
+
+### Follow the space down
+
+The sunburst and icicle charts show how folders nest and where the weight sits. Double-click a
+slice to open that folder.
+
+<br clear="both"><br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/file-types-dark.webp">
+  <img src="./assets/readme/file-types-light.webp" align="left" width="58%" alt="The File types workspace with .mp4 selected: matching files stand out in the treemap and the rest is dimmed.">
+</picture>
+
+### See one file type at a time
+
+Click a type, such as `.mp4`, and its files light up in the treemap while everything else fades.
+
+<br clear="both"><br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/largest-files-dark.webp">
+  <img src="./assets/readme/largest-files-light.webp" align="right" width="58%" alt="The Largest files workspace: the biggest files with folder, date and share, beside a treemap.">
+</picture>
+
+### Go straight to the biggest files
+
+The 1,000 largest files in one list, with their folder, date and share. Sort by size, or by age to
+find what you forgot about.
+
+<br clear="both"><br>
 
 ## Download
 
