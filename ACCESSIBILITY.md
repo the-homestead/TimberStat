@@ -36,6 +36,12 @@ without a keyboard path, a focus state and a label is not finished.
   `Ctrl+B` closes it.
 - **Workspaces:** every workspace in the dialog is a button, built-in ones first, then your own.
   The **...** button after one of your own renames or deletes it. Enter in the name field saves.
+- **Largest files:** the list is one tab stop. Up, Down, Page Up, Page Down, Home and End move
+  between files, and Enter opens the folder that holds the file. Its label reads the file reached.
+- **Folder tree columns:** each column's right edge can be focused. Left and Right resize the
+  column, and Enter puts its width back.
+- **Developer storage:** each repository, build folder and cleanup candidate is a button that
+  shows it in the charts.
 - **Tour:** Enter or Right goes on, Left goes back, and Esc skips the rest. It opens by itself
   once, on the first start. Help > Take the tour opens it again.
 - **Marking items:** Ctrl+click marks several items; the `x` key marks the focused item.
