@@ -34,6 +34,9 @@ without a keyboard path, a focus state and a label is not finished.
 - **Places** (`Ctrl+B`): opens with the first folder focused. Up, Down, Home and End move between
   folders, Enter scans one, and Tab reaches the bookmark and remove buttons beside it. Esc or
   `Ctrl+B` closes it.
+- **Toolbar:** Places and Uninstall are buttons. In a narrow window they show only an icon and
+  keep their names for screen readers. Uninstall is only there on Windows, and is also on the
+  start screen, in the File menu and in the command palette.
 - **Workspaces:** every workspace in the dialog is a button, built-in ones first, then your own.
   The **...** button after one of your own renames or deletes it. Enter in the name field saves.
 - **Largest files:** the list is one tab stop. Up, Down, Page Up, Page Down, Home and End move
