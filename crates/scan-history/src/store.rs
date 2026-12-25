@@ -154,8 +154,8 @@ fn scan_id(provenance: &ScanProvenance) -> String {
 }
 
 fn read_summary(path: &Path, id: &str) -> ScanSummary {
-    let raw = match codec::decode_file(path) {
-        Ok(raw) => raw,
+    let (provenance, schema_version) = match codec::decode_summary(path) {
+        Ok(summary) => summary,
         Err(error) => {
             return ScanSummary {
                 id: id.to_string(),
@@ -167,8 +167,8 @@ fn read_summary(path: &Path, id: &str) -> ScanSummary {
     };
     ScanSummary {
         id: id.to_string(),
-        provenance: raw.provenance,
-        schema_version: raw.schema_version,
+        provenance,
+        schema_version,
         error: None,
     }
 }

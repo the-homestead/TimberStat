@@ -23,6 +23,8 @@ use crate::schema::CURRENT_SCHEMA;
 
 pub const MAGIC: [u8; 8] = *b"TSTSCAN\0";
 pub const HEADER_SIZE: usize = 8 + 4 + 4 + 8 + 32;
+/// Bytes read at a time while checking a file for [`decode_summary`].
+const SUMMARY_CHUNK: usize = 1 << 20;
 const PARENT_NONE: u32 = u32::MAX;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -277,6 +279,79 @@ pub fn encode(raw: &RawScan) -> Result<Vec<u8>, Error> {
     Ok(file_bytes)
 }
 
+/// The fixed-size start of a scan file.
+struct Header {
+    schema_version: u32,
+    provenance_len: usize,
+    body_len: usize,
+    checksum: [u8; 32],
+}
+
+fn decode_header(bytes: &[u8; HEADER_SIZE], path: &Path) -> Result<Header, Error> {
+    if bytes[..8] != MAGIC {
+        return Err(corrupt_file(path, "invalid header"));
+    }
+    let too_long = |_| corrupt_file(path, "file truncated");
+    let provenance_len = u32::from_le_bytes(bytes[12..16].try_into().unwrap());
+    let body_len = u64::from_le_bytes(bytes[16..24].try_into().unwrap());
+    Ok(Header {
+        schema_version: u32::from_le_bytes(bytes[8..12].try_into().unwrap()),
+        provenance_len: usize::try_from(provenance_len).map_err(too_long)?,
+        body_len: usize::try_from(body_len).map_err(too_long)?,
+        checksum: bytes[24..56].try_into().unwrap(),
+    })
+}
+
+fn corrupt_file(path: &Path, reason: &str) -> Error {
+    Error::Corrupt {
+        path: path.to_path_buf(),
+        reason: reason.to_string(),
+    }
+}
+
+/// The provenance and schema version of a scan file. Checks the whole file against its
+/// checksum, but does not decode the entries, which is most of the cost of loading one.
+pub fn decode_summary(path: &Path) -> Result<(ScanProvenance, u32), Error> {
+    let read_error = |source| Error::Io {
+        operation: "read scan file",
+        path: path.to_path_buf(),
+        source,
+    };
+    let mut file = File::open(path).map_err(|source| Error::Io {
+        operation: "open scan file",
+        path: path.to_path_buf(),
+        source,
+    })?;
+    let file_len = file.metadata().map_err(read_error)?.len();
+    if file_len < HEADER_SIZE as u64 {
+        return Err(corrupt_file(path, "invalid header"));
+    }
+    let mut header = [0u8; HEADER_SIZE];
+    file.read_exact(&mut header).map_err(read_error)?;
+    let header = decode_header(&header, path)?;
+    let content_len = (header.provenance_len as u64).checked_add(header.body_len as u64);
+    if content_len.is_none_or(|len| len > file_len - HEADER_SIZE as u64) {
+        return Err(corrupt_file(path, "file truncated"));
+    }
+
+    let mut hasher = Hasher::new();
+    let mut provenance = vec![0u8; header.provenance_len];
+    file.read_exact(&mut provenance).map_err(read_error)?;
+    hasher.update(&provenance);
+    let mut left = header.body_len;
+    let mut chunk = vec![0u8; left.min(SUMMARY_CHUNK)];
+    while left > 0 {
+        let part = &mut chunk[..left.min(SUMMARY_CHUNK)];
+        file.read_exact(part).map_err(read_error)?;
+        hasher.update(part);
+        left -= part.len();
+    }
+    if hasher.finalize().as_bytes() != &header.checksum {
+        return Err(corrupt_file(path, "checksum mismatch"));
+    }
+    Ok((decode_provenance(&provenance)?, header.schema_version))
+}
+
 pub fn decode_file(path: &Path) -> Result<RawScan, Error> {
     let mut file = File::open(path).map_err(|source| Error::Io {
         operation: "open scan file",
@@ -290,43 +365,26 @@ pub fn decode_file(path: &Path) -> Result<RawScan, Error> {
         source,
     })?;
 
-    if buffer.len() < HEADER_SIZE || buffer[..8] != MAGIC {
-        return Err(Error::Corrupt {
-            path: path.to_path_buf(),
-            reason: "invalid header".into(),
-        });
-    }
-    let schema_version = u32::from_le_bytes(buffer[8..12].try_into().unwrap());
-    let provenance_len = u32::from_le_bytes(buffer[12..16].try_into().unwrap()) as usize;
-    let body_len = u64::from_le_bytes(buffer[16..24].try_into().unwrap()) as usize;
-    let checksum: [u8; 32] = buffer[24..56].try_into().unwrap();
-
-    if HEADER_SIZE + provenance_len + body_len > buffer.len() {
-        return Err(Error::Corrupt {
-            path: path.to_path_buf(),
-            reason: "file truncated".into(),
-        });
-    }
-    let provenance_bytes = buffer[HEADER_SIZE..HEADER_SIZE + provenance_len].to_vec();
-    let body =
-        buffer[HEADER_SIZE + provenance_len..HEADER_SIZE + provenance_len + body_len].to_vec();
+    let Some(header) = buffer.first_chunk::<HEADER_SIZE>() else {
+        return Err(corrupt_file(path, "invalid header"));
+    };
+    let header = decode_header(header, path)?;
+    let content = &buffer[HEADER_SIZE..];
+    let truncated = || corrupt_file(path, "file truncated");
+    let provenance = take(content, 0, header.provenance_len).ok_or_else(truncated)?;
+    let body = take(content, header.provenance_len, header.body_len).ok_or_else(truncated)?;
 
     let mut hasher = Hasher::new();
-    hasher.update(&provenance_bytes);
-    hasher.update(&body);
-    if hasher.finalize().as_bytes() != &checksum {
-        return Err(Error::Corrupt {
-            path: path.to_path_buf(),
-            reason: "checksum mismatch".into(),
-        });
+    hasher.update(provenance);
+    hasher.update(body);
+    if hasher.finalize().as_bytes() != &header.checksum {
+        return Err(corrupt_file(path, "checksum mismatch"));
     }
 
-    let provenance = decode_provenance(&provenance_bytes)?;
-    let entries = decode_entries(schema_version, &body)?;
     Ok(RawScan {
-        provenance,
-        entries,
-        schema_version,
+        provenance: decode_provenance(provenance)?,
+        entries: decode_entries(header.schema_version, body)?,
+        schema_version: header.schema_version,
     })
 }
 
@@ -404,5 +462,26 @@ mod tests {
         let path = dir.path().join("scan");
         std::fs::write(&path, encode(&raw).unwrap()).unwrap();
         assert_eq!(decode_file(&path).unwrap(), raw);
+        assert_eq!(
+            decode_summary(&path).unwrap(),
+            (raw.provenance, CURRENT_SCHEMA)
+        );
+    }
+
+    #[test]
+    fn damaged_files_are_errors_for_both_readers() {
+        let good = encode(&raw_with(&[EntryKind::File])).unwrap();
+        let mut flipped = good.clone();
+        *flipped.last_mut().unwrap() ^= 1;
+        let mut huge = good.clone();
+        huge[16..24].copy_from_slice(&u64::MAX.to_le_bytes());
+        let cut = good[..good.len() - 1].to_vec();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("scan");
+        for bytes in [flipped, huge, cut, good[..20].to_vec(), Vec::new()] {
+            std::fs::write(&path, &bytes).unwrap();
+            assert!(matches!(decode_file(&path), Err(Error::Corrupt { .. })));
+            assert!(matches!(decode_summary(&path), Err(Error::Corrupt { .. })));
+        }
     }
 }
