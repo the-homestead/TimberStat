@@ -8,8 +8,9 @@ on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
+# Only the publish job may write; everything that builds or runs dependencies is read-only.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -51,6 +52,8 @@ jobs:
     name: Publish GitHub release
     needs: [version, build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -70,6 +73,7 @@ jobs:
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           {
             cat NOTES.md
@@ -78,6 +82,6 @@ jobs:
             echo "Verify downloads against SHA256SUMS.txt."
           } > BODY.md
           gh release create "$GITHUB_REF_NAME" dist/* \
-            --title "TimberStat ${{ needs.version.outputs.version }}" \
+            --title "TimberStat $VERSION" \
             --notes-file BODY.md \
             --verify-tag

@@ -11,8 +11,9 @@ on:
     types: [completed]
     branches: [main]
 
+# Only the publish job may write; everything that builds or runs dependencies is read-only.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: beta
@@ -58,6 +59,8 @@ jobs:
     name: Publish beta pre-release
     needs: [version, build]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -79,9 +82,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.event.workflow_run.head_sha }}
+          LABEL: ${{ needs.version.outputs.label }}
         run: |
           {
-            echo "Beta build ${{ needs.version.outputs.label }} from ${SHA:0:7}. Not an official release."
+            echo "Beta build $LABEL from ${SHA:0:7}. Not an official release."
             echo
             cat NOTES.md
             echo
@@ -91,5 +95,5 @@ jobs:
           gh release create beta dist/* \
             --prerelease \
             --target "$SHA" \
-            --title "TimberStat ${{ needs.version.outputs.label }}" \
+            --title "TimberStat $LABEL" \
             --notes-file BODY.md

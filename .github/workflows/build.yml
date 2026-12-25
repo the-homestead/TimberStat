@@ -19,8 +19,13 @@ on:
         required: true
         type: string
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
+  RELEASE_VERSION: ${{ inputs.version }}
+  RELEASE_LABEL: ${{ inputs.label }}
 
 jobs:
   windows:
@@ -39,14 +44,14 @@ jobs:
           tool: cargo-packager
       - name: Set the build version
         shell: bash
-        run: sed -i -E '0,/^version = ".*"/s//version = "${{ inputs.version }}"/' Cargo.toml
+        run: sed -i -E "0,/^version = \".*\"/s//version = \"$RELEASE_VERSION\"/" Cargo.toml
       - name: Build setup.exe and MSI
         working-directory: crates/app
         run: cargo packager --release -f nsis,wix
       - name: Collect artifacts
         shell: pwsh
         run: |
-          $label = "${{ inputs.label }}"
+          $label = $env:RELEASE_LABEL
           New-Item -ItemType Directory -Force dist | Out-Null
           $setup = Get-ChildItem target/release -Recurse -Filter "*-setup.exe" | Select-Object -First 1
           $msi = Get-ChildItem target/release -Recurse -Filter "*.msi" | Select-Object -First 1
@@ -86,7 +91,7 @@ jobs:
         with:
           tool: cargo-packager
       - name: Set the build version
-        run: sed -i -E '0,/^version = ".*"/s//version = "${{ inputs.version }}"/' Cargo.toml
+        run: sed -i -E "0,/^version = \".*\"/s//version = \"$RELEASE_VERSION\"/" Cargo.toml
       - name: Place the AppImage AppRun runtime with mode 0755
         # cargo-packager downloads AppRun and sets it to 0764, then copies it with cp. The copy
         # keeps 0744 after umask, and appimagetool rejects that. It only downloads when the file
@@ -104,7 +109,7 @@ jobs:
         run: cargo packager --release -f deb,appimage
       - name: Collect artifacts
         run: |
-          label="${{ inputs.label }}"
+          label="$RELEASE_LABEL"
           mkdir -p dist "portable/TimberStat-$label"
           cp "$(find target/release -name '*.deb' | head -1)" "dist/TimberStat-$label-linux-x64.deb"
           cp "$(find target/release -name '*.AppImage' | head -1)" "dist/TimberStat-$label-linux-x64.AppImage"
