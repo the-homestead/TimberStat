@@ -1,7 +1,8 @@
 //! The Developer storage widget: what the scanned tree holds for developer tooling. It lists
 //! totals by category, the largest repositories and build artifacts, the cleanup review queue,
 //! and the folders that hold the most developer data. It is read only. Nothing here deletes,
-//! moves or marks a file, and the review queue is a list to check, not a list to remove.
+//! moves or marks a file, and the review queue is a list to check, not a list to remove. A click
+//! or Enter on an item opens it in the charts.
 
 use gpui_kit::component::{tooltip::Tooltip, *};
 use gpui_kit::*;
@@ -17,7 +18,7 @@ use crate::scan::{format_bytes, format_count};
 const MAX_ROWS: usize = 6;
 
 /// The widget body for the scanned tree, from the report cached when the tree was installed.
-pub(super) fn body(shell: &Shell, p: Palette) -> Div {
+pub(super) fn body(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
     let Some(report) = shell.dev_storage.as_deref() else {
         if shell.dev_storage_task.is_some() {
             return div()
@@ -56,14 +57,16 @@ pub(super) fn body(shell: &Shell, p: Palette) -> Div {
             "dev-repo",
             &report.largest_repositories(MAX_ROWS),
             p,
+            &handle,
         ))
         .child(item_list(
             "Largest build artifacts",
             "dev-build",
             &report.largest_build_artifacts(MAX_ROWS),
             p,
+            &handle,
         ))
-        .child(candidates(report, p))
+        .child(candidates(report, p, &handle))
         .child(directories(report, p));
     let unreadable = report
         .issues
@@ -136,7 +139,13 @@ fn categories(report: &DevStorageReport, p: Palette) -> Div {
 }
 
 /// A titled list of inventory items, each with its name, size and path. Empty lists say so.
-fn item_list(title: &str, key: &'static str, items: &[&InsightItem], p: Palette) -> Div {
+fn item_list(
+    title: &str,
+    key: &'static str,
+    items: &[&InsightItem],
+    p: Palette,
+    handle: &Entity<Shell>,
+) -> Div {
     let mut section = div()
         .v_flex()
         .gap_1()
@@ -146,13 +155,13 @@ fn item_list(title: &str, key: &'static str, items: &[&InsightItem], p: Palette)
         return section.child(caption("None found.".to_string(), p));
     }
     for item in items {
-        section = section.child(item_row(key, item, item.logical_size, p));
+        section = section.child(item_row(key, item, item.logical_size, p, handle));
     }
     section
 }
 
 /// The review queue: estimated reclaimable bytes, largest first. Read only, so no action here.
-fn candidates(report: &DevStorageReport, p: Palette) -> Div {
+fn candidates(report: &DevStorageReport, p: Palette, handle: &Entity<Shell>) -> Div {
     let queue = report.cleanup_candidates();
     let mut section = div()
         .v_flex()
@@ -169,7 +178,7 @@ fn candidates(report: &DevStorageReport, p: Palette) -> Div {
     }
     for item in queue.iter().take(MAX_ROWS) {
         section = section.child(
-            item_row("dev-candidate", item, item.reclaimable_size, p).child(caption(
+            item_row("dev-candidate", item, item.reclaimable_size, p, handle).child(caption(
                 format!(
                     "{} · risk: {} · {}",
                     item.category.label(),
@@ -224,16 +233,38 @@ fn directories(report: &DevStorageReport, p: Palette) -> Div {
 /// One item: its folder or file name with the size on the right, its full path beneath, and
 /// the rule that matched it on hover. `key` keeps element ids apart between lists, since one
 /// folder can show in several.
-fn item_row(key: &'static str, item: &InsightItem, bytes: u64, p: Palette) -> Stateful<Div> {
+fn item_row(
+    key: &'static str,
+    item: &InsightItem,
+    bytes: u64,
+    p: Palette,
+    handle: &Entity<Shell>,
+) -> Stateful<Div> {
+    let node = item.node_id;
+    let handle = handle.clone();
     let name = item.path.file_name().map_or_else(
         || item.path.display().to_string(),
         |name| name.to_string_lossy().into_owned(),
     );
     let reason = SharedString::from(item.reason.clone());
     div()
-        .id((key, item.node_id.index()))
+        .id((key, node.index()))
         .v_flex()
         .w_full()
+        .tab_index(0)
+        .role(Role::Button)
+        .aria_label(format!(
+            "Show {name} in the charts, {}, {}",
+            format_bytes(bytes),
+            item.path.display()
+        ))
+        .rounded(p.radius_sm)
+        .border_1()
+        .border_color(gpui_kit::transparent_black())
+        .focus_visible(move |style| style.border_color(p.focus))
+        .cursor_pointer()
+        .hover(|style| style.bg(p.border.opacity(0.35)))
+        .on_click(move |_, _, cx| handle.update(cx, |shell, cx| shell.show_in_charts(node, cx)))
         .child(row(name, format_bytes(bytes), None, p))
         .child(caption(item.path.display().to_string(), p))
         .tooltip(move |window, cx| Tooltip::new(reason.clone()).build(window, cx))

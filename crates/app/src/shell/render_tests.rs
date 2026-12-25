@@ -665,3 +665,34 @@ fn the_workspaces_dialog_saves_renames_restores_and_deletes_a_custom_layout(
     assert_eq!(active(cx), "Disk overview");
     close_dialogs(cx, window);
 }
+
+/// Developer storage opens what it lists: a folder itself, a file inside its folder.
+#[gpui_kit::test]
+fn a_listed_item_opens_in_the_charts(cx: &mut TestAppContext) {
+    let shell = new_shell(cx);
+    let window = open(cx, &shell);
+    let _tmp = load(cx, &shell);
+    let (file, folder) = cx.read(|cx| {
+        let files = shell.read(cx).tree.clone().unwrap();
+        files
+            .attached_ids()
+            .find_map(|id| {
+                let entry = files.node(id)?;
+                let parent = entry.parent()?;
+                (entry.kind() == timberstat_filesystem::EntryKind::File && parent != NodeId::ROOT)
+                    .then_some((id, parent))
+            })
+            .unwrap()
+    });
+    shell.update(cx, |s, cx| s.show_in_charts(file, cx));
+    cx.read(|cx| {
+        assert_eq!(shell.read(cx).focus, folder);
+        assert_eq!(shell.read(cx).selected, Some(file));
+    });
+    shell.update(cx, |s, cx| s.show_in_charts(folder, cx));
+    cx.read(|cx| {
+        assert_eq!(shell.read(cx).focus, folder);
+        assert_eq!(shell.read(cx).selected, None);
+    });
+    settle(cx, window);
+}

@@ -547,6 +547,22 @@ impl Shell {
         self.focus_without_history(node, cx);
     }
 
+    /// Makes the charts show `node`: a folder opens, and a file is selected in its folder.
+    pub(super) fn show_in_charts(&mut self, node: NodeId, cx: &mut Context<Self>) {
+        let Some(entry) = self.tree.as_deref().and_then(|files| files.node(node)) else {
+            return;
+        };
+        let (folder, selected) = match entry.kind() {
+            timberstat_filesystem::EntryKind::Directory => (node, None),
+            _ => (entry.parent().unwrap_or(NodeId::ROOT), Some(node)),
+        };
+        if folder != self.focus {
+            self.focus_on(folder, cx);
+        }
+        self.selected = selected;
+        cx.notify();
+    }
+
     /// Moves the focus without touching Back/Forward. Used by Back and Forward themselves.
     pub(super) fn focus_without_history(&mut self, node: NodeId, cx: &mut Context<Self>) {
         self.focus = node;

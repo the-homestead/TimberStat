@@ -80,7 +80,7 @@ pub(super) fn body(
         WidgetKind::Duplicates => duplicates_view::body(shell, p, handle),
         WidgetKind::Compare => compare_view::body(shell, p, handle),
         WidgetKind::Archive => archive_view::body(shell, p, handle),
-        WidgetKind::DevStorage => dev_storage_view::body(shell, p),
+        WidgetKind::DevStorage => dev_storage_view::body(shell, p, handle),
         WidgetKind::Heatmap => super::insights_view::heatmap(shell, p),
         WidgetKind::Timeline => super::insights_view::timeline(shell, p),
         WidgetKind::Composition => super::insights_view::composition(shell, p),
