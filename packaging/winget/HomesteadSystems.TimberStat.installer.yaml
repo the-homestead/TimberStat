@@ -1,6 +1,6 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.10.0.schema.json
 PackageIdentifier: HomesteadSystems.TimberStat
-PackageVersion: 0.5.1
+PackageVersion: 0.5.2
 InstallerType: nullsoft
 Scope: user
 UpgradeBehavior: install
@@ -8,7 +8,7 @@ ProductCode: TimberStat
 ReleaseDate: 2026-12-25
 Installers:
 - Architecture: x64
-  InstallerUrl: https://github.com/the-homestead/TimberStat/releases/download/v0.5.1/TimberStat-0.5.1-windows-x64-setup.exe
-  InstallerSha256: 3BAF665A808EC19DAB49FE4A8FEE29FF7524257B43CDE21F690E83D868D22FF9
+  InstallerUrl: https://github.com/the-homestead/TimberStat/releases/download/v0.5.2/TimberStat-0.5.2-windows-x64-setup.exe
+  InstallerSha256: 79D83773190A8098BF52C8DD3F1CDB58DC19D5731AD56A6FEFD008D4A339D2F9
 ManifestType: installer
 ManifestVersion: 1.10.0
