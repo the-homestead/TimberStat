@@ -1,0 +1,4 @@
+# Builds the Visual C++ runtime into the programs. Without it they need VCRUNTIME140.dll, which a
+# clean Windows does not have, and they do not start.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
