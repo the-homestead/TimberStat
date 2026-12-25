@@ -1,0 +1,3 @@
+# cmd.exe needs CRLF, and a shell script fails on it, whatever core.autocrlf says.
+*.bat text eol=crlf
+*.sh  text eol=lf
