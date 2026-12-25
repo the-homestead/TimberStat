@@ -26,8 +26,8 @@
     <text x="924.8" y="143.0" font-size="18" fill="#fbe8c0" opacity="0.85" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">130.1 GiB</text>
     <rect x="1036.0" y="72.0" width="108.0" height="113.4" rx="6" fill="#9aa456" stroke="#351507" stroke-width="3.5"/>
     <rect x="913.8" y="185.4" width="113.4" height="77.4" rx="6" fill="#8a5a2b" stroke="#351507" stroke-width="3.5"/>
-    <text x="924.8" y="212.4" font-size="18" font-weight="700" fill="#fbe8c0">Riot</text>
-    <text x="924.8" y="233.4" font-size="18" font-weight="700" fill="#fbe8c0">Games</text>
+    <text x="924.8" y="212.4" font-size="18" font-weight="700" fill="#fbe8c0">Games</text>
+    <text x="924.8" y="235.4" font-size="18" fill="#fbe8c0" opacity="0.85" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">82.4 GiB</text>
     <rect x="913.8" y="262.8" width="113.4" height="69.2" rx="6" fill="#7d8236" stroke="#351507" stroke-width="3.5"/>
     <rect x="1027.2" y="185.4" width="116.8" height="64.8" rx="6" fill="#9aa456" stroke="#351507" stroke-width="3.5"/>
     <text x="1038.2" y="212.4" font-size="18" font-weight="700" fill="#351507">Dev</text>

@@ -13,7 +13,7 @@ MONO = "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace"
 
 SCAN = [  # name, GiB (C:\, 7,176,706 files, 1.2 TiB)
     ("Users", 668.1), ("Program Files", 130.1), ("Program Files (x86)", 115.0),
-    ("Riot Games", 82.4), ("ProgramData", 73.6), ("Dev", 71.0),
+    ("Games", 82.4), ("ProgramData", 73.6), ("Dev", 71.0),
     ("Windows", 58.5), ("pagefile.sys", 31.2),
 ]
 FILLS = [AMBER, OLIVE, SAGE, BARK, MOSS, SAGE, OLIVE, BARK]
