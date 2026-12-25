@@ -2,10 +2,11 @@
 //! app run. Scans send it requests through a folder for this run; the helper answers in the same
 //! folder. Windows shows its consent prompt once, when the helper starts.
 //!
-//! The helper accepts only drive volumes (`//./X:`), and writes only inside its own folder.
+//! The helper accepts only drive volumes (`//./X:`), and only creates new files, with names it
+//! picks itself, inside a folder it holds open (see `timberstat_diskprobe::helper_folder`).
 
 use std::{
-    io::{BufRead, BufReader, Write},
+    io::{BufRead, BufReader, Read, Seek, Write},
     path::{Path, PathBuf},
     sync::{
         Mutex, OnceLock,
@@ -15,6 +16,7 @@ use std::{
 };
 
 use timberstat_diskprobe::elevate::{Elevated, LaunchError};
+use timberstat_diskprobe::helper_folder::HelperFolder;
 use timberstat_filesystem::FileTree;
 use timberstat_ntfs::{SummaryProgress, VolumeSummary};
 
@@ -28,6 +30,9 @@ const HEARTBEAT_EVERY: Duration = Duration::from_secs(5);
 const HELPER_IDLE_LIMIT: Duration = Duration::from_secs(30);
 /// How often the helper checks its folder for a request, and the window checks for an answer.
 const POLL: Duration = Duration::from_millis(100);
+
+/// Most bytes read from a request. A real one is a volume name and a number.
+const MAX_REQUEST_BYTES: u64 = 1024;
 
 /// Separates the summary from the folder tree inside the one result file.
 const TREE_MARKER: &str = "--tree--\n";
@@ -48,6 +53,8 @@ struct Helper {
 /// Files shared between the window and the elevated helper for one scan.
 #[derive(Debug, Clone)]
 pub struct FastPaths {
+    /// The scan's number. The helper names the files below from it.
+    id: u64,
     /// The helper writes one file: the summary, a `--tree--` line, then the folder tree.
     /// On failure it writes a single `error=` line instead.
     pub output: PathBuf,
@@ -59,9 +66,10 @@ pub struct FastPaths {
 
 impl FastPaths {
     pub fn for_this_run() -> Self {
-        let seq = NEXT_RESULT.fetch_add(1, Ordering::Relaxed);
-        let base = session_dir().join(format!("result-{seq}"));
+        let id = NEXT_RESULT.fetch_add(1, Ordering::Relaxed);
+        let base = session_dir().join(format!("result-{id}"));
         Self {
+            id,
             output: base.with_extension("txt"),
             started: base.with_extension("started"),
             progress: base.with_extension("progress"),
@@ -139,7 +147,7 @@ fn request_scan(volume: &str, paths: &FastPaths) -> Result<(VolumeSummary, FileT
     let dir = session_dir();
     let temp = dir.join("request.tmp");
     let request = dir.join("request");
-    std::fs::write(&temp, format!("{volume}\n{}\n", paths.output.display()))
+    std::fs::write(&temp, format!("{volume}\n{}\n", paths.id))
         .and_then(|()| std::fs::rename(&temp, &request))
         .map_err(|error| {
             tracing::error!(
@@ -298,38 +306,83 @@ fn read_result(paths: &FastPaths) -> Result<(VolumeSummary, FileTree), String> {
 /// Entry point for the elevated helper: runs the requests in its folder until the window stops
 /// refreshing the heartbeat. `args[0]` is the shared folder.
 pub fn service_main(args: &[String]) -> i32 {
-    let Some(dir) = args.first().map(PathBuf::from) else {
+    let Some(folder) = args
+        .first()
+        .and_then(|dir| open_run_folder(Path::new(dir)).ok())
+    else {
         return 2;
     };
-    let _ = std::fs::write(dir.join("ready"), "");
+    let _ = folder.create("ready");
     loop {
         std::thread::sleep(POLL);
-        if let Some((volume, output)) = take_request(&dir) {
-            let in_folder = Path::new(&output).parent() == Some(dir.as_path());
-            if valid_volume(&volume) && in_folder {
-                let _ = helper_main(&[volume, output]);
-            } else if in_folder {
-                let _ = std::fs::write(&output, "error=the request was not valid\n");
-            }
+        if let Some((volume, id)) = take_request(folder.path()) {
+            let _ = answer_request(&folder, &volume, id);
         }
-        let idle = heartbeat_age(&dir).is_none_or(|age| age > HELPER_IDLE_LIMIT);
+        let idle = heartbeat_age(folder.path()).is_none_or(|age| age > HELPER_IDLE_LIMIT);
         if idle {
             break;
         }
     }
-    let _ = std::fs::remove_dir_all(&dir);
+    clean_up(folder);
     0
 }
 
-/// Reads and removes the request in the helper's folder, if there is one.
-fn take_request(dir: &Path) -> Option<(String, String)> {
+/// Holds the folder in `dir`, if it is one this app makes: named `<pid>-<time>`, and with
+/// nothing in it but run files. Any other folder is refused, so the elevated helper cannot be
+/// pointed at a folder that belongs to something else.
+fn open_run_folder(dir: &Path) -> std::io::Result<HelperFolder> {
+    let refused = || std::io::Error::other("not a Fast scan folder");
+    let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    let named = dir
+        .file_name()
+        .and_then(|name| name.to_str())
+        .and_then(|name| name.split_once('-'))
+        .is_some_and(|(pid, time)| digits(pid) && digits(time));
+    if !named {
+        return Err(refused());
+    }
+    let folder = HelperFolder::open(dir)?;
+    if folder.names()?.iter().all(|name| is_run_file(name)) {
+        Ok(folder)
+    } else {
+        Err(refused())
+    }
+}
+
+/// True for the names the window and the helper use in the shared folder.
+fn is_run_file(name: &str) -> bool {
+    matches!(name, "alive" | "ready" | "request" | "request.tmp") || name.starts_with("result-")
+}
+
+/// Removes the run files, then the folder if nothing else is in it.
+fn clean_up(folder: HelperFolder) {
+    for name in folder.names().unwrap_or_default() {
+        if is_run_file(&name)
+            && let Ok(path) = folder.child(&name)
+        {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+    let path = folder.path().to_path_buf();
+    drop(folder);
+    let _ = std::fs::remove_dir(path);
+}
+
+/// Reads and removes the request in the helper's folder, if there is one: the volume, then the
+/// number of the scan, which names its result files.
+fn take_request(dir: &Path) -> Option<(String, u64)> {
     let request = dir.join("request");
-    let text = std::fs::read_to_string(&request).ok()?;
+    let mut text = String::new();
+    let read = std::fs::File::open(&request)
+        .ok()?
+        .take(MAX_REQUEST_BYTES)
+        .read_to_string(&mut text);
     let _ = std::fs::remove_file(&request);
+    read.ok()?;
     let mut lines = text.lines();
     let volume = lines.next()?.trim().to_string();
-    let output = lines.next()?.trim().to_string();
-    Some((volume, output))
+    let id = lines.next()?.trim().parse().ok()?;
+    Some((volume, id))
 }
 
 /// True for `//./X:` where X is a letter.
@@ -352,25 +405,23 @@ fn heartbeat_age(dir: &Path) -> Option<Duration> {
 
 /// Performs one scan for the helper. Writes `started` first, the progress file while reading,
 /// then the tree and the summary. The summary is written last, under its final name, so the
-/// window only reads a finished answer.
-pub fn helper_main(args: &[String]) -> i32 {
-    let (Some(volume), Some(output)) = (args.first(), args.get(1)) else {
-        return 2;
-    };
-    let output = PathBuf::from(output);
-    let progress_path = output.with_extension("progress");
-    let _ = std::fs::write(output.with_extension("started"), "");
+/// window only reads a finished answer. The helper picks every file name from the scan's number.
+fn answer_request(folder: &HelperFolder, volume: &str, id: u64) -> i32 {
+    if !valid_volume(volume) {
+        return save_answer(folder, id, |file| {
+            file.write_all(b"error=the request was not valid\n")
+        });
+    }
+    let _ = folder.create(&format!("result-{id}.started"));
+    // One open file for all progress lines, so nothing put at that name later is ever opened.
+    let mut progress = folder.create(&format!("result-{id}.progress")).ok();
 
     let mut last_write: Option<Instant> = None;
-    // The helper writes its progress files into the folder that holds `output`. Those writes
-    // are not changes to the scanned files, so that folder is left out of change detection.
-    let run_folder = output
-        .parent()
-        .and_then(|dir| timberstat_diskprobe::usn::file_reference(dir).ok())
-        .unwrap_or(0);
+    // The helper writes its progress into the run folder. Those writes are not changes to the
+    // scanned files, so that folder is left out of change detection.
     let mut journal = DriveJournal {
         letter: volume_letter(volume),
-        ignore: run_folder,
+        ignore: timberstat_diskprobe::usn::file_reference(folder.path()).unwrap_or(0),
     };
     let result = timberstat_ntfs::summarize_volume_checked(volume, &mut journal, |stage| {
         // Record reads come thousands of times a second; write the file at most every
@@ -380,22 +431,52 @@ pub fn helper_main(args: &[String]) -> i32 {
             return;
         }
         last_write = Some(Instant::now());
-        let _ = std::fs::write(&progress_path, stage_line(stage));
+        if let Some(file) = &mut progress {
+            let _ = rewrite(file, &stage_line(stage));
+        }
     });
-    let temp = output.with_extension("writing");
-    let saved = match result {
-        Ok((summary, tree, _check)) => save_result(&temp, &summary, &tree).or_else(|error| {
-            std::fs::write(&temp, format!("error=could not save the result: {error}\n"))
+    match result {
+        Ok((summary, tree, _check)) => {
+            save_answer(folder, id, |file| save_result(file, &summary, &tree))
+        }
+        Err(error) => save_answer(folder, id, |file| {
+            writeln!(file, "error={}", error.to_string().replace('\n', " "))
         }),
-        Err(error) => std::fs::write(
-            &temp,
-            format!("error={}\n", error.to_string().replace('\n', " ")),
-        ),
-    };
-    match saved.and_then(|()| std::fs::rename(&temp, &output)) {
+    }
+}
+
+/// Writes one answer under a temporary name, then gives it its final name. When `write` fails,
+/// the answer is that error. Returns 0, or 3 when no answer could be left.
+fn save_answer(
+    folder: &HelperFolder,
+    id: u64,
+    write: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
+) -> i32 {
+    let temp = format!("result-{id}.writing");
+    let saved = folder.create(&temp).and_then(|mut file| {
+        write(&mut file).or_else(|error| {
+            rewrite(
+                &mut file,
+                &format!("error=could not save the result: {error}\n"),
+            )
+        })?;
+        drop(file);
+        std::fs::rename(
+            folder.child(&temp)?,
+            folder.child(&format!("result-{id}.txt"))?,
+        )
+    });
+    match saved {
         Ok(()) => 0,
         Err(_) => 3,
     }
+}
+
+/// Replaces everything in an open file with `text`.
+fn rewrite(file: &mut std::fs::File, text: &str) -> std::io::Result<()> {
+    file.set_len(0)?;
+    file.rewind()?;
+    file.write_all(text.as_bytes())
 }
 
 /// The drive letter of a raw volume path such as `\\.\C:`, or `?` if there is none.
@@ -431,8 +512,12 @@ impl timberstat_ntfs::ChangeJournal for DriveJournal {
 }
 
 /// Writes the summary, the tree marker and the tree into one file, in that order.
-fn save_result(path: &Path, summary: &VolumeSummary, tree: &FileTree) -> std::io::Result<()> {
-    let mut file = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create(path)?);
+fn save_result(
+    file: &mut std::fs::File,
+    summary: &VolumeSummary,
+    tree: &FileTree,
+) -> std::io::Result<()> {
+    let mut file = std::io::BufWriter::with_capacity(1 << 20, file);
     file.write_all(summary.to_text().as_bytes())?;
     file.write_all(TREE_MARKER.as_bytes())?;
     timberstat_ntfs::write_tree(tree, &mut file)?;

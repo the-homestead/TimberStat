@@ -27,15 +27,22 @@ fn result_files_sit_beside_the_output() {
     assert_eq!(paths.started.with_extension("txt"), paths.output);
 }
 
-/// Paths for a test, in a folder unique to this test run.
-fn test_paths(name: &str) -> (PathBuf, FastPaths) {
+/// Paths for a test, in a new folder named like a real run folder.
+fn test_paths() -> (PathBuf, FastPaths) {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
     let dir = std::env::temp_dir().join(format!(
-        "timberstat-fast-test-{}-{name}",
-        std::process::id()
+        "{}-{nanos}{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     std::fs::create_dir_all(&dir).unwrap();
     let base = dir.join("result-1");
     let paths = FastPaths {
+        id: 1,
         output: base.with_extension("txt"),
         started: base.with_extension("started"),
         progress: base.with_extension("progress"),
@@ -60,13 +67,14 @@ fn test_summary() -> VolumeSummary {
 
 #[test]
 fn one_result_file_round_trips_summary_and_tree() {
-    let (dir, paths) = test_paths("round-trip");
+    let (dir, paths) = test_paths();
     let root = timberstat_filesystem::NewEntry::directory(
         std::ffi::OsString::from("root"),
         timberstat_filesystem::Metadata::default(),
     );
     let tree = FileTree::with_root(root);
-    save_result(&paths.output, &test_summary(), &tree).unwrap();
+    let mut file = std::fs::File::create(&paths.output).unwrap();
+    save_result(&mut file, &test_summary(), &tree).unwrap();
 
     let (summary, read) = read_result(&paths).unwrap();
     assert_eq!(summary.volume, "//./Z:");
@@ -83,7 +91,7 @@ fn one_result_file_round_trips_summary_and_tree() {
 
 #[test]
 fn helper_error_line_is_returned_as_the_failure() {
-    let (dir, paths) = test_paths("error-line");
+    let (dir, paths) = test_paths();
     std::fs::write(&paths.output, "error=access denied on //./Z:\n").unwrap();
     assert_eq!(read_result(&paths).unwrap_err(), "access denied on //./Z:");
     std::fs::remove_dir_all(dir).unwrap();
@@ -91,7 +99,7 @@ fn helper_error_line_is_returned_as_the_failure() {
 
 #[test]
 fn answer_without_tree_marker_is_reported_incomplete() {
-    let (dir, paths) = test_paths("no-marker");
+    let (dir, paths) = test_paths();
     std::fs::write(&paths.output, test_summary().to_text()).unwrap();
     assert_eq!(
         read_result(&paths).unwrap_err(),
@@ -102,7 +110,7 @@ fn answer_without_tree_marker_is_reported_incomplete() {
 
 #[test]
 fn clear_removes_every_result_file() {
-    let (dir, paths) = test_paths("clear");
+    let (dir, paths) = test_paths();
     for path in [&paths.output, &paths.started, &paths.progress] {
         std::fs::write(path, "x").unwrap();
     }
@@ -117,7 +125,7 @@ fn clear_removes_every_result_file() {
 
 #[test]
 fn missing_answer_file_is_a_read_error() {
-    let (dir, paths) = test_paths("missing");
+    let (dir, paths) = test_paths();
     let error = read_result(&paths).unwrap_err();
     assert!(
         error.starts_with("could not read the helper answer"),
@@ -128,7 +136,7 @@ fn missing_answer_file_is_a_read_error() {
 
 #[test]
 fn summary_that_does_not_parse_is_reported() {
-    let (dir, paths) = test_paths("bad-summary");
+    let (dir, paths) = test_paths();
     std::fs::write(&paths.output, format!("not a summary\n{TREE_MARKER}")).unwrap();
     assert_eq!(
         read_result(&paths).unwrap_err(),
@@ -139,7 +147,7 @@ fn summary_that_does_not_parse_is_reported() {
 
 #[test]
 fn tree_that_does_not_parse_is_reported() {
-    let (dir, paths) = test_paths("bad-tree");
+    let (dir, paths) = test_paths();
     let text = format!(
         "{}{TREE_MARKER}this is not a tree\n",
         test_summary().to_text()
@@ -155,7 +163,7 @@ fn tree_that_does_not_parse_is_reported() {
 
 #[test]
 fn waiting_without_a_helper_fails_at_once() {
-    let (dir, paths) = test_paths("no-helper");
+    let (dir, paths) = test_paths();
     assert_eq!(
         wait_for_output(&paths).unwrap_err(),
         "the elevated helper stopped before it answered"
@@ -172,7 +180,7 @@ fn no_helper_counts_as_exited() {
 
 #[test]
 fn stage_lines_round_trip_through_the_progress_file() {
-    let (dir, paths) = test_paths("stage");
+    let (dir, paths) = test_paths();
     assert!(read_stage(&paths.progress).is_none(), "no file yet");
 
     std::fs::write(
@@ -200,25 +208,22 @@ fn stage_lines_round_trip_through_the_progress_file() {
 
 #[test]
 fn requests_are_taken_once_and_need_two_lines() {
-    let (dir, _paths) = test_paths("take");
+    let (dir, _paths) = test_paths();
     assert!(take_request(&dir).is_none(), "no request file");
 
     std::fs::write(dir.join("request"), "//./C:\n").unwrap();
     assert!(take_request(&dir).is_none(), "no output line");
     assert!(!dir.join("request").exists(), "the request is removed");
 
-    std::fs::write(dir.join("request"), " //./C: \n out.txt \n").unwrap();
-    assert_eq!(
-        take_request(&dir),
-        Some(("//./C:".to_string(), "out.txt".to_string()))
-    );
+    std::fs::write(dir.join("request"), " //./C: \n 7 \n").unwrap();
+    assert_eq!(take_request(&dir), Some(("//./C:".to_string(), 7)));
     assert!(take_request(&dir).is_none(), "taken only once");
     std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
 fn heartbeat_age_follows_the_alive_file() {
-    let (dir, _paths) = test_paths("heartbeat");
+    let (dir, _paths) = test_paths();
     assert!(heartbeat_age(&dir).is_none());
     std::fs::write(dir.join("alive"), "").unwrap();
     assert!(heartbeat_age(&dir).unwrap() < Duration::from_secs(60));
@@ -239,22 +244,15 @@ fn service_without_a_folder_argument_exits_with_usage_code() {
 
 #[test]
 fn service_answers_an_invalid_request_and_stops_without_a_heartbeat() {
-    let (dir, _paths) = test_paths("service-invalid");
-    let output = dir.join("result-7.txt");
-    std::fs::write(
-        dir.join("request"),
-        format!("C:\\Windows\n{}\n", output.display()),
-    )
-    .unwrap();
-    // The output must be inside the folder; this one is, but the volume is not a drive.
-    let code = service_main(&[dir.display().to_string()]);
-    assert_eq!(code, 0);
+    let (dir, _paths) = test_paths();
+    std::fs::write(dir.join("request"), "C:\\Windows\n7\n").unwrap();
+    assert_eq!(service_main(&[dir.display().to_string()]), 0);
     assert!(!dir.exists(), "the helper removes its folder when it stops");
 }
 
 #[test]
-fn service_ignores_a_request_whose_output_is_outside_its_folder() {
-    let (dir, _paths) = test_paths("service-outside");
+fn a_request_cannot_name_the_file_the_helper_writes() {
+    let (dir, _paths) = test_paths();
     let outside = std::env::temp_dir().join(format!(
         "timberstat-fast-test-{}-outside.txt",
         std::process::id()
@@ -269,8 +267,66 @@ fn service_ignores_a_request_whose_output_is_outside_its_folder() {
 }
 
 #[test]
+fn service_refuses_folders_that_are_not_run_folders_and_leaves_them_alone() {
+    let (dir, _paths) = test_paths();
+    // Not named like a run folder.
+    let other = dir.join("Program");
+    std::fs::create_dir(&other).unwrap();
+    assert_eq!(service_main(&[other.display().to_string()]), 2);
+    assert!(other.is_dir());
+    // Named like one, but holding someone else's file.
+    let used = dir.join("12-34");
+    std::fs::create_dir(&used).unwrap();
+    std::fs::write(used.join("important.cfg"), "keep").unwrap();
+    assert_eq!(service_main(&[used.display().to_string()]), 2);
+    assert_eq!(
+        std::fs::read_to_string(used.join("important.cfg")).unwrap(),
+        "keep"
+    );
+    assert_eq!(std::fs::read_dir(&used).unwrap().count(), 1);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[cfg(windows)]
+#[test]
+fn service_refuses_a_junction_and_does_not_write_through_it() {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let (dir, _paths) = test_paths();
+    let (target, link) = (dir.join("1-1"), dir.join("2-2"));
+    std::fs::create_dir(&target).unwrap();
+    let made = std::process::Command::new("cmd")
+        .args(["/c", "mklink", "/J"])
+        .arg(&link)
+        .arg(&target)
+        .creation_flags(CREATE_NO_WINDOW)
+        .output()
+        .unwrap();
+    assert!(made.status.success(), "{made:?}");
+    assert_eq!(service_main(&[link.display().to_string()]), 2);
+    assert_eq!(std::fs::read_dir(&target).unwrap().count(), 0);
+    std::fs::remove_dir(&link).unwrap();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn an_answer_never_opens_a_file_that_is_already_there() {
+    let (dir, paths) = test_paths();
+    std::fs::write(dir.join("result-1.writing"), "planted").unwrap();
+    let folder = open_run_folder(&dir).unwrap();
+    assert_eq!(answer_request(&folder, "not-a-volume", 1), 3);
+    assert!(!paths.output.exists());
+    assert_eq!(
+        std::fs::read_to_string(dir.join("result-1.writing")).unwrap(),
+        "planted"
+    );
+    drop(folder);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn service_writes_the_invalid_request_error_while_the_window_is_alive() {
-    let (dir, _paths) = test_paths("service-error-line");
+    let (dir, _paths) = test_paths();
     let output = dir.join("result-8.txt");
     let watcher_dir = dir.clone();
     let watcher_output = output.clone();
@@ -290,11 +346,7 @@ fn service_writes_the_invalid_request_error_while_the_window_is_alive() {
         answer
     });
     std::fs::write(dir.join("alive"), "").unwrap();
-    std::fs::write(
-        dir.join("request"),
-        format!("not-a-volume\n{}\n", output.display()),
-    )
-    .unwrap();
+    std::fs::write(dir.join("request"), "not-a-volume\n8\n").unwrap();
     assert_eq!(service_main(&[dir.display().to_string()]), 0);
     assert_eq!(
         watcher.join().unwrap().as_deref(),
@@ -303,34 +355,37 @@ fn service_writes_the_invalid_request_error_while_the_window_is_alive() {
 }
 
 #[test]
-fn helper_without_arguments_exits_with_usage_code() {
-    assert_eq!(helper_main(&[]), 2);
-    assert_eq!(helper_main(&["//./C:".to_string()]), 2);
-}
-
-#[test]
 fn helper_writes_an_error_answer_when_the_volume_cannot_be_read() {
-    let (dir, paths) = test_paths("helper-error");
-    // A raw volume this test process cannot open: no drive has this letter's device name
-    // available without elevation, and `?` is not a letter at all.
-    let code = helper_main(&["//./?:".to_string(), paths.output.display().to_string()]);
+    // A drive letter with no drive behind it.
+    let Some(letter) = ('D'..='Z').find(|l| !Path::new(&format!("{l}:\\")).exists()) else {
+        return;
+    };
+    let (dir, paths) = test_paths();
+    let folder = open_run_folder(&dir).unwrap();
+    let code = answer_request(&folder, &format!("//./{letter}:"), 1);
     assert_eq!(code, 0, "an error answer is still an answer");
     assert!(paths.started.exists(), "started is written first");
     let answer = std::fs::read_to_string(&paths.output).unwrap();
     assert!(answer.starts_with("error="), "{answer}");
     assert_eq!(answer.lines().count(), 1, "one line, newlines flattened");
+    drop(folder);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
 #[test]
-fn helper_reports_failure_when_the_answer_cannot_be_written() {
-    let (dir, _paths) = test_paths("helper-unwritable");
-    // The output folder does not exist, so neither the temp file nor the rename can succeed.
-    let output = dir.join("missing").join("result-1.txt");
+fn a_failed_save_becomes_the_answer() {
+    let (dir, paths) = test_paths();
+    let folder = open_run_folder(&dir).unwrap();
+    let code = save_answer(&folder, 1, |file| {
+        file.write_all(b"half an answer that must not stay")?;
+        Err(std::io::Error::other("disk full"))
+    });
+    assert_eq!(code, 0);
     assert_eq!(
-        helper_main(&["//./?:".to_string(), output.display().to_string()]),
-        3
+        read_result(&paths).unwrap_err(),
+        "could not save the result: disk full"
     );
+    drop(folder);
     std::fs::remove_dir_all(dir).unwrap();
 }
 
