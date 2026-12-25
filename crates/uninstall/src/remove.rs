@@ -555,7 +555,9 @@ pub(crate) fn delete_registry(
 /// Exports the key to a `.reg` file in `backup`. Returns the file path.
 #[cfg(windows)]
 pub(crate) fn export_backup(hive: Hive, key: &str, backup: &Path) -> Result<PathBuf, String> {
+    use std::hash::{BuildHasher, RandomState};
     use std::os::windows::process::CommandExt;
+    use std::process::Stdio;
     use std::time::{SystemTime, UNIX_EPOCH};
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -569,13 +571,16 @@ pub(crate) fn export_backup(hive: Hive, key: &str, backup: &Path) -> Result<Path
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .take(80)
         .collect();
-    let file = backup.join(format!("{stamp}-{safe}.reg"));
+    // The random part keeps two keys with the same first 80 characters apart, and means no other
+    // program can put a link at this name before an elevated export writes it.
+    let unique = RandomState::new().hash_one(key);
+    let file = backup.join(format!("{stamp}-{safe}-{unique:016x}.reg"));
     let source = format!("{}\\{key}", hive_name(hive));
     let output = Command::new("reg")
         .arg("export")
         .arg(&source)
         .arg(&file)
-        .arg("/y")
+        .stdin(Stdio::null())
         .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|error| format!("backup failed: {error}"))?;
