@@ -15,18 +15,25 @@ pub struct LiveHook<'a> {
     pub snapshot: &'a mut dyn FnMut(&mut FileTree),
 }
 
+/// A snapshot sums the whole tree, so its cost grows with the scan. Waiting this many times
+/// that cost before the next one keeps snapshots near a tenth of the scan's time.
+const COST_SHARE: u32 = 9;
+
 /// Live-hook bookkeeping kept by the coordinator.
 pub(crate) struct LiveState<'a> {
     pub(crate) hook: LiveHook<'a>,
     pub(crate) last: Instant,
+    /// How long the last snapshot took to produce.
+    pub(crate) cost: Duration,
     pub(crate) dirty: bool,
 }
 
 impl LiveState<'_> {
     pub(crate) fn gap(&self) -> Duration {
-        match self.hook.cadence {
+        let gap = match self.hook.cadence {
             Cadence::Interval(gap) | Cadence::OnFolder { min_gap: gap } => gap,
-        }
+        };
+        gap.max(self.cost * COST_SHARE)
     }
 }
 
@@ -45,8 +52,10 @@ pub(crate) fn emit_if_due(tree: &mut FileTree, live: &mut Option<LiveState<'_>>)
     if !live.dirty || live.last.elapsed() < live.gap() {
         return;
     }
+    let started = Instant::now();
     tree.roll_up();
     (live.hook.snapshot)(tree);
     live.last = Instant::now();
+    live.cost = live.last - started;
     live.dirty = false;
 }

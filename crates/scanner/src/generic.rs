@@ -138,6 +138,7 @@ fn scan_generic(
         let mut live = hook.map(|hook| LiveState {
             hook,
             last: Instant::now(),
+            cost: Duration::ZERO,
             dirty: false,
         });
         // A clock-driven hook wakes the loop when no folder finishes; otherwise the loop
