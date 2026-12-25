@@ -49,6 +49,11 @@ Files built from now on also carry a GitHub build attestation:
 - **Tiled workspace.** Folder tree, summary, extensions, treemap, sunburst, pie chart and
   duplicates sit side by side. Drag a widget's header to swap places, drag an edge to resize
   its neighbours, close what you don't need. The layout is saved.
+- **Workspaces for one question each.** *Disk overview*, *Largest files*, *File types*, *Old
+  files*, *Duplicates*, *Changes* since an earlier scan, *Folder explorer* and *Developer
+  storage*. Change any of them, or save your own.
+- **Largest files.** The 1,000 biggest files under the open folder, at any depth, with folder,
+  date and share. Order them by size or oldest first, and narrow them with the search.
 - **Logical or on-disk size.** Switch every view between file size and space actually
   allocated (on-disk sizes come from a Fast NTFS scan).
 - **Duplicates.** Groups files of equal size, compares a sample, then a BLAKE3 hash, then the
