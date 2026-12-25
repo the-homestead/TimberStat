@@ -1,0 +1,13 @@
+# Keeps the pinned workflow actions current. Rust crates are left out on purpose: GPUI upgrades
+# need care, and `cargo deny` checks crates for known vulnerabilities.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
