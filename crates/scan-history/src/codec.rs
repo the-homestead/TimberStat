@@ -88,6 +88,12 @@ fn corrupt(_bytes: &[u8], reason: &str) -> Error {
     }
 }
 
+/// `len` bytes from `start`, or `None` when they do not all exist. Lengths come from the file,
+/// so the end is computed without overflow.
+fn take(bytes: &[u8], start: usize, len: usize) -> Option<&[u8]> {
+    bytes.get(start..start.checked_add(len)?)
+}
+
 fn kind_code(kind: &EntryKind) -> u8 {
     match kind {
         EntryKind::File => 0,
@@ -114,10 +120,8 @@ fn decode_provenance(bytes: &[u8]) -> Result<ScanProvenance, Error> {
         ScanMethod::from_code(method_code).ok_or_else(|| corrupt(bytes, "unknown scan method"))?;
     let timestamp = zigzag_decode(get_uvarint(bytes, &mut pos)?);
     let root_len = get_uvarint(bytes, &mut pos)? as usize;
-    if pos + root_len > bytes.len() {
-        return Err(corrupt(bytes, "truncated scan root"));
-    }
-    let root_bytes = &bytes[pos..pos + root_len];
+    let root_bytes =
+        take(bytes, pos, root_len).ok_or_else(|| corrupt(bytes, "truncated scan root"))?;
     let root = OsString::from(String::from_utf8_lossy(root_bytes).into_owned());
     Ok(ScanProvenance {
         method,
@@ -197,16 +201,15 @@ fn decode_entry(bytes: &[u8], pos: &mut usize, version: u32) -> Result<ScanEntry
         Some(parent_raw)
     };
     let name_len = get_uvarint(bytes, pos)? as usize;
-    if *pos + name_len > bytes.len() {
-        return Err(corrupt(bytes, "truncated scan entry name"));
-    }
-    let name_bytes = &bytes[*pos..*pos + name_len];
+    let name_bytes =
+        take(bytes, *pos, name_len).ok_or_else(|| corrupt(bytes, "truncated scan entry name"))?;
     *pos += name_len;
     let name = OsString::from(String::from_utf8_lossy(name_bytes).into_owned());
     let kind = match get_uvarint(bytes, pos)? {
         0 => EntryKind::File,
         1 => EntryKind::Directory,
         2 => EntryKind::Symlink,
+        3 => EntryKind::Other,
         _ => return Err(corrupt(bytes, "unknown entry kind")),
     };
     let logical_size = get_uvarint(bytes, pos)?;
@@ -360,5 +363,46 @@ mod tests {
             assert_eq!(encoded.first(), Some(&code));
             assert_eq!(decode_provenance(&encoded).unwrap(), provenance);
         }
+    }
+
+    fn raw_with(kinds: &[EntryKind]) -> RawScan {
+        RawScan {
+            provenance: ScanProvenance {
+                method: ScanMethod::GenericTraversal,
+                timestamp_unix_secs: 7,
+                root: PathBuf::from("root"),
+            },
+            entries: kinds
+                .iter()
+                .map(|kind| ScanEntry {
+                    parent: None,
+                    name: OsString::from("entry"),
+                    kind: *kind,
+                    logical_size: 1,
+                    physical_size: None,
+                    identity: None,
+                    hardlink_duplicate: false,
+                    unreadable: false,
+                    modified_unix_secs: None,
+                    readonly: false,
+                    windows_attributes: None,
+                })
+                .collect(),
+            schema_version: CURRENT_SCHEMA,
+        }
+    }
+
+    #[test]
+    fn every_entry_kind_loads_after_saving() {
+        let raw = raw_with(&[
+            EntryKind::File,
+            EntryKind::Directory,
+            EntryKind::Symlink,
+            EntryKind::Other,
+        ]);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("scan");
+        std::fs::write(&path, encode(&raw).unwrap()).unwrap();
+        assert_eq!(decode_file(&path).unwrap(), raw);
     }
 }
