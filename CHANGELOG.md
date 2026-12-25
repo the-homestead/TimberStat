@@ -3,6 +3,116 @@
 All notable changes to TimberStat are documented here. This file is generated from
 Conventional Commits by git-cliff on each release; do not edit it by hand.
 
+## [0.5.0] - 2026-12-25
+
+### Added
+
+- **diskprobe:** Add a held folder for elevated helpers (2d26b7e)
+- **archive:** Let callers stop a running handler (81f477e)
+- **diskprobe:** List running processes (93072ab)
+- **updater:** Require signed updates (b2ea2ee)
+- **tools:** Add a script that signs a draft release (4c04433)
+- **scripts:** Add Windows setup, check and release scripts (96e9057)
+- **scripts:** Add Linux setup, check and release scripts (1e28a60)
+- **core:** Open with the tree, summary and treemap (a13afec)
+- **core:** Remember that the tour was shown (b8a7545)
+- **core:** Add eight editor themes (3a9c1b6)
+- **app:** Offer the new themes and make the tiles reachable by keyboard (49ac24c)
+- **app:** Show workspaces as pictures of their layout (7a37c70)
+- **app:** Move Places to a dialog with a toolbar button (8ae33d2)
+- **app:** Add a first-run tour (5ea049e)
+- **app:** Make every folder tree column resizable (3da8303)
+- **app:** Open developer storage items in the charts (90c341d)
+- **core:** Give each built-in workspace one question to answer (0af5f57)
+- **app:** Add a Largest files list and the new workspaces (d69e1f8)
+- **app:** Put Uninstall programs on the toolbar, start screen and tour (01dc867)
+- **app:** Highlight a file type in the charts (5d87582)
+- **uninstall:** Give Store apps their Start menu names (90358e0)
+- **app:** Reorganize the Uninstall programs window (0aef73a)
+
+### Fixed
+
+- **engine:** Keep the elevated scan helper inside its own folder (905f8f1)
+- **uninstall:** Refuse shared folders, other spellings and links (8edfd9a)
+- **uninstall:** Protect shared registry lists (2c8779b)
+- **uninstall:** Never overwrite a registry backup (f603638)
+- **uninstall:** Hold the backup folder during elevated removal (8b6fff2)
+- **archive:** Extract large single files whole (0364224)
+- **archive:** Refuse a listing that was cut short (3845310)
+- **archive:** Do not read file names as options (ed6cbec)
+- **app:** Stop the archive tool when Stop is pressed (b7110a2)
+- **app:** Limit update downloads in size and time (29f5345)
+- **app:** Do not install updates over portable and all-users copies (5256021)
+- **scan-history:** Load scans that hold special files (772118f)
+- **export:** Mark names that read as formulas as text in CSV (2bcf59d)
+- **deps:** Update serde_json for three advisories (6ee3b8d)
+- **archive:** Refuse links that lead outside the destination (c96564b)
+- **scripts:** Make the Linux scripts executable (f6224ec)
+- **app:** Make the text on status tags readable (bd5de17)
+- **app:** Bundle the package icons (9495258)
+- **app:** Show a folder's full on-disk size on hover (7bde0de)
+- **app:** Copy a folder's full sizes with its details (b52a1b9)
+- **app:** Show a folder's full sizes in Properties (d02d780)
+
+### Performance
+
+- **scan-history:** List scans without decoding their entries (5589885)
+- **uninstall:** List processes without starting PowerShell (6fcbd45)
+- **filesystem:** Shrink tree nodes from 184 to 152 bytes (6762b63)
+- **duplicates:** Do not hash small files twice (1634ea5)
+- **scanner:** Space out live snapshots on large scans (f469503)
+- **app:** Build treemap text only where it can show (c3912e5)
+
+### Documentation
+
+- **security:** Describe the helpers, archives, updates and builds as they are now (99a075a)
+- **readme:** Cover update limits and the Rust 1.95 check (fd9c503)
+- **ideas:** Add link to mobile support project (47a0fa5)
+- **release:** Describe signing, attestations and winget (4ba2b6b)
+- **security:** Describe signed updates, attestations and archive links (51dc6a4)
+- **readme:** Show how to verify a download (62376b8)
+- **contributing:** Describe the git hooks (f24a316)
+- **contributing:** Use the setup and check scripts (3b2f6fe)
+- **release:** Use the release scripts (4586ca1)
+- **accessibility:** Cover Places, workspaces and the tour (a70e059)
+- **readme:** Describe the workspaces and the Largest files list (abfa748)
+- **accessibility:** Cover the largest files, column handles and developer storage (e195b83)
+- **readme:** Mention uninstalling programs (cf82942)
+- **accessibility:** Cover the toolbar buttons (eb1e4fb)
+- **readme:** Mention highlighting a file type (50bb7e5)
+- **accessibility:** Cover the file type buttons (d73c034)
+- **ideas:** Add an optional MCP server (f713225)
+- **readme:** Describe sorting and filtering installed programs (643759f)
+- **accessibility:** Cover the Uninstall programs window (592f7ca)
+- **readme:** Show the app in staggered screenshots (2c1737c)
+- **readme:** Remove the old drive screenshot (0ca22d8)
+- **readme:** Use a generic folder name in the banner (6405010)
+- **readme:** Show uninstalling, workspaces and themes (5f16a8f)
+- **readme:** Show the Neutral and Gruvbox themes (31a5c20)
+- **readme:** Show both themes in dark and light (02ea405)
+- **readme:** Add dark Gruvbox theme image to overview (735d423)
+
+### Tests
+
+- **app:** Start every test from its own layout (d5238d8)
+
+### Build and CI
+
+- Give write access only to the publish jobs (ee99128)
+- Check the AppRun download against a hash (653dc75)
+- Pin actions to commits (69ff03a)
+- Really check with Rust 1.95 (a03d621)
+- **release:** Attest builds and hold releases as drafts until signed (c99290f)
+- **beta:** Attest builds (d6e5572)
+- **winget:** Add package manifests (da2b5dd)
+- **dependabot:** Update workflow actions monthly (f845f09)
+- **hooks:** Check commits and pushes with lefthook (881a680)
+- **repo:** Pin line endings for scripts (f3a5d7f)
+
+### Style
+
+- **app:** Satisfy the Rust 1.101 lint in the folder tree (f06e6e7)
+
 ## [0.4.2] - 2026-12-03
 
 ### Tests
