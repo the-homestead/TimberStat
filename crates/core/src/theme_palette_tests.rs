@@ -88,3 +88,55 @@ fn readable_text_is_black_on_light_and_white_on_dark() {
     assert_eq!(readable_on(0xffff_ffff), 0x0a0a_0aff);
     assert_eq!(readable_on(0x0a0a_0aff), 0xffff_ffff);
 }
+
+/// WCAG contrast between two opaque colors.
+fn contrast(a: u32, b: u32) -> f64 {
+    let luminance = |token: u32| {
+        let linear = |shift: u32| {
+            let value = f64::from(((token >> shift) & 0xff) as u8) / 255.0;
+            if value <= 0.040_45 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * linear(24) + 0.7152 * linear(16) + 0.0722 * linear(8)
+    };
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+#[test]
+fn editor_schemes_have_unique_ids_and_readable_text_in_both_modes() {
+    let mut ids: Vec<_> = families().map(|family| family.id).collect();
+    let all = ids.len();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), all);
+
+    for scheme in EDITOR_FAMILIES {
+        assert!(is_known(scheme.id));
+        assert!(!scheme.light.is_dark(), "{} light", scheme.id);
+        assert!(scheme.dark.is_dark(), "{} dark", scheme.id);
+        for palette in [scheme.light, scheme.dark] {
+            for (text, under) in [
+                (Token::Foreground, Token::Background),
+                (Token::CardForeground, Token::Card),
+                (Token::AccentForeground, Token::Accent),
+                (Token::MutedForeground, Token::Background),
+                (Token::MutedForeground, Token::Card),
+                (Token::MutedForeground, Token::Muted),
+                (Token::Primary, Token::Background),
+                (Token::PrimaryForeground, Token::Primary),
+                (Token::Destructive, Token::Background),
+            ] {
+                let ratio = contrast(palette.get(text), palette.get(under));
+                assert!(
+                    ratio >= 4.5,
+                    "{}: {text:?} on {under:?} is {ratio:.2}",
+                    scheme.id
+                );
+            }
+        }
+    }
+}

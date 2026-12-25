@@ -8,6 +8,8 @@
 //!
 //! The data lives in `theme_palette_data.rs`, written by
 //! `tools/generate_theme_palettes.py`. Change a color on the web and run the script again.
+//! [`EDITOR_FAMILIES`] adds editor color schemes such as Nord and Gruvbox; those are kept by hand
+//! in `theme_palette_editors.rs`.
 
 /// The color tokens a palette carries, in the order the generated file stores them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,6 +157,7 @@ pub struct PrimaryOverride {
 }
 
 include!("theme_palette_data.rs");
+include!("theme_palette_editors.rs");
 
 /// The prefix a Catppuccin theme id carries, as in `catppuccin-mocha`.
 const CATPPUCCIN_PREFIX: &str = "catppuccin-";
@@ -162,9 +165,14 @@ const CATPPUCCIN_PREFIX: &str = "catppuccin-";
 /// The family the app uses when none is chosen. It is the look the app has by default.
 pub const DEFAULT_FAMILY: &str = "neutral";
 
+/// Every family the picker offers: the generated ones, then the editor color schemes.
+pub fn families() -> impl Iterator<Item = &'static ThemeFamily> {
+    FAMILIES.iter().chain(EDITOR_FAMILIES)
+}
+
 /// The family `id` names, or `None` when it is not one.
 pub fn family(id: &str) -> Option<&'static ThemeFamily> {
-    FAMILIES.iter().find(|family| family.id == id)
+    families().find(|family| family.id == id)
 }
 
 /// The flavour `id` names. Accepts both `mocha` and `catppuccin-mocha`.
