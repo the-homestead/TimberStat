@@ -343,7 +343,7 @@ pub fn delete_leftovers(items: &[Leftover], roots: &Roots, backup: &Path) -> Rem
                 if !registry_present(*hive, key, value.as_deref()) {
                     continue;
                 }
-                let outcome = match check_registry_key(key) {
+                let outcome = match check_registry_key(key, value.as_deref()) {
                     Ok(()) => delete_registry(*hive, key, value.as_deref(), backup),
                     Err(reason) => Err(RegError::Other(reason)),
                 };
@@ -385,7 +385,7 @@ fn is_access_denied(text: &str) -> bool {
     text.contains("access") || text.contains("denied") || text.contains("0x80270021")
 }
 
-/// Registry keys under these paths are never deleted, whatever a scan reports.
+/// These exact registry keys are never deleted, whatever a scan reports. Many programs share them.
 const PROTECTED_KEYS: &[&str] = &[
     "software",
     "software\\microsoft",
@@ -394,16 +394,41 @@ const PROTECTED_KEYS: &[&str] = &[
     "software\\microsoft\\windows",
     "software\\microsoft\\windows nt",
     "software\\microsoft\\windows\\currentversion",
+    "software\\policies",
+    "software\\policies\\microsoft",
+    "software\\clients",
+    "software\\registeredapplications",
+    "system\\currentcontrolset",
+    "system\\currentcontrolset\\control",
+    "system\\currentcontrolset\\services",
 ];
+
+/// Keys under `...\Windows\CurrentVersion` that hold one entry per program. A single value in
+/// them may be deleted, but never the key itself.
+const SHARED_LISTS: &[&str] = &["app paths", "explorer", "run", "runonce", "uninstall"];
 
 /// A registry path TimberStat will touch: at least two components, not one of the shared
 /// roots above, and no characters that would break the elevated helper's argument format.
-pub(crate) fn check_registry_key(key: &str) -> Result<(), String> {
-    let folded = key.trim_matches('\\').to_lowercase();
+pub(crate) fn check_registry_key(key: &str, value: Option<&str>) -> Result<(), String> {
+    // The 32-bit view repeats the same shared keys one level down.
+    let folded = key
+        .split('\\')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join("\\")
+        .to_lowercase();
+    let folded = match folded.strip_prefix("software\\wow6432node\\") {
+        Some(rest) => format!("software\\{rest}"),
+        None => folded,
+    };
     if key.contains('|') || key.contains('"') {
         return Err("registry key name has characters TimberStat will not handle".to_string());
     }
-    if folded.split('\\').count() < 2 || PROTECTED_KEYS.contains(&folded.as_str()) {
+    let shared_list = value.is_none()
+        && folded
+            .strip_prefix("software\\microsoft\\windows\\currentversion\\")
+            .is_some_and(|name| SHARED_LISTS.contains(&name));
+    if folded.split('\\').count() < 2 || PROTECTED_KEYS.contains(&folded.as_str()) || shared_list {
         return Err("protected registry location; TimberStat will not delete it".to_string());
     }
     Ok(())
@@ -655,11 +680,19 @@ mod tests {
 
     #[test]
     fn registry_keys_too_shallow_or_shared_are_refused() {
-        assert!(check_registry_key("SOFTWARE").is_err());
-        assert!(check_registry_key(r"SOFTWARE\Microsoft").is_err());
-        assert!(check_registry_key(r"SOFTWARE\Acme").is_ok());
-        assert!(check_registry_key(r"SOFTWARE\Acme\Widget").is_ok());
-        assert!(check_registry_key(r"SOFTWARE\Acme|Widget").is_err());
+        assert!(check_registry_key("SOFTWARE", None).is_err());
+        assert!(check_registry_key(r"SOFTWARE\Microsoft", None).is_err());
+        assert!(check_registry_key(r"SOFTWARE\Acme", None).is_ok());
+        assert!(check_registry_key(r"SOFTWARE\Acme\Widget", None).is_ok());
+        assert!(check_registry_key(r"SOFTWARE\Acme|Widget", None).is_err());
+        assert!(check_registry_key(r"SOFTWARE\\Microsoft", None).is_err());
+        assert!(check_registry_key(r"SOFTWARE\WOW6432Node\Microsoft\Windows", None).is_err());
+        let run = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
+        assert!(check_registry_key(run, None).is_err());
+        assert!(check_registry_key(run, Some("Widget")).is_ok());
+        let list = r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall";
+        assert!(check_registry_key(list, None).is_err());
+        assert!(check_registry_key(&format!(r"{list}\Widget"), None).is_ok());
     }
 
     #[test]
@@ -709,8 +742,8 @@ mod tests {
 
     #[test]
     fn registry_keys_with_quotes_are_refused() {
-        assert!(check_registry_key(r#"SOFTWARE\Acme\"Widget""#).is_err());
-        assert!(check_registry_key(r"\SOFTWARE\Microsoft\Windows\").is_err());
+        assert!(check_registry_key(r#"SOFTWARE\Acme\"Widget""#, None).is_err());
+        assert!(check_registry_key(r"\SOFTWARE\Microsoft\Windows\", None).is_err());
     }
 
     #[test]

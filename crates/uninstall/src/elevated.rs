@@ -157,7 +157,7 @@ pub fn helper_main(args: &[String]) -> i32 {
 fn run_work(work: &Work, roots: &Roots, backup: &Path) -> Result<(), String> {
     match work {
         Work::Registry { hive, key, value } => {
-            let checked = check_registry_key(key).map_err(RegError::Other);
+            let checked = check_registry_key(key, value.as_deref()).map_err(RegError::Other);
             checked
                 .and_then(|()| delete_registry(*hive, key, value.as_deref(), backup))
                 .map_err(|error| match error {
