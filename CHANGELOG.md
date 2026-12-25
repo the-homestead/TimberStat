@@ -3,6 +3,29 @@
 All notable changes to TimberStat are documented here. This file is generated from
 Conventional Commits by git-cliff on each release; do not edit it by hand.
 
+## [0.5.1] - 2026-12-25
+
+### Added
+
+- **cli:** Add and remove its folder on PATH (5fafec4)
+- **installer:** Include the CLI and offer to add it to PATH (0e00d3e)
+
+### Fixed
+
+- **app:** Fill in the file details on Windows (0be54c2)
+- **app:** Name the company and copyright in the installer (8c4af82)
+- **build:** Start on a clean Windows (d63c596)
+
+### Documentation
+
+- Describe the CLI in the installers (077acc5)
+
+### Build and CI
+
+- **release:** Write the changelog once per release (cd48c5b)
+- **scripts:** Find gzip for the Windows checks (93d5257)
+- **release:** Sign with the real gh and minisign (c43dac4)
+
 ## [0.5.0] - 2026-12-25
 
 ### Added
