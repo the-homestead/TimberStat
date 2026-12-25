@@ -38,6 +38,8 @@ confirm.
 
 Official releases come from version tags. A rolling **beta** pre-release is rebuilt after
 every change to `main` that passes CI. Check downloads against `SHA256SUMS.txt`.
+Files built from now on also carry a GitHub build attestation:
+`gh attestation verify <file> --repo the-homestead/TimberStat`.
 
 ## Features
 
