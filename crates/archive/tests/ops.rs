@@ -281,3 +281,53 @@ fn unzip_and_unrar_refuse_operations_they_cannot_do() {
         Err(ArchiveError::Unsupported(_))
     ));
 }
+
+#[test]
+fn names_that_look_like_switches_or_list_files_are_passed_as_paths() {
+    for (family, format) in [
+        (HandlerFamily::SevenZip, ArchiveFormat::Zip),
+        (HandlerFamily::Tar, ArchiveFormat::Tar),
+        (HandlerFamily::Zip, ArchiveFormat::Zip),
+    ] {
+        let handler = spec(family, "handler");
+        let add = files(&["-rf", "@list", "plain-name", "dir/-x"]);
+        let cmd = build(
+            &handler,
+            format,
+            Op::Create,
+            Path::new("-out"),
+            None,
+            None,
+            Some(&add),
+        )
+        .unwrap();
+        assert!(
+            cmd.args.ends_with(&selection(&[
+                "./-out",
+                "./-rf",
+                "./@list",
+                "plain-name",
+                "dir/-x"
+            ])),
+            "{:?}",
+            cmd.args
+        );
+    }
+}
+
+#[test]
+fn seven_zip_takes_a_selected_at_name_as_a_name() {
+    let handler = spec(HandlerFamily::SevenZip, "7-Zip");
+    let sel = selection(&["@types/a.ts"]);
+    let cmd = build(
+        &handler,
+        ArchiveFormat::Zip,
+        Op::Extract,
+        Path::new("in.zip"),
+        Some(Path::new("out")),
+        Some(&sel),
+        None,
+    )
+    .unwrap();
+    assert_eq!(cmd.args.last().unwrap(), "-i!@types/a.ts");
+}

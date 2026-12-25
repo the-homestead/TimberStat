@@ -68,6 +68,17 @@ fn single_string(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
+/// A path as a handler argument. A relative name that starts with `-` or `@` would be read as a
+/// switch or a list file, so it is written as `./-name`, which means the same file.
+fn path_arg(path: &Path) -> String {
+    let text = single_string(path);
+    if text.starts_with(['-', '@']) {
+        format!("./{text}")
+    } else {
+        text
+    }
+}
+
 impl From<OpError> for ArchiveError {
     fn from(error: OpError) -> Self {
         ArchiveError::Unsupported(error.reason)
@@ -101,7 +112,7 @@ pub fn build(
         validate_selection(selection)?;
     }
     let program = handler.program.clone();
-    let archive_arg = single_string(archive);
+    let archive_arg = path_arg(archive);
 
     let args = match (handler.family, op) {
         // ------------------------------------------------------------------
@@ -120,7 +131,14 @@ pub fn build(
                 archive_arg,
             ];
             if let Some(selection) = selection {
-                argv.extend(selection.iter().cloned());
+                // A bare `@name` is a list file to 7-Zip; `-i!` takes the name itself.
+                argv.extend(selection.iter().map(|entry| {
+                    if entry.starts_with('@') {
+                        format!("-i!{entry}")
+                    } else {
+                        entry.clone()
+                    }
+                }));
             }
             argv
         }
@@ -134,14 +152,14 @@ pub fn build(
                 archive_arg,
             ];
             if let Some(files) = files {
-                argv.extend(files.iter().map(|p| single_string(p)));
+                argv.extend(files.iter().map(|p| path_arg(p)));
             }
             argv
         }
         (HandlerFamily::SevenZip, Op::Add) => {
             let mut argv = vec!["a".to_owned(), "-y".to_owned(), archive_arg];
             if let Some(files) = files {
-                argv.extend(files.iter().map(|p| single_string(p)));
+                argv.extend(files.iter().map(|p| path_arg(p)));
             }
             argv
         }
@@ -179,7 +197,7 @@ pub fn build(
             argv.push("-cf".to_owned());
             argv.push(archive_arg);
             if let Some(files) = files {
-                argv.extend(files.iter().map(|p| single_string(p)));
+                argv.extend(files.iter().map(|p| path_arg(p)));
             }
             argv
         }
@@ -193,7 +211,7 @@ pub fn build(
             }
             let mut argv = vec!["-rf".to_owned(), archive_arg];
             if let Some(files) = files {
-                argv.extend(files.iter().map(|p| single_string(p)));
+                argv.extend(files.iter().map(|p| path_arg(p)));
             }
             argv
         }
@@ -232,14 +250,14 @@ pub fn build(
         (HandlerFamily::Zip, Op::Create) => {
             let mut argv = vec!["-r".to_owned(), archive_arg];
             if let Some(files) = files {
-                argv.extend(files.iter().map(|p| single_string(p)));
+                argv.extend(files.iter().map(|p| path_arg(p)));
             }
             argv
         }
         (HandlerFamily::Zip, Op::Add) => {
             let mut argv = vec![archive_arg];
             if let Some(files) = files {
-                argv.extend(files.iter().map(|p| single_string(p)));
+                argv.extend(files.iter().map(|p| path_arg(p)));
             }
             argv
         }
