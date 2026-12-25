@@ -67,7 +67,8 @@ fn token_color(token: Token, palette: Option<Palette>, cx: &App) -> Hsla {
     }
 }
 
-/// The palette picker grid: the shadcn families (Neutral first), then Catppuccin.
+/// The palette picker grid: the shadcn families (Neutral first), the editor schemes,
+/// then Catppuccin.
 fn palette_grid(_shell: &Entity<Shell>, cx: &App) -> AnyElement {
     let selection = crate::theme::current_selection(cx);
 
@@ -75,7 +76,7 @@ fn palette_grid(_shell: &Entity<Shell>, cx: &App) -> AnyElement {
 
     // Shadcn families: one tile each, in the mode the family ships (dark families show dark).
     // Neutral is the application default, so it is also the active tile when no family is set.
-    for family in theme_palette::FAMILIES.iter() {
+    for family in theme_palette::families() {
         let family = *family;
         let dark = family.dark.is_dark();
         let palette = if dark { family.dark } else { family.light };
@@ -145,6 +146,7 @@ fn theme_tile(
         token_color(Token::Border, palette, cx)
     };
     let check = cx.theme().primary;
+    let ring = cx.theme().ring;
     let radius = cx.theme().radius;
 
     div()
@@ -154,6 +156,15 @@ fn theme_tile(
         .border_1()
         .border_color(border)
         .cursor_pointer()
+        .tab_index(0)
+        .role(Role::Button)
+        .aria_label(format!("{label} palette"))
+        .aria_toggled(if is_active {
+            Toggled::True
+        } else {
+            Toggled::False
+        })
+        .focus_visible(|style| style.border_color(ring).border_2())
         .on_click(move |_, _, cx| crate::theme::set_theme_selection(sel.clone(), cx))
         .child(
             h_flex()
@@ -423,7 +434,7 @@ fn color_section(_shell: &Entity<Shell>, cx: &App) -> AnyElement {
         }
 
         // Shadcn family: show its primary presets.
-        if theme_palette::FAMILIES.iter().any(|f| f.id == family_id) {
+        if theme_palette::families().any(|f| f.id == family_id) {
             let active = selection.primary.as_deref();
             let tiles: Vec<AnyElement> = theme_palette::PRIMARIES
                 .iter()
