@@ -72,8 +72,9 @@ Files built from now on also carry a GitHub build attestation:
 - **File manager.** Ctrl+click to mark several items, Back/Forward (Alt+Left/Right), bookmarks and
   recent folders under Places (Ctrl+B), drag rows onto a folder to move or copy, restore from the
   Recycle Bin.
-- **Uninstall programs (Windows).** Remove a program from the toolbar button, then review the files
-  and settings it left behind and choose what goes.
+- **Uninstall programs (Windows).** Sort installed programs by size or install date, or show only
+  Store apps or entries whose uninstaller is gone. Remove one, then review the files and settings
+  it left behind and choose what goes.
 - **More views.** Age heatmap, modification timeline and storage composition beside the treemap,
   sunburst, pie, icicle and circle packing.
 - **Color by kind or age.** The treemap colors what data *is*: code, build output, caches,
