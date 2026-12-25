@@ -280,6 +280,7 @@ pub fn treemap_page(
             hovered: hover.map(|(node, _)| node),
             header_u,
             pad_u: (PAD_PX / room.w.max(40.), PAD_PX / board_h),
+            board_px: (room.w.max(40.), board_h),
             algorithm: look.algorithm,
             scheme: look.scheme,
             dimmed: DIMMED,
@@ -298,7 +299,7 @@ pub fn treemap_page(
         drawn
             .iter()
             .rfind(|tile| tile.node == node)
-            .map(|tile| (tile.tip.clone(), at))
+            .and_then(|tile| Some((tile.tip.clone()?, at)))
     });
 
     // Keyboard: Tab reaches the board; arrows step through the focused folder's items,

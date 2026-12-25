@@ -22,10 +22,16 @@ pub struct Drawn {
     pub header: Option<(f32, Hsla, Hsla)>,
     pub ink: Hsla,
     /// The name, then the size: on two lines in a tile, left and right in a name strip.
+    /// `None` on a tile with no room for text, which is most of them.
     pub label: Option<SharedString>,
     pub size_label: Option<SharedString>,
-    pub tip: SharedString,
+    /// The hover text, on the hovered tile only.
+    pub tip: Option<SharedString>,
 }
+
+/// Tiles narrower or shorter than this, in pixels, never show text, so no text is made for them.
+const LABEL_MIN_W: f32 = 14.;
+const LABEL_MIN_H: f32 = 10.;
 
 /// What `flatten` needs besides the tiles.
 pub struct Ctx<'a> {
@@ -37,6 +43,8 @@ pub struct Ctx<'a> {
     pub header_u: f32,
     /// The padding around a folder's contents as fractions of the board width and height.
     pub pad_u: (f32, f32),
+    /// The board's size in pixels.
+    pub board_px: (f32, f32),
     pub algorithm: crate::partition::Algorithm,
     pub scheme: &'a color::Scheme,
     pub dimmed: f32,
@@ -203,25 +211,8 @@ fn place(
             )
         };
         let ink = fade(ink_base);
-        let tip = if tile.free {
-            format!(
-                "Free space\n{} not used on this drive",
-                format_bytes(tile.bytes)
-            )
-        } else if tile.more > 0 {
-            format!(
-                "{} smaller items\n{} together  ·  open the folder to see them",
-                tile.more,
-                format_bytes(tile.bytes)
-            )
-        } else {
-            format!(
-                "{}\n{}  ·  {:.1}% of this folder",
-                tile.name,
-                format_bytes(tile.bytes),
-                tile.share * 100.0
-            )
-        };
+        let labelled =
+            rect[2] * ctx.board_px.0 >= LABEL_MIN_W && rect[3] * ctx.board_px.1 >= LABEL_MIN_H;
         out.push(Drawn {
             node: tile.node,
             rect,
@@ -239,9 +230,9 @@ fn place(
             },
             header,
             ink,
-            label: Some(SharedString::from(tile.name.clone())),
-            size_label: Some(SharedString::from(format_bytes(tile.bytes))),
-            tip: SharedString::from(tip),
+            label: labelled.then(|| SharedString::from(tile.name.clone())),
+            size_label: labelled.then(|| SharedString::from(format_bytes(tile.bytes))),
+            tip: hovered.then(|| tip(tile)),
         });
         if folder {
             let (pad_x, pad_y) = ctx.pad_u;
@@ -259,6 +250,30 @@ fn place(
             place(&tile.children, inside, Some(group_color), ctx, out);
         }
     }
+}
+
+/// The hover text of a tile.
+fn tip(tile: &Tile) -> SharedString {
+    let text = if tile.free {
+        format!(
+            "Free space\n{} not used on this drive",
+            format_bytes(tile.bytes)
+        )
+    } else if tile.more > 0 {
+        format!(
+            "{} smaller items\n{} together  ·  open the folder to see them",
+            tile.more,
+            format_bytes(tile.bytes)
+        )
+    } else {
+        format!(
+            "{}\n{}  ·  {:.1}% of this folder",
+            tile.name,
+            format_bytes(tile.bytes),
+            tile.share * 100.0
+        )
+    };
+    SharedString::from(text)
 }
 
 /// The innermost drawn tile under a point given in board units.
