@@ -31,15 +31,19 @@ pub fn bytes_of(tree: &FileTree, node: NodeId, basis: Basis) -> u64 {
     match (basis, is_dir) {
         (Basis::Logical, true) => entry.totals().logical,
         (Basis::Logical, false) => entry.logical_size(),
-        (Basis::Allocated, true) => {
-            let totals = entry.totals();
-            if totals.physical_known {
-                totals.physical
-            } else {
-                0
-            }
-        }
-        (Basis::Allocated, false) => entry.physical_size().unwrap_or(0),
+        (Basis::Allocated, _) => allocated_of(tree, node).unwrap_or(0),
+    }
+}
+
+/// The on-disk size of one node, for a folder everything below it. `None` where the scan did
+/// not record it.
+pub fn allocated_of(tree: &FileTree, node: NodeId) -> Option<u64> {
+    let entry = tree.node(node)?;
+    if entry.kind() == EntryKind::Directory {
+        let totals = entry.totals();
+        totals.physical_known.then_some(totals.physical)
+    } else {
+        entry.physical_size()
     }
 }
 
@@ -222,6 +226,35 @@ mod tests {
         write(&dir.path().join("tiny.bin"), 50);
         let tree = scan(dir.path());
         (dir, tree)
+    }
+
+    #[test]
+    fn a_folder_s_on_disk_size_covers_what_is_below_it() {
+        let file = |name: &str, physical_size| NewEntry {
+            name: name.into(),
+            kind: EntryKind::File,
+            logical_size: 5000,
+            physical_size,
+            identity: None,
+            hardlink_duplicate: false,
+            unreadable: false,
+            metadata: Metadata::default(),
+        };
+        // A scan records folders with an on-disk size of zero: what they hold is in the totals.
+        let folder = |name: &str| NewEntry {
+            physical_size: Some(0),
+            ..NewEntry::directory(name.into(), Metadata::default())
+        };
+        let mut tree = FileTree::with_root(folder("root"));
+        let known = tree.add_child(NodeId::ROOT, folder("known")).unwrap();
+        tree.add_child(known, file("a", Some(8192))).unwrap();
+        let unknown = tree.add_child(NodeId::ROOT, folder("unknown")).unwrap();
+        let unsized_file = tree.add_child(unknown, file("b", None)).unwrap();
+        tree.roll_up();
+
+        assert_eq!(allocated_of(&tree, known), Some(8192));
+        assert_eq!(allocated_of(&tree, unknown), None, "not zero");
+        assert_eq!(allocated_of(&tree, unsized_file), None);
     }
 
     #[test]

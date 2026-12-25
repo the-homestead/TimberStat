@@ -221,7 +221,7 @@ pub fn node_hover_card(
             "Logical: {}",
             format_bytes(explore::bytes_of(files, node, Basis::Logical))
         ));
-    } else if let Some(allocated) = entry.physical_size() {
+    } else if let Some(allocated) = explore::allocated_of(files, node) {
         lines.push(format!("On disk: {}", format_bytes(allocated)));
     }
     if let Some(modified) = entry.metadata().modified_unix_secs {
