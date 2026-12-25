@@ -769,3 +769,29 @@ fn a_listed_item_opens_in_the_charts(cx: &mut TestAppContext) {
     });
     settle(cx, window);
 }
+
+/// A file type highlights its files, a second click shows everything again, and neither fills
+/// the recent searches.
+#[gpui_kit::test]
+fn a_file_type_highlights_its_files_and_lets_go(cx: &mut TestAppContext) {
+    let shell = new_shell(cx);
+    let window = open(cx, &shell);
+    let _tmp = load(cx, &shell);
+    let recent = cx.read(|cx| shell.read(cx).searches.history.clone());
+    let file = node(&shell, cx, "docs/a.txt");
+    with_window(cx, window, &shell, |s, w, cx| {
+        s.toggle_highlight("ext:txt", w, cx)
+    });
+    cx.read(|cx| {
+        let shell = shell.read(cx);
+        assert_eq!(shell.query.text(), "ext:txt");
+        assert!(shell.query.shows(file));
+    });
+    with_window(cx, window, &shell, |s, w, cx| {
+        s.toggle_highlight("ext:txt", w, cx)
+    });
+    cx.read(|cx| {
+        assert!(!shell.read(cx).query.is_active());
+        assert_eq!(shell.read(cx).searches.history, recent);
+    });
+}

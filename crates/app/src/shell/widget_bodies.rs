@@ -70,7 +70,7 @@ pub(super) fn body(
             empty_state::no_scan(shell, handle)
         }
         WidgetKind::Summary => summary_content(&shell.phase, p, handle),
-        WidgetKind::Extensions => extensions_view::body(shell, p),
+        WidgetKind::Extensions => extensions_view::body(shell, p, handle),
         WidgetKind::Treemap
         | WidgetKind::Sunburst
         | WidgetKind::Pie

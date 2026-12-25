@@ -1,8 +1,9 @@
 //! The Extensions widget: the file types under the focused folder, largest first. Each row has a
-//! color swatch, a share bar, its size and its file count. Rows are read only, so nothing here
-//! is a control.
+//! color swatch, a share bar, its size and its file count. A click or Enter on a row searches for
+//! its files, so the charts dim everything else; the same again clears the search.
 
-use gpui_kit::component::*;
+use gpui_kit::component::{tooltip::Tooltip, *};
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::{Shell, empty_state, views, widgets::*};
@@ -16,7 +17,7 @@ use timberstat_core::workspace::WidgetKind;
 const MAX_ROWS: usize = 40;
 
 /// The widget body for the focused folder.
-pub(super) fn body(shell: &Shell, p: Palette) -> Div {
+pub(super) fn body(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
     if shell.tree.is_none() {
         return empty_state::no_tree(WidgetKind::Extensions, shell.is_scanning());
     }
@@ -46,7 +47,14 @@ pub(super) fn body(shell: &Shell, p: Palette) -> Div {
             )),
     );
     for (index, row) in rows.iter().take(MAX_ROWS).enumerate() {
-        list = list.child(row_line(index, row, total, p));
+        let line = row_line(index, row, total, p);
+        list = list.child(match row.query() {
+            Some(query) => {
+                let on = shell.query.text().trim() == query;
+                highlight_row(index, row, query, on, line, p, handle.clone()).into_any_element()
+            }
+            None => line.into_any_element(),
+        });
     }
     if rows.len() > MAX_ROWS {
         list = list.child(
@@ -62,6 +70,65 @@ pub(super) fn body(shell: &Shell, p: Palette) -> Div {
     list
 }
 
+/// Makes `line` the button that highlights the files of `row`.
+fn highlight_row(
+    index: usize,
+    row: &ExtensionTotal,
+    query: String,
+    on: bool,
+    line: Div,
+    p: Palette,
+    handle: Entity<Shell>,
+) -> Stateful<Div> {
+    let name = name(row);
+    let hint = if on {
+        "Show all files again".to_string()
+    } else {
+        format!("Highlight {name} files in the charts")
+    };
+    let label = format!(
+        "Highlight {name} files, {}, {}",
+        format_bytes(row.bytes),
+        files(row)
+    );
+    line.id(("extension", index))
+        .tab_index(0)
+        .role(Role::Button)
+        .aria_label(label)
+        .aria_toggled(if on { Toggled::True } else { Toggled::False })
+        .rounded(p.radius_sm)
+        .border_1()
+        .border_color(if on {
+            p.foreground
+        } else {
+            gpui_kit::transparent_black()
+        })
+        .when(on, |row| row.bg(p.border.opacity(0.5)))
+        .focus_visible(move |style| style.border_color(p.focus))
+        .cursor_pointer()
+        .hover(|style| style.bg(p.border.opacity(0.35)))
+        .tooltip(move |window, cx| Tooltip::new(hint.clone()).build(window, cx))
+        .on_click(move |_, window, cx| {
+            handle.update(cx, |shell, cx| shell.toggle_highlight(&query, window, cx));
+        })
+}
+
+fn name(row: &ExtensionTotal) -> String {
+    if row.extension.is_empty() {
+        "(no extension)".to_string()
+    } else {
+        format!(".{}", row.extension)
+    }
+}
+
+fn files(row: &ExtensionTotal) -> String {
+    if row.files == 1 {
+        "1 file".to_string()
+    } else {
+        format!("{} files", format_count(row.files))
+    }
+}
+
 /// One extension: swatch, name, share bar, size and file count.
 fn row_line(index: usize, row: &ExtensionTotal, total: u64, p: Palette) -> Div {
     let share = if total > 0 {
@@ -69,21 +136,12 @@ fn row_line(index: usize, row: &ExtensionTotal, total: u64, p: Palette) -> Div {
     } else {
         0.0
     };
-    let label = if row.extension.is_empty() {
-        "(no extension)".to_string()
-    } else {
-        format!(".{}", row.extension)
-    };
     let color = views::slot_color(index, false, p);
-    let files = if row.files == 1 {
-        "1 file".to_string()
-    } else {
-        format!("{} files", format_count(row.files))
-    };
     div()
         .h_flex()
         .h(px(22.))
         .gap_2()
+        .px_1()
         .items_center()
         .text_sm()
         .child(
@@ -93,14 +151,7 @@ fn row_line(index: usize, row: &ExtensionTotal, total: u64, p: Palette) -> Div {
                 .rounded(p.radius_sm)
                 .bg(color),
         )
-        .child(
-            div()
-                .w(px(96.))
-                .flex_shrink_0()
-                .min_w_0()
-                .overflow_hidden()
-                .child(label),
-        )
+        .child(div().w(px(96.)).min_w_0().truncate().child(name(row)))
         .child(
             div()
                 .flex_1()
@@ -130,6 +181,6 @@ fn row_line(index: usize, row: &ExtensionTotal, total: u64, p: Palette) -> Div {
                 .text_right()
                 .text_xs()
                 .text_color(p.muted_foreground)
-                .child(files),
+                .child(files(row)),
         )
 }

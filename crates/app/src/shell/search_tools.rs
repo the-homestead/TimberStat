@@ -239,7 +239,7 @@ impl Shell {
         cx.notify();
     }
 
-    /// Puts `query` in the search box, which re-runs the search.
+    /// Puts `query` in the search box, runs it and keeps it in the recent searches.
     pub(super) fn apply_search(
         &mut self,
         query: String,
@@ -247,6 +247,23 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         self.searches.open = false;
+        self.set_search(query, window, cx);
+        self.remember_search();
+    }
+
+    /// Searches for `query`, so the charts dim everything else. When it is already the search,
+    /// clears it instead. Clicks on a chart's rows are not kept in the recent searches.
+    pub(super) fn toggle_highlight(
+        &mut self,
+        query: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let on = self.query.text().trim() != query;
+        self.set_search(if on { query } else { "" }.to_string(), window, cx);
+    }
+
+    fn set_search(&mut self, query: String, window: &mut Window, cx: &mut Context<Self>) {
         self.ensure_search(window, cx);
         if let Some(input) = self.search_input.clone() {
             input.update(cx, |state, cx| state.set_value(query.clone(), window, cx));
@@ -254,7 +271,6 @@ impl Shell {
         self.query = self.requery(&query);
         self.refresh_tree_state(cx);
         self.sync_hash_search(cx);
-        self.remember_search();
         cx.notify();
     }
 

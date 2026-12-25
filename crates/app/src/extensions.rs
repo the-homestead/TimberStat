@@ -16,6 +16,26 @@ pub struct ExtensionTotal {
     pub files: u64,
 }
 
+impl ExtensionTotal {
+    /// The search that finds exactly these files. `None` for the rare extension that the search
+    /// language cannot spell: it splits at commas and trims spaces.
+    pub fn query(&self) -> Option<String> {
+        let ext = &self.extension;
+        if ext.is_empty() {
+            return Some(r#"type:file NOT re:"^.+\.[^.]+$""#.to_string());
+        }
+        if ext.contains([',', '"']) || ext.trim() != ext {
+            return None;
+        }
+        let plain = ext.chars().all(char::is_alphanumeric);
+        Some(if plain {
+            format!("ext:{ext}")
+        } else {
+            format!("ext:\"{ext}\"")
+        })
+    }
+}
+
 /// Totals for every file below `focus`, largest first under `basis`, ties broken by name.
 /// Directories are walked, never counted. Extensions compare case-insensitively.
 pub fn totals(tree: &FileTree, focus: NodeId, basis: Basis) -> Vec<ExtensionTotal> {
@@ -79,6 +99,38 @@ mod tests {
     fn write(path: &Path, bytes: usize) {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, vec![0u8; bytes]).unwrap();
+    }
+
+    #[test]
+    fn each_group_has_a_search_that_finds_exactly_its_files() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [
+            "a/one.RS",
+            "two.rs",
+            "README",
+            ".gitignore",
+            "a.b/plain",
+            "x.tar.gz",
+            "old.odd (1)",
+            "c.c++",
+            "d.not",
+        ] {
+            write(&dir.path().join(name), 10);
+        }
+        let tree = scan(dir.path());
+        let groups = totals(&tree, NodeId::ROOT, Basis::Logical);
+        assert_eq!(groups.len(), 6);
+        for group in groups {
+            let text = group.query().unwrap();
+            let query = crate::search::Query::new(&text, Some(&tree));
+            assert_eq!(query.match_count() as u64, group.files, "{text}");
+        }
+        let odd = ExtensionTotal {
+            extension: "a,b".into(),
+            bytes: 1,
+            files: 1,
+        };
+        assert_eq!(odd.query(), None);
     }
 
     #[test]
