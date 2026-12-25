@@ -719,6 +719,10 @@ SectionEnd
 
 Function RestorePreviousInstallLocation
   ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
+  ; TimberStat: versions up to 0.5.1 saved the folder under the publisher's former name.
+  ${If} $4 == ""
+    ReadRegStr $4 SHCTX "Software\The Homestead\${PRODUCTNAME}" ""
+  ${EndIf}
   StrCmp $4 "" +2 0
     StrCpy $INSTDIR $4
 FunctionEnd

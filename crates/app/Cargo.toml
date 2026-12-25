@@ -59,9 +59,9 @@ workspace = true
 [package.metadata.packager]
 product-name = "TimberStat"
 identifier = "com.the-homestead.timberstat"
-publisher = "The Homestead"
+publisher = "Homestead Systems"
 # Same as COPYRIGHT in build.rs.
-copyright = "Copyright (C) 2026 The Homestead"
+copyright = "Copyright (C) 2026 Homestead Systems"
 description = "Disk usage analyzer and file manager"
 homepage = "https://github.com/the-homestead/TimberStat"
 category = "Utility"
