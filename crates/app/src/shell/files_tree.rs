@@ -515,7 +515,7 @@ fn tree_cell_row(files: &FileTree, id: NodeId, geom: RowGeom) -> Div {
     let bytes = explore::bytes_of(files, id, Basis::Logical);
     let share = entry.parent().and_then(|parent| {
         let whole = explore::bytes_of(files, parent, Basis::Logical);
-        (whole > 0).then(|| bytes as f64 * 100.0 / whole as f64)
+        (whole > 0).then_some(bytes as f64 * 100.0 / whole as f64)
     });
     let share_text = share.map_or_else(|| "—".to_string(), |s| format!("{s:.1}%"));
     let items = (entry.kind() == EntryKind::Directory).then(|| {
