@@ -84,7 +84,8 @@ every change to `main` that passes CI. Check downloads against `SHA256SUMS.txt`.
   changes and growth trends.
 - **Updates (Windows).** At launch, TimberStat checks GitHub for a newer stable release. A footer
   entry offers it. Confirming downloads the installer, checks it against `SHA256SUMS.txt`,
-  installs it and restarts.
+  installs it and restarts. A portable copy, or one installed for all users with the MSI, opens
+  the download page instead.
 - **Command line.** `timberstat-cli` scans, lists large files, hashes, finds duplicates and
   compares scans without opening the window. See [Command line](#command-line).
 - **Themes.** Light, dark, high-contrast and color palettes, an accent color, a corner radius
@@ -160,7 +161,7 @@ cargo test --workspace
 cargo deny check licenses
 ```
 
-CI also builds with Rust 1.95 (the declared minimum), runs the tests on Windows and Ubuntu, and
+CI also checks every crate but the app with Rust 1.95, runs the tests on Windows and Ubuntu, and
 publishes a coverage report.
 
 Installers are built with cargo-packager; see [RELEASE.md](RELEASE.md).
