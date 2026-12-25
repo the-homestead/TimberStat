@@ -44,7 +44,7 @@ fn corner_moves_two_sides_at_once() {
 
 #[test]
 fn show_hide_and_raise_keep_one_entry_per_kind() {
-    let mut layout = WorkspaceLayout::default();
+    let mut layout = WorkspaceLayout::six_panels();
     assert!(layout.hide(WidgetKind::Pie));
     assert!(!layout.hide(WidgetKind::Pie));
     assert!(!layout.is_shown(WidgetKind::Pie));
@@ -55,8 +55,6 @@ fn show_hide_and_raise_keep_one_entry_per_kind() {
         layout.widgets.last().map(|p| p.kind),
         Some(WidgetKind::Tree)
     );
-    // Every other kind (duplicates, comparison, archive, developer storage and the extra
-    // chart layouts) starts hidden, so the default layout holds exactly these six.
     let mut shown: Vec<&str> = layout.widgets.iter().map(|p| p.kind.name()).collect();
     shown.sort_unstable();
     assert_eq!(
@@ -70,6 +68,22 @@ fn show_hide_and_raise_keep_one_entry_per_kind() {
             "treemap"
         ]
     );
+}
+
+#[test]
+fn the_default_layout_is_tree_left_summary_top_right_and_treemap_below() {
+    let layout = WorkspaceLayout::default();
+    assert_eq!(layout.widgets.len(), 3);
+    let frame = |kind| layout.frame(kind).expect("shown by default");
+    let (tree, summary, treemap) = (
+        frame(WidgetKind::Tree),
+        frame(WidgetKind::Summary),
+        frame(WidgetKind::Treemap),
+    );
+    assert!(close(tree.x, 0.0) && close(tree.h, 1.0));
+    assert!(close(summary.x, tree.w) && close(summary.y, 0.0));
+    assert!(close(treemap.x, tree.w) && close(treemap.y, summary.h));
+    assert!(close(summary.x + summary.w, 1.0) && close(treemap.y + treemap.h, 1.0));
 }
 
 #[test]

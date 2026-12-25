@@ -336,39 +336,42 @@ fn kind_from_name(name: &str) -> Option<WidgetKind> {
 }
 
 impl Default for WorkspaceLayout {
+    /// The folder tree on the left, the summary at the top right and the treemap below it.
     fn default() -> Self {
+        let place = |kind, frame| Placement { kind, frame };
         Self {
             widgets: vec![
-                Placement {
-                    kind: WidgetKind::Tree,
-                    frame: WidgetKind::Tree.default_frame(),
-                },
-                Placement {
-                    kind: WidgetKind::Summary,
-                    frame: WidgetKind::Summary.default_frame(),
-                },
-                Placement {
-                    kind: WidgetKind::Extensions,
-                    frame: WidgetKind::Extensions.default_frame(),
-                },
-                Placement {
-                    kind: WidgetKind::Treemap,
-                    frame: WidgetKind::Treemap.default_frame(),
-                },
-                Placement {
-                    kind: WidgetKind::Sunburst,
-                    frame: WidgetKind::Sunburst.default_frame(),
-                },
-                Placement {
-                    kind: WidgetKind::Pie,
-                    frame: WidgetKind::Pie.default_frame(),
-                },
+                place(WidgetKind::Tree, WidgetKind::Tree.default_frame()),
+                place(WidgetKind::Summary, Frame::new(0.40, 0.0, 0.60, 0.30)),
+                place(WidgetKind::Treemap, Frame::new(0.40, 0.30, 0.60, 0.70)),
             ],
         }
     }
 }
 
 impl WorkspaceLayout {
+    /// The tree, summary, extensions and three charts, tiled. The analysis presets start from
+    /// it and leave out what they do not need.
+    pub(crate) fn six_panels() -> Self {
+        let kinds = [
+            WidgetKind::Tree,
+            WidgetKind::Summary,
+            WidgetKind::Extensions,
+            WidgetKind::Treemap,
+            WidgetKind::Sunburst,
+            WidgetKind::Pie,
+        ];
+        Self {
+            widgets: kinds
+                .into_iter()
+                .map(|kind| Placement {
+                    kind,
+                    frame: kind.default_frame(),
+                })
+                .collect(),
+        }
+    }
+
     /// The frame of a shown widget, or `None` if it is hidden.
     pub fn frame(&self, kind: WidgetKind) -> Option<Frame> {
         self.widgets

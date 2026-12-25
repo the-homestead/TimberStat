@@ -110,7 +110,7 @@ pub(super) fn no_widgets(handle: Entity<Shell>) -> Div {
         empty(
             Glyph::LayoutDashboard,
             "No widgets shown",
-            "Add one from the View > Widgets menu, or reset the layout to put every widget back.",
+            "Add one from the View > Widgets menu, or reset to the default layout.",
         )
         .content(EmptyContent::new().child(reset)),
     )

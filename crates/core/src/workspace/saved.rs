@@ -47,7 +47,7 @@ impl WorkspacePreset {
 
     pub fn description(self) -> &'static str {
         match self {
-            Self::DiskOverview => "Tree, scan summary, file types and all current charts",
+            Self::DiskOverview => "Folder tree, scan summary and treemap",
             Self::DeepDirectoryAnalysis => "Folder tree beside treemap and sunburst navigation",
             Self::DuplicateAnalysis => "Duplicate groups with the tree, summary and treemap",
             Self::FileTypeAnalysis => "Extension totals and their pie chart beside the tree",
@@ -58,9 +58,9 @@ impl WorkspacePreset {
     }
 
     pub fn layout(self) -> WorkspaceLayout {
-        let mut layout = WorkspaceLayout::default();
+        let mut layout = WorkspaceLayout::six_panels();
         match self {
-            Self::DiskOverview => {}
+            Self::DiskOverview => return WorkspaceLayout::default(),
             Self::DeepDirectoryAnalysis => {
                 for kind in [WidgetKind::Summary, WidgetKind::Extensions, WidgetKind::Pie] {
                     layout.hide(kind);

@@ -3,7 +3,7 @@ use crate::layout_resize::is_tiled;
 use crate::workspace::WorkspaceLayout;
 
 fn default_layout() -> WorkspaceLayout {
-    WorkspaceLayout::default()
+    WorkspaceLayout::six_panels()
 }
 
 fn tiled(tree: &SplitTree) -> bool {

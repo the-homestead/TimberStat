@@ -85,7 +85,7 @@ mod tests {
 
     #[test]
     fn cycle_moves_one_chart_through_the_order_and_wraps() {
-        let mut layout = WorkspaceLayout::default();
+        let mut layout = WorkspaceLayout::six_panels();
         for kind in VISUALIZATIONS {
             layout.hide(kind);
         }
@@ -101,7 +101,7 @@ mod tests {
 
     #[test]
     fn cycle_with_no_chart_shows_the_first() {
-        let mut layout = WorkspaceLayout::default();
+        let mut layout = WorkspaceLayout::six_panels();
         for kind in VISUALIZATIONS {
             layout.hide(kind);
         }
@@ -111,7 +111,7 @@ mod tests {
 
     #[test]
     fn cycle_with_every_chart_shown_raises_the_next_without_hiding() {
-        let mut layout = WorkspaceLayout::default();
+        let mut layout = WorkspaceLayout::six_panels();
         assert_eq!(shown_charts(&layout).len(), 3);
         let before = layout.widgets.len();
         let top = layout.cycle_visualization();
@@ -122,7 +122,7 @@ mod tests {
 
     #[test]
     fn toggle_info_panels_hides_then_shows_both() {
-        let mut layout = WorkspaceLayout::default();
+        let mut layout = WorkspaceLayout::six_panels();
         assert!(!layout.toggle_info_panels());
         for kind in INFO_PANELS {
             assert!(!layout.is_shown(kind));
@@ -135,7 +135,7 @@ mod tests {
 
     #[test]
     fn toggle_info_panels_shows_both_when_only_one_is_shown() {
-        let mut layout = WorkspaceLayout::default();
+        let mut layout = WorkspaceLayout::six_panels();
         layout.hide(WidgetKind::Summary);
         assert!(layout.toggle_info_panels());
         for kind in INFO_PANELS {

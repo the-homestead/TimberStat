@@ -37,12 +37,21 @@ fn assert_tiled(layout: &WorkspaceLayout) {
 }
 
 fn resize(kind: WidgetKind, edges: Edges, dx: f32, dy: f32) -> WorkspaceLayout {
-    resize_widget(&WorkspaceLayout::default(), kind, edges, dx, dy, MIN, MIN)
+    resize_widget(
+        &WorkspaceLayout::six_panels(),
+        kind,
+        edges,
+        dx,
+        dy,
+        MIN,
+        MIN,
+    )
 }
 
 #[test]
 fn the_default_layout_is_tiled() {
     assert_tiled(&WorkspaceLayout::default());
+    assert_tiled(&WorkspaceLayout::six_panels());
 }
 
 #[test]
@@ -91,7 +100,7 @@ fn a_bottom_edge_drag_moves_every_widget_below_it() {
 #[test]
 fn the_workspace_border_does_not_move() {
     let out = resize(WidgetKind::Tree, Edges::LEFT, -0.1, 0.0);
-    assert_eq!(out, WorkspaceLayout::default());
+    assert_eq!(out, WorkspaceLayout::six_panels());
 }
 
 #[test]
@@ -103,7 +112,7 @@ fn a_neighbour_stops_at_the_minimum_size() {
 
 #[test]
 fn moving_swaps_with_the_widget_under_the_pointer() {
-    let base = WorkspaceLayout::default();
+    let base = WorkspaceLayout::six_panels();
     let out = move_widget(&base, WidgetKind::Pie, 0.2, 0.5);
     assert_eq!(
         frame_of(&out, WidgetKind::Pie),
@@ -120,7 +129,7 @@ fn moving_swaps_with_the_widget_under_the_pointer() {
 
 #[test]
 fn five_zone_drops_land_beside_the_target_and_stay_tiled() {
-    let base = WorkspaceLayout::default();
+    let base = WorkspaceLayout::six_panels();
     let cases = [
         (
             WidgetKind::Summary,
@@ -182,7 +191,7 @@ fn dropping_on_empty_space_settles_the_layout() {
 
 #[test]
 fn every_drag_keeps_the_layout_tiled() {
-    let base = WorkspaceLayout::default();
+    let base = WorkspaceLayout::six_panels();
     let corner = Edges {
         left: false,
         right: true,
@@ -209,11 +218,11 @@ fn every_drag_keeps_the_layout_tiled() {
 #[test]
 fn closing_a_widget_gives_its_space_to_neighbours() {
     for kind in WidgetKind::ALL {
-        let out = remove_widget(&WorkspaceLayout::default(), kind);
+        let out = remove_widget(&WorkspaceLayout::six_panels(), kind);
         assert!(!out.is_shown(kind));
         assert_tiled(&out);
     }
-    let mut out = WorkspaceLayout::default();
+    let mut out = WorkspaceLayout::six_panels();
     for kind in WidgetKind::ALL {
         out = remove_widget(&out, kind);
         assert_tiled(&out);
@@ -223,7 +232,7 @@ fn closing_a_widget_gives_its_space_to_neighbours() {
 
 #[test]
 fn adding_a_widget_splits_the_largest() {
-    let without = remove_widget(&WorkspaceLayout::default(), WidgetKind::Pie);
+    let without = remove_widget(&WorkspaceLayout::six_panels(), WidgetKind::Pie);
     let out = add_widget(&without, WidgetKind::Pie);
     assert!(out.is_shown(WidgetKind::Pie));
     assert_tiled(&out);
@@ -265,6 +274,6 @@ fn settle_pushes_apart_a_saved_overlap() {
 
 #[test]
 fn settle_leaves_a_tiled_layout_alone() {
-    let default = WorkspaceLayout::default();
+    let default = WorkspaceLayout::six_panels();
     assert_eq!(settle(&default), Some(default));
 }
