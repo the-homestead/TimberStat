@@ -180,6 +180,13 @@ impl ArchiveManager {
         let spec = build(handler, format, Op::List, archive, None, None, None)?;
         let stdin = password_input(handler, password)?;
         let outcome = self.execute(handler, &spec, LIST_TIMEOUT, stdin.as_deref())?;
+        // Extraction checks every listed path, so half a listing must not pass for all of it.
+        if outcome.stdout_truncated {
+            return Err(ArchiveError::Unsupported(format!(
+                "{} lists more entries than TimberStat can check",
+                file_label(archive)
+            )));
+        }
         let parsed = parse_listing(handler.family, &outcome.stdout)?;
         Ok(listing(format, archive, parsed))
     }
