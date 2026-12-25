@@ -28,7 +28,8 @@ cargo run --release -p timberstat-app
 
 ## Checks to run before you open a pull request
 
-CI runs these on every pull request. Run them locally first:
+CI runs these on every pull request. Run them locally first, or all at once with
+`scripts\windows\check.bat` or `scripts/linux/check.sh`:
 
 ```powershell
 cargo fmt --all -- --check
@@ -47,13 +48,14 @@ cargo deny check licenses
 
 ### Git hooks (optional)
 
-[Lefthook](https://lefthook.dev) can catch common problems before CI does. Install it, then turn the
-hooks on once in your clone:
+[Lefthook](https://lefthook.dev) can catch common problems before CI does. The setup script installs
+it and turns the hooks on in your clone:
 
-```powershell
-winget install --id evilmartians.lefthook -e
-lefthook install
-```
+| Windows | Linux |
+|---|---|
+| `scripts\windows\setup.bat` | `scripts/linux/setup.sh` |
+
+On Debian and Ubuntu, `scripts/linux/setup.sh deps` also installs the libraries the app needs to build.
 
 - **On commit:** staged Rust files are formatted, no private key is staged, and the message is a
   [Conventional Commit](https://www.conventionalcommits.org/) without tool names or co-author lines.
