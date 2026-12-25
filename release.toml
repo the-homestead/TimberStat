@@ -12,5 +12,4 @@ tag-message = "TimberStat v{{version}}"
 publish = false
 # The owner pushes the tag by hand: `git push origin main --follow-tags`.
 push = false
-# Runs once from the workspace root before the release commit.
-pre-release-hook = ["git", "cliff", "--tag", "v{{version}}", "--output", "CHANGELOG.md"]
+# The changelog step is in crates/app/Cargo.toml: a hook set here would run once for every crate.

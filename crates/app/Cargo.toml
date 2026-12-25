@@ -7,6 +7,11 @@ publish.workspace = true
 license.workspace = true
 description = "TimberStat: disk usage analyzer and file manager (GPUI + GPUI Kit)."
 
+# Writes the workspace changelog. It is on this crate alone so that a release runs it once; hooks
+# start in the crate's own folder, so it goes up to the workspace root.
+[package.metadata.release]
+pre-release-hook = ["git", "cliff", "--workdir", "../..", "--tag", "v{{version}}", "--output", "../../CHANGELOG.md"]
+
 [[bin]]
 name = "timberstat"
 path = "src/main.rs"
