@@ -73,7 +73,10 @@ pub(super) fn scan(root: &Path) -> FileTree {
 }
 
 pub(super) fn new_shell(cx: &mut TestAppContext) -> Entity<Shell> {
-    cx.update(gpui_kit::init);
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        cx.bind_keys(super::keymap::bindings(&Default::default(), cx));
+    });
     cx.new(|cx| {
         let config = AppConfig::default();
         let mut shell = Shell::new(
@@ -263,6 +266,20 @@ pub(super) fn with_window(
     let shell = shell.clone();
     cx.update_window(window, |_, window, cx| {
         shell.update(cx, |shell, cx| f(shell, window, cx));
+    })
+    .unwrap();
+    settle(cx, window);
+}
+
+/// Presses and releases one key in the window, then draws.
+pub(super) fn press(cx: &mut TestAppContext, window: AnyWindowHandle, key: &'static str) {
+    let keystroke = gpui_kit::Keystroke::parse(key).unwrap();
+    cx.update_window(window, |_, window, cx| {
+        window.dispatch_keystroke(keystroke.clone(), cx);
+        window.dispatch_event(
+            gpui_kit::PlatformInput::KeyUp(gpui_kit::KeyUpEvent { keystroke }),
+            cx,
+        );
     })
     .unwrap();
     settle(cx, window);
@@ -578,4 +595,71 @@ fn archive_checksum_properties_restore_and_uninstall_tools(cx: &mut TestAppConte
     });
     run_for(cx, window, 5);
     with_window(cx, window, &shell, |s, _, cx| s.close_tool(cx));
+}
+
+/// Every operation on custom layouts works from the dialog, and the keyboard stays in it.
+#[gpui_kit::test]
+fn the_workspaces_dialog_saves_renames_restores_and_deletes_a_custom_layout(
+    cx: &mut TestAppContext,
+) {
+    use super::workspace_manager::Naming;
+    let shell = new_shell(cx);
+    let window = open(cx, &shell);
+    settle(cx, window);
+    let active =
+        |cx: &TestAppContext| cx.read(|cx| shell.read(cx).workspaces.document().active.clone());
+    let type_name = |cx: &mut TestAppContext, name: &'static str| {
+        with_window(cx, window, &shell, |s, w, cx| {
+            let input = s.workspaces.name_input().unwrap().clone();
+            input.update(cx, |input, cx| input.set_value(name, w, cx));
+        });
+        press(cx, window, "enter");
+    };
+    let dialog_has_keyboard = |cx: &mut TestAppContext| {
+        cx.update_window(window, |_, window, cx| {
+            let open = gpui_kit::component::WindowExt::has_active_dialog(window, cx);
+            let body = shell.read(cx).workspaces.body().unwrap().clone();
+            open && body.contains_focused(window, cx)
+        })
+        .unwrap()
+    };
+
+    with_window(cx, window, &shell, |s, w, cx| {
+        s.open_manage_workspaces(w, cx);
+        s.toggle_widget(WidgetKind::Pie, cx);
+        s.start_naming(Naming::New, w, cx);
+    });
+    // A name that is taken keeps the field open.
+    type_name(cx, "Disk overview");
+    cx.read(|cx| {
+        let workspaces = &shell.read(cx).workspaces;
+        assert!(workspaces.error().is_some());
+        assert!(workspaces.naming().is_some());
+    });
+    type_name(cx, "Mine");
+    assert_eq!(active(cx), "Mine");
+    assert!(cx.read(|cx| shell.read(cx).workspaces.naming().is_none()));
+    assert!(dialog_has_keyboard(cx));
+
+    with_window(cx, window, &shell, |s, w, cx| {
+        s.start_naming(Naming::Rename("Mine".into()), w, cx);
+    });
+    type_name(cx, "Renamed");
+    assert_eq!(active(cx), "Renamed");
+    assert!(dialog_has_keyboard(cx));
+
+    with_window(cx, window, &shell, |s, _, cx| {
+        s.toggle_widget(WidgetKind::Tree, cx)
+    });
+    with_window(cx, window, &shell, |s, _, cx| s.restore_workspace(cx));
+    cx.read(|cx| {
+        let layout = &shell.read(cx).layout;
+        assert!(layout.is_shown(WidgetKind::Tree));
+        assert!(layout.is_shown(WidgetKind::Pie));
+    });
+    with_window(cx, window, &shell, |s, _, cx| {
+        s.delete_workspace("Renamed", cx)
+    });
+    assert_eq!(active(cx), "Disk overview");
+    close_dialogs(cx, window);
 }

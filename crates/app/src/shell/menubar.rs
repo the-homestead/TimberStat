@@ -320,11 +320,12 @@ impl Shell {
     /// Opens the workspace management dialog: presets, custom workspaces, save, rename, delete.
     pub(super) fn open_manage_workspaces(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         super::workspace_manager::ensure_input(self, window, cx);
+        self.workspaces.reset_dialog();
         let handle = cx.entity();
         window.open_dialog(cx, move |dialog, _, cx| {
             let p = Palette::from_app(cx);
             let section = super::workspace_menu::section(handle.read(cx), p, handle.clone());
-            dialog.title("Workspaces").w(px(440.)).child(section)
+            dialog.title("Workspaces").w(px(640.)).child(section)
         });
     }
 }

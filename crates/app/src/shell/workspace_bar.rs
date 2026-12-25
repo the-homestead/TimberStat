@@ -1,6 +1,6 @@
 //! The workspace switcher in the bottom status bar. A ghost xsmall button shows the active
-//! workspace and opens a dropdown of presets and custom workspaces, with a mark on the active
-//! one. "Manage workspaces…" opens the management dialog.
+//! workspace and opens a dropdown of the built-in workspaces, then the custom ones, with a check
+//! on the active one. "Manage workspaces…" opens the management dialog.
 
 use gpui_kit::component::{
     button::{Button, ButtonVariants, DropdownButton},
@@ -21,11 +21,11 @@ pub(super) fn switcher(shell: &Shell, handle: Entity<Shell>) -> DropdownButton {
     } else {
         active.clone()
     };
-    let mut names: Vec<String> = WORKSPACE_PRESETS
+    let custom: Vec<String> = document
+        .custom
         .iter()
-        .map(|preset| preset.name().to_string())
+        .map(|saved| saved.name.clone())
         .collect();
-    names.extend(document.custom.iter().map(|saved| saved.name.clone()));
 
     DropdownButton::new("workspace-switch")
         .button(
@@ -35,15 +35,15 @@ pub(super) fn switcher(shell: &Shell, handle: Entity<Shell>) -> DropdownButton {
                 .label(label),
         )
         .dropdown_menu(move |mut menu, _, _| {
-            for name in names.clone() {
-                let handle = handle.clone();
-                let mark = if name == active { "✓ " } else { "   " };
-                let target = name.clone();
-                menu = menu.item(PopupMenuItem::new(format!("{mark}{name}")).on_click(
-                    move |_, _, cx| {
-                        handle.update(cx, |shell, cx| shell.switch_workspace(&target, cx));
-                    },
-                ));
+            for preset in WORKSPACE_PRESETS {
+                menu = menu.item(item(preset.name(), &active, &handle));
+            }
+            // The user's own layouts come after the built-in ones, under their own heading.
+            if !custom.is_empty() {
+                menu = menu.separator().label("Custom layouts");
+                for name in &custom {
+                    menu = menu.item(item(name, &active, &handle));
+                }
             }
             let manage = handle.clone();
             menu.separator()
@@ -52,5 +52,15 @@ pub(super) fn switcher(shell: &Shell, handle: Entity<Shell>) -> DropdownButton {
                         manage.update(cx, |shell, cx| shell.open_manage_workspaces(window, cx));
                     }),
                 )
+        })
+}
+
+fn item(name: &str, active: &str, handle: &Entity<Shell>) -> PopupMenuItem {
+    let handle = handle.clone();
+    let target = name.to_string();
+    PopupMenuItem::new(name.to_string())
+        .checked(name == active)
+        .on_click(move |_, _, cx| {
+            handle.update(cx, |shell, cx| shell.switch_workspace(&target, cx));
         })
 }

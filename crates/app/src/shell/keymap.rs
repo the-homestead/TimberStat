@@ -25,6 +25,11 @@ pub const ROOT_CONTEXT: &str = "TimberStat";
 /// Where browse keys fire: inside the window, never while typing.
 const BROWSE: &str = "TimberStat && !Input && !Command";
 
+/// The key context inside a dialog whose buttons are pressed with Enter. The kit's dialog takes
+/// Enter for itself as "confirm and close", before the focused button sees it, so [`bindings`]
+/// switches that off here.
+pub const DIALOG_CONTEXT: &str = "TimberStatDialog";
+
 /// One bindable command.
 pub struct Command {
     pub id: &'static str,
@@ -283,6 +288,7 @@ pub fn bindings(overrides: &BTreeMap<String, String>, cx: &App) -> Vec<KeyBindin
         }
         bound.push(binding);
     }
+    bound.push(KeyBinding::new("enter", NoAction {}, Some(DIALOG_CONTEXT)));
     bound
 }
 

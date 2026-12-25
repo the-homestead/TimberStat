@@ -189,26 +189,33 @@ impl WorkspaceDocument {
 
     /// Replaces the active custom snapshot with the current layout. Presets stay immutable.
     pub fn update_active(&mut self) -> Result<(), WorkspaceEditError> {
-        let index = self.active_custom_index()?;
+        let index = self.editable_index(&self.active)?;
         self.custom[index].layout = self.layout.clone();
         Ok(())
     }
 
-    pub fn rename_active(&mut self, new_name: &str) -> Result<(), WorkspaceEditError> {
-        let index = self.active_custom_index()?;
+    /// Renames a custom workspace, the active one or another.
+    pub fn rename(&mut self, name: &str, new_name: &str) -> Result<(), WorkspaceEditError> {
+        let index = self.editable_index(name)?;
         let new_name = clean_name(new_name)?;
         self.ensure_name_free(&new_name, Some(index))?;
-        self.custom[index].name = new_name.clone();
-        self.active = new_name;
+        if self.custom_index(&self.active) == Some(index) {
+            self.active.clone_from(&new_name);
+        }
+        self.custom[index].name = new_name;
         Ok(())
     }
 
-    /// Deletes the active custom workspace, then restores Disk overview.
-    pub fn delete_active(&mut self) -> Result<(), WorkspaceEditError> {
-        let index = self.active_custom_index()?;
+    /// Deletes a custom workspace. Deleting the active one goes back to Disk overview; deleting
+    /// another leaves the layout on screen alone.
+    pub fn delete(&mut self, name: &str) -> Result<(), WorkspaceEditError> {
+        let index = self.editable_index(name)?;
+        let was_active = self.custom_index(&self.active) == Some(index);
         self.custom.remove(index);
-        self.active = WorkspacePreset::DiskOverview.name().to_string();
-        self.layout = WorkspacePreset::DiskOverview.layout();
+        if was_active {
+            self.active = WorkspacePreset::DiskOverview.name().to_string();
+            self.layout = WorkspacePreset::DiskOverview.layout();
+        }
         Ok(())
     }
 
@@ -248,11 +255,11 @@ impl WorkspaceDocument {
             .position(|workspace| name_key(&workspace.name) == name_key(name))
     }
 
-    fn active_custom_index(&self) -> Result<usize, WorkspaceEditError> {
-        self.custom_index(&self.active).ok_or_else(|| {
-            WorkspaceEditError::new(
-                "The active workspace is a built-in preset. Use Save as to create a custom workspace.",
-            )
+    fn editable_index(&self, name: &str) -> Result<usize, WorkspaceEditError> {
+        self.custom_index(name).ok_or_else(|| {
+            WorkspaceEditError::new(format!(
+                "'{name}' is not a custom layout. Save the current layout to make one."
+            ))
         })
     }
 
@@ -361,14 +368,31 @@ mod tests {
         document.layout.show(WidgetKind::Tree);
         document.update_active().unwrap();
         assert!(!document.is_modified());
-        document.rename_active("Renamed analysis").unwrap();
+        document.rename("My analysis", "Renamed analysis").unwrap();
         document.switch("Disk overview").unwrap();
         document.switch("Renamed analysis").unwrap();
         assert!(document.layout.is_shown(WidgetKind::Tree));
 
-        document.delete_active().unwrap();
+        document.delete("Renamed analysis").unwrap();
         assert_eq!(document.active, "Disk overview");
         assert!(document.custom.is_empty());
+    }
+
+    #[test]
+    fn renaming_or_deleting_another_workspace_leaves_the_screen_alone() {
+        let mut document = WorkspaceDocument::default();
+        document.save_current_as("First").unwrap();
+        document.save_current_as("Second").unwrap();
+        document.layout.hide(WidgetKind::Tree);
+        let on_screen = document.layout.clone();
+
+        document.rename("First", "Renamed").unwrap();
+        assert_eq!(document.active, "Second");
+        document.delete("Renamed").unwrap();
+        assert_eq!(document.active, "Second");
+        assert_eq!(document.layout, on_screen);
+        assert_eq!(document.custom.len(), 1);
+        assert!(document.validate().is_ok());
     }
 
     #[test]
@@ -380,8 +404,8 @@ mod tests {
         assert!(document.save_current_as("mINE").is_err());
         document.switch("Disk overview").unwrap();
         assert!(document.update_active().is_err());
-        assert!(document.rename_active("Other").is_err());
-        assert!(document.delete_active().is_err());
+        assert!(document.rename("Disk overview", "Other").is_err());
+        assert!(document.delete("Disk overview").is_err());
     }
 
     #[test]
