@@ -16,7 +16,7 @@ use crate::hash::{Compared, Digest, compare_files, full_digest};
 use crate::identity::file_key;
 use crate::progress::{Progress, Stage};
 use crate::report::{DuplicateGroup, DuplicateMember, DuplicateReport, RunStatus, sort_groups};
-use crate::sample::sample_digest;
+use crate::sample::{covers_whole, sample_digest};
 
 /// Tuning for one run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +42,8 @@ impl Default for Options {
 struct SizeGroup {
     size: u64,
     members: Vec<DuplicateMember>,
+    /// The members' full digest, once sampling has read them whole.
+    digest: Option<Digest>,
 }
 
 /// One stage's output for one size group: each member paired with its value.
@@ -107,6 +109,7 @@ fn run(items: &[WorkItem], options: &Options, progress: &Progress, report: &mut 
 
     let hash_bytes: u64 = groups
         .iter()
+        .filter(|g| g.digest.is_none())
         .map(|g| g.size.saturating_mul(g.members.len() as u64))
         .sum();
     progress.begin(Stage::Hashing, hash_bytes);
@@ -153,7 +156,11 @@ fn group_by_size(items: &[WorkItem], min_size: u64) -> Vec<SizeGroup> {
     by_size
         .into_iter()
         .filter(|(_, members)| members.len() >= 2)
-        .map(|(size, members)| SizeGroup { size, members })
+        .map(|(size, members)| SizeGroup {
+            size,
+            members,
+            digest: None,
+        })
         .collect()
 }
 
@@ -195,6 +202,7 @@ fn resolve_identities(
             out.push(SizeGroup {
                 size: group.size,
                 members,
+                digest: None,
             });
         }
     }
@@ -207,9 +215,9 @@ fn sample_groups(
     progress: &Progress,
     report: &mut DuplicateReport,
 ) -> Vec<SizeGroup> {
-    let sampled = map_members(groups, progress, report, |member, size| {
+    let sampled = map_members(groups, progress, report, |member, group| {
         progress.advance(1);
-        sample_digest(&member.path, size).map(Some)
+        sample_digest(&member.path, group.size).map(Some)
     });
 
     let mut out = Vec::new();
@@ -219,23 +227,30 @@ fn sample_groups(
         for (member, digest) in tagged.members {
             buckets.entry(digest).or_default().push(member);
         }
-        for members in buckets.into_values() {
+        for (digest, members) in buckets {
             if members.len() >= 2 {
-                out.push(SizeGroup { size, members });
+                out.push(SizeGroup {
+                    size,
+                    members,
+                    digest: covers_whole(size).then_some(digest),
+                });
             }
         }
     }
     out
 }
 
-/// Stage 4: full BLAKE3 digest. Classes are keyed by (size, digest).
+/// Stage 4: full BLAKE3 digest, except for files the sample already read whole. Classes are keyed by (size, digest).
 fn hash_groups(
     groups: &[SizeGroup],
     progress: &Progress,
     report: &mut DuplicateReport,
 ) -> Vec<Class> {
-    let hashed = map_members(groups, progress, report, |member, _size| {
-        full_digest(&member.path, progress)
+    let hashed = map_members(groups, progress, report, |member, group| {
+        match group.digest {
+            Some(digest) => Ok(Some(digest)),
+            None => full_digest(&member.path, progress),
+        }
     });
 
     let mut buckets: BTreeMap<(u64, Digest), Vec<DuplicateMember>> = BTreeMap::new();
@@ -324,7 +339,7 @@ fn map_members<T, F>(
 ) -> Vec<Tagged<T>>
 where
     T: Send,
-    F: Fn(&DuplicateMember, u64) -> io::Result<Option<T>> + Sync,
+    F: Fn(&DuplicateMember, &SizeGroup) -> io::Result<Option<T>> + Sync,
 {
     let jobs: Vec<(usize, &DuplicateMember)> = groups
         .iter()
@@ -338,7 +353,7 @@ where
             if progress.is_cancelled() {
                 return (index, member, Ok(None));
             }
-            (index, member, work(member, groups[index].size))
+            (index, member, work(member, &groups[index]))
         })
         .collect();
 
