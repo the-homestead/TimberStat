@@ -8,6 +8,7 @@ param(
     [Parameter(Mandatory)][string]$Key
 )
 $ErrorActionPreference = 'Stop'
+# Programs are called with .exe: a profile or module can make plain `gh` mean something else.
 $repo = 'the-homestead/TimberStat'
 $tag = "v$Version"
 $root = Split-Path $PSScriptRoot
@@ -23,7 +24,7 @@ Assert-Success "Finding the local tag $tag"
 $dir = Join-Path ([IO.Path]::GetTempPath()) "timberstat-sign-$([guid]::NewGuid())"
 $null = New-Item -ItemType Directory $dir
 try {
-    gh release download $tag --repo $repo --dir $dir
+    gh.exe release download $tag --repo $repo --dir $dir
     Assert-Success 'Downloading the release'
 
     $sums = Join-Path $dir 'SHA256SUMS.txt'
@@ -40,19 +41,19 @@ try {
         if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $listed[$name]) { throw "$name does not match SHA256SUMS.txt" }
         if ($name -like 'TimberStat-*') {
             # Built by the release workflow from the very commit this computer has tagged.
-            gh attestation verify $file --repo $repo --source-digest $commit `
+            gh.exe attestation verify $file --repo $repo --source-digest $commit `
                 --signer-workflow "$repo/.github/workflows/release.yml"
             Assert-Success "Verifying where $name was built"
         }
     }
 
-    minisign -S -s $Key -m $sums -x "$sums.minisig" -t "TimberStat $Version"
+    minisign.exe -S -s $Key -m $sums -x "$sums.minisig" -t "TimberStat $Version"
     Assert-Success 'Signing'
     # Catches signing with a key other than the one the app has.
-    minisign -V -p $publicKey -m $sums -x "$sums.minisig"
+    minisign.exe -V -p $publicKey -m $sums -x "$sums.minisig"
     Assert-Success 'Checking the signature against crates/app/update-key.pub'
 
-    gh release upload $tag "$sums.minisig" --repo $repo --clobber
+    gh.exe release upload $tag "$sums.minisig" --repo $repo --clobber
     Assert-Success 'Uploading the signature'
 }
 finally {
