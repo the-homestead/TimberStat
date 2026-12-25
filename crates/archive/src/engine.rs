@@ -3,6 +3,7 @@
 //! Nothing here uses shell strings: [`crate::runner::run`] receives the argv
 //! produced by [`crate::ops::build`], every time.
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -139,22 +140,24 @@ impl ArchiveManager {
         timeout: Duration,
         stdin: Option<&[u8]>,
     ) -> ArchiveResult<ProcessOutcome> {
-        self.execute_in(handler, spec, timeout, stdin, None)
+        self.execute_with(
+            handler,
+            spec,
+            timeout,
+            RunOptions {
+                stdin,
+                ..RunOptions::default()
+            },
+        )
     }
 
-    fn execute_in(
+    fn execute_with(
         &self,
         handler: &HandlerSpec,
         spec: &CommandSpec,
         timeout: Duration,
-        stdin: Option<&[u8]>,
-        cwd: Option<&Path>,
+        options: RunOptions<'_>,
     ) -> ArchiveResult<ProcessOutcome> {
-        let options = RunOptions {
-            stdin,
-            cwd,
-            ..RunOptions::default()
-        };
         let outcome = run(&spec.program, &spec.args, timeout, options)?;
         if outcome.status == Some(0) && !outcome.timed_out && !outcome.cancelled {
             Ok(outcome)
@@ -256,18 +259,7 @@ impl ArchiveManager {
                 ));
             }
             let spec = build(handler, format, Op::Extract, archive, None, None, None)?;
-            let outcome = self.execute(handler, &spec, WORK_TIMEOUT, None)?;
-            let name = stream_output_name(archive)?;
-            let target = dest_dir.join(&name);
-            if target.exists() {
-                match options.overwrite {
-                    OverwritePolicy::Ask => return Err(ArchiveError::WouldOverwrite(vec![target])),
-                    OverwritePolicy::Skip => return self.list(archive),
-                    OverwritePolicy::Overwrite => {}
-                }
-            }
-            std::fs::write(&target, &outcome.stdout_bytes)
-                .map_err(|e| ArchiveError::io_error(&target, e))?;
+            self.extract_stream(handler, &spec, archive, dest_dir, options.overwrite)?;
             return self.list(archive);
         }
 
@@ -306,6 +298,58 @@ impl ArchiveManager {
         let stdin = password_input(handler, password)?;
         self.execute(handler, &spec, WORK_TIMEOUT, stdin.as_deref())?;
         Ok(listing)
+    }
+
+    /// Decompresses a single-stream archive straight to disk, so its size does not matter. The
+    /// data goes to a temporary file beside the target, which takes the target's name only once
+    /// the handler has succeeded; a failed or stopped run leaves nothing behind.
+    fn extract_stream(
+        &self,
+        handler: &HandlerSpec,
+        spec: &CommandSpec,
+        archive: &Path,
+        dest_dir: &Path,
+        policy: OverwritePolicy,
+    ) -> ArchiveResult<()> {
+        let target = dest_dir.join(stream_output_name(archive)?);
+        if std::fs::symlink_metadata(&target).is_ok() {
+            match policy {
+                OverwritePolicy::Ask => return Err(ArchiveError::WouldOverwrite(vec![target])),
+                OverwritePolicy::Skip => return Ok(()),
+                OverwritePolicy::Overwrite => {}
+            }
+        }
+        let mut builder = tempfile::Builder::new();
+        builder.prefix(".timberstat-");
+        // Temporary files are private by default; this one becomes an ordinary file.
+        #[cfg(unix)]
+        builder.permissions(std::os::unix::fs::PermissionsExt::from_mode(0o666));
+        let part = builder
+            .tempfile_in(dest_dir)
+            .map_err(|e| ArchiveError::io_error(dest_dir, e))?;
+        self.execute_with(
+            handler,
+            spec,
+            WORK_TIMEOUT,
+            RunOptions {
+                stdout_file: Some(part.as_file()),
+                ..RunOptions::default()
+            },
+        )?;
+        let saved = if policy == OverwritePolicy::Overwrite {
+            part.persist(&target)
+        } else {
+            part.persist_noclobber(&target)
+        };
+        match saved.map_err(|e| e.error) {
+            Ok(_) => Ok(()),
+            // The target appeared while the handler ran.
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => match policy {
+                OverwritePolicy::Skip => Ok(()),
+                _ => Err(ArchiveError::WouldOverwrite(vec![target])),
+            },
+            Err(error) => Err(ArchiveError::io_error(&target, error)),
+        }
     }
 
     /// Creates a new archive from `files`. Refuses when `archive` already
@@ -377,7 +421,11 @@ impl ArchiveManager {
             None => files.to_vec(),
         };
         let spec = build(handler, format, op, &archive, None, None, Some(&files))?;
-        self.execute_in(handler, &spec, WORK_TIMEOUT, None, base)?;
+        let options = RunOptions {
+            cwd: base,
+            ..RunOptions::default()
+        };
+        self.execute_with(handler, &spec, WORK_TIMEOUT, options)?;
         Ok(())
     }
 }

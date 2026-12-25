@@ -1,5 +1,6 @@
 //! Real `argv` process execution with timeout, cancellation and optional stdin.
 
+use std::fs::File;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -13,10 +14,10 @@ use timberstat_fileops::Control;
 pub struct ProcessOutcome {
     pub program: PathBuf,
     pub status: Option<i32>,
-    /// stdout decoded lossily; use `stdout_bytes` for binary output.
+    /// stdout decoded lossily. Empty when the run wrote to [`RunOptions::stdout_file`].
     pub stdout: String,
-    /// Raw stdout, needed when a handler streams file contents (gzip -dc).
-    pub stdout_bytes: Vec<u8>,
+    /// True when stdout was longer than [`MAX_CAPTURE`] and `stdout` holds only its start.
+    pub stdout_truncated: bool,
     pub stderr: String,
     pub duration: Duration,
     pub timed_out: bool,
@@ -30,6 +31,9 @@ pub struct RunOptions<'a> {
     pub cwd: Option<&'a Path>,
     pub stdin: Option<&'a [u8]>,
     pub control: Option<&'a Control>,
+    /// Sends stdout straight to this file, at any length, for a handler that streams file
+    /// contents (gzip -dc).
+    pub stdout_file: Option<&'a File>,
 }
 
 /// Most bytes kept from one handler stream. Output past this is read and dropped, so a
@@ -40,7 +44,7 @@ pub const MAX_CAPTURE: usize = 64 * 1024 * 1024;
 /// can keep them open; the outcome is reported without its output rather than hanging.
 const DRAIN_AFTER_KILL: Duration = Duration::from_secs(5);
 
-fn spawn_reader<R: Read + Send + 'static>(reader: R) -> mpsc::Receiver<Vec<u8>> {
+fn spawn_reader<R: Read + Send + 'static>(reader: R) -> mpsc::Receiver<Captured> {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
         let _ = tx.send(read_capped(reader, MAX_CAPTURE));
@@ -48,16 +52,24 @@ fn spawn_reader<R: Read + Send + 'static>(reader: R) -> mpsc::Receiver<Vec<u8>> 
     rx
 }
 
+/// What was kept of one stream, and whether anything past the cap was dropped.
+#[derive(Debug, Default)]
+struct Captured {
+    bytes: Vec<u8>,
+    truncated: bool,
+}
+
 /// Reads to end of stream, keeping at most `cap` bytes.
-fn read_capped(mut reader: impl Read, cap: usize) -> Vec<u8> {
-    let mut kept = Vec::new();
+fn read_capped(mut reader: impl Read, cap: usize) -> Captured {
+    let mut kept = Captured::default();
     let mut chunk = [0_u8; 64 * 1024];
     loop {
         match reader.read(&mut chunk) {
             Ok(0) => break,
             Ok(read) => {
-                let room = cap.saturating_sub(kept.len());
-                kept.extend_from_slice(&chunk[..read.min(room)]);
+                let room = cap.saturating_sub(kept.bytes.len());
+                kept.bytes.extend_from_slice(&chunk[..read.min(room)]);
+                kept.truncated |= read > room;
             }
             Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
             Err(_) => break,
@@ -102,7 +114,13 @@ pub fn run(
         } else {
             Stdio::null()
         })
-        .stdout(Stdio::piped())
+        .stdout(match options.stdout_file {
+            Some(file) => Stdio::from(
+                file.try_clone()
+                    .map_err(|error| crate::error::ArchiveError::io_error(program, error))?,
+            ),
+            None => Stdio::piped(),
+        })
         .stderr(Stdio::piped());
     let mut child: Child = command
         .spawn()
@@ -116,9 +134,8 @@ pub fn run(
         });
     }
 
-    let out_pipe = child.stdout.take().expect("stdout piped");
     let err_pipe = child.stderr.take().expect("stderr piped");
-    let out_rx = spawn_reader(out_pipe);
+    let out_rx = child.stdout.take().map(spawn_reader);
     let err_rx = spawn_reader(err_pipe);
 
     let deadline = Instant::now() + timeout;
@@ -159,22 +176,22 @@ pub fn run(
         status = None;
     }
 
-    let collect = |rx: mpsc::Receiver<Vec<u8>>| {
+    let collect = |rx: mpsc::Receiver<Captured>| {
         if timed_out || cancelled {
             rx.recv_timeout(DRAIN_AFTER_KILL).unwrap_or_default()
         } else {
             rx.recv().unwrap_or_default()
         }
     };
-    let stdout_bytes = collect(out_rx);
-    let stderr_bytes = collect(err_rx);
+    let stdout = out_rx.map(collect).unwrap_or_default();
+    let stderr = collect(err_rx);
 
     Ok(ProcessOutcome {
         program: program.to_path_buf(),
         status,
-        stdout: String::from_utf8_lossy(&stdout_bytes).into_owned(),
-        stdout_bytes,
-        stderr: String::from_utf8_lossy(&stderr_bytes).into_owned(),
+        stdout: String::from_utf8_lossy(&stdout.bytes).into_owned(),
+        stdout_truncated: stdout.truncated,
+        stderr: String::from_utf8_lossy(&stderr.bytes).into_owned(),
         duration: started.elapsed(),
         timed_out,
         cancelled,
@@ -188,7 +205,9 @@ mod capture_tests {
     #[test]
     fn output_past_the_cap_is_read_and_dropped() {
         let data = vec![7_u8; 1000];
-        assert_eq!(read_capped(&data[..], 300).len(), 300);
-        assert_eq!(read_capped(&data[..], 5000).len(), 1000);
+        for (cap, kept, truncated) in [(300, 300, true), (1000, 1000, false), (5000, 1000, false)] {
+            let read = read_capped(&data[..], cap);
+            assert_eq!((read.bytes.len(), read.truncated), (kept, truncated));
+        }
     }
 }

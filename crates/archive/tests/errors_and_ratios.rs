@@ -10,7 +10,6 @@ fn outcome(status: Option<i32>, stdout: &str, stderr: &str) -> ProcessOutcome {
         program: PathBuf::from("7z"),
         status,
         stdout: stdout.to_owned(),
-        stdout_bytes: stdout.as_bytes().to_vec(),
         stderr: stderr.to_owned(),
         ..ProcessOutcome::default()
     }

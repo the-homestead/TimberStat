@@ -209,6 +209,56 @@ fn single_gzip_stream_extracts_binary_bytes_to_a_named_file() {
     assert_eq!(fs::read(dest.join("data.bin")).unwrap(), original);
 }
 
+/// The handler's output used to be captured in memory up to a cap, and the rest dropped.
+#[test]
+fn a_stream_longer_than_the_capture_limit_extracts_whole() {
+    let manager = ArchiveManager::new()
+        .with_preferred(Some("gzip"))
+        .expect("preferred gzip");
+    if program_for(&manager, HandlerFamily::Gzip).is_none() {
+        return;
+    }
+    let dir = scratch("archive-gzip-large");
+    let source = dir.join("large.bin");
+    let size = timberstat_archive::runner::MAX_CAPTURE as u64 + 1_000_000;
+    fs::File::create(&source).unwrap().set_len(size).unwrap();
+    let output = quiet_command("gzip")
+        .arg("-1c")
+        .arg(&source)
+        .output()
+        .expect("run gzip");
+    assert!(output.status.success(), "gzip failed");
+    let archive = dir.join("large.bin.gz");
+    write(&archive, &output.stdout);
+
+    let dest = dir.join("out");
+    manager.extract(&archive, &dest).expect("extract");
+    assert_eq!(fs::metadata(dest.join("large.bin")).unwrap().len(), size);
+
+    // A second run asks first and leaves the file and the folder as they were.
+    assert!(matches!(
+        manager.extract(&archive, &dest),
+        Err(ArchiveError::WouldOverwrite(_))
+    ));
+    assert_eq!(fs::read_dir(&dest).unwrap().count(), 1);
+}
+
+#[test]
+fn a_damaged_stream_leaves_no_file() {
+    let manager = ArchiveManager::new()
+        .with_preferred(Some("gzip"))
+        .expect("preferred gzip");
+    if program_for(&manager, HandlerFamily::Gzip).is_none() {
+        return;
+    }
+    let dir = scratch("archive-gzip-damaged");
+    let archive = dir.join("bad.bin.gz");
+    write(&archive, b"\x1f\x8b\x08\x00not gzip data");
+    let dest = dir.join("out");
+    assert!(manager.extract(&archive, &dest).is_err());
+    assert_eq!(fs::read_dir(&dest).unwrap().count(), 0);
+}
+
 #[test]
 fn preferred_handler_missing_is_an_error_not_a_fallback() {
     let manager = ArchiveManager::new()
