@@ -54,6 +54,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # For the build attestation: a signing certificate for this run, and storing the result.
+      id-token: write
+      attestations: write
+      artifact-metadata: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -65,6 +69,12 @@ jobs:
       - name: Checksums
         working-directory: dist
         run: sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      # Proves which commit and workflow built each file: `gh attestation verify`.
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            dist/TimberStat-*
+            dist/SHA256SUMS.txt
       - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: git-cliff
@@ -79,9 +89,18 @@ jobs:
             cat NOTES.md
             echo
             echo "Unsigned build: Windows SmartScreen may warn on first run (More info, then Run anyway)."
-            echo "Verify downloads against SHA256SUMS.txt."
+            echo "Verify downloads against SHA256SUMS.txt, or with" \
+              "\`gh attestation verify <file> --repo $GITHUB_REPOSITORY\`."
           } > BODY.md
+          # With an update key, installed copies refuse an unsigned release. It stays a draft
+          # until the owner has signed it: tools/sign-release.ps1, see RELEASE.md.
+          draft=()
+          if grep -q '[^[:space:]]' crates/app/update-key.pub; then
+            draft=(--draft)
+            echo "::notice::Draft created. Sign it with tools/sign-release.ps1, then publish it."
+          fi
           gh release create "$GITHUB_REF_NAME" dist/* \
             --title "TimberStat $VERSION" \
             --notes-file BODY.md \
-            --verify-tag
+            --verify-tag \
+            "${draft[@]}"
