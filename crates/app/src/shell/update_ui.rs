@@ -1,6 +1,7 @@
 //! The update notice. When a newer stable release exists, the status bar shows an entry; a
 //! click opens a confirmation dialog. Confirming downloads, checks and installs the release,
-//! then restarts the app. Nothing else is asked of the user.
+//! then restarts the app. Nothing else is asked of the user. A portable copy, or one installed
+//! for all users, cannot be replaced that way; its dialog opens the download page instead.
 
 use gpui_kit::component::dialog::{DialogAction, DialogClose, DialogFooter};
 use gpui_kit::component::{WindowExt, button::Button, button::ButtonVariants};
@@ -68,6 +69,7 @@ impl Shell {
             return;
         };
         let handle = cx.entity();
+        let installs = updater::can_self_update();
         window.open_dialog(cx, move |dialog, _, cx| {
             let p = Palette::from_app(cx);
             let current = env!("CARGO_PKG_VERSION");
@@ -79,10 +81,18 @@ impl Shell {
                     "TimberStat {} is available. You have {current}.",
                     update.version
                 )))
-                .child(div().text_xs().text_color(p.muted_foreground).child(
-                    "TimberStat will download the new version, check it, install it \
-                             and restart. You don't need to do anything else.",
-                ));
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(p.muted_foreground)
+                        .child(if installs {
+                            "TimberStat will download the new version, check it, install it \
+                             and restart. You don't need to do anything else."
+                        } else {
+                            "This copy is portable or installed for all users, so it can't \
+                             update itself. Download the new version and replace this one."
+                        }),
+                );
             let confirm = handle.clone();
             dialog
                 .title("Update available")
@@ -95,9 +105,17 @@ impl Shell {
                             DialogAction::new().child(
                                 Button::new("update-now")
                                     .primary()
-                                    .label("Update now")
+                                    .label(if installs {
+                                        "Update now"
+                                    } else {
+                                        "Open download page"
+                                    })
                                     .on_click(move |_, _, cx| {
-                                        confirm.update(cx, |shell, cx| shell.start_update(cx));
+                                        if installs {
+                                            confirm.update(cx, |shell, cx| shell.start_update(cx));
+                                        } else {
+                                            cx.open_url(updater::RELEASES_PAGE);
+                                        }
                                     }),
                             ),
                         ),

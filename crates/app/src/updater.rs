@@ -3,6 +3,10 @@
 //! The flow is: ask the latest release for its version and assets, download the Windows
 //! installer and `SHA256SUMS.txt`, check the installer's hash, then run it silently and start
 //! the new build. Only downloads from this repository's release assets are accepted.
+//!
+//! The installer is the per-user one, so only a copy it installed can be replaced this way; see
+//! [`can_self_update`]. The checksum comes from the same release as the installer: it catches a
+//! damaged download, not a release published by someone who took over the repository.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -17,6 +21,8 @@ const DOWNLOAD_PREFIX: &str = "https://github.com/the-homestead/TimberStat/relea
 const SETUP_SUFFIX: &str = "-windows-x64-setup.exe";
 const SUMS_NAME: &str = "SHA256SUMS.txt";
 const USER_AGENT: &str = "TimberStat-updater";
+/// The page a copy that cannot update itself sends the user to.
+pub const RELEASES_PAGE: &str = "https://github.com/the-homestead/TimberStat/releases/latest";
 
 /// Largest `SHA256SUMS.txt` and installer accepted, and how long each request may take in all.
 const MAX_SUMS_BYTES: u64 = 1024 * 1024;
@@ -47,6 +53,32 @@ struct Release {
 struct Asset {
     name: String,
     browser_download_url: String,
+}
+
+/// True when the per-user installer can replace this copy. A portable copy would gain a second,
+/// separate install, and so would one installed for all users under Program Files.
+pub fn can_self_update() -> bool {
+    let Ok(exe) = std::env::current_exe() else {
+        return false;
+    };
+    let program_files: Vec<PathBuf> = ["ProgramFiles", "ProgramFiles(x86)", "ProgramW6432"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(PathBuf::from)
+        .collect();
+    cfg!(windows)
+        && timberstat_core::paths::portable_root().is_none()
+        && !installed_for_all(&exe, &program_files)
+}
+
+/// True when `exe` lies in one of the Program Files folders.
+fn installed_for_all(exe: &Path, program_files: &[PathBuf]) -> bool {
+    let fold = |path: &Path| PathBuf::from(path.to_string_lossy().to_lowercase());
+    let exe = fold(exe);
+    program_files
+        .iter()
+        .filter(|root| !root.as_os_str().is_empty())
+        .any(|root| exe.starts_with(fold(root)))
 }
 
 /// Reads the latest-release JSON and returns the update it offers over `current`, if any.
@@ -292,6 +324,20 @@ mod tests {
     fn an_oversized_download_is_refused() {
         assert_eq!(read_limited(&b"abcd"[..], 4).unwrap(), b"abcd");
         assert!(read_limited(&b"abcde"[..], 4).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_copy_under_program_files_was_installed_for_all_users() {
+        let roots = [PathBuf::from(r"C:\Program Files")];
+        assert!(installed_for_all(
+            Path::new(r"c:\program files\TimberStat\timberstat.exe"),
+            &roots
+        ));
+        assert!(!installed_for_all(
+            Path::new(r"C:\Users\me\AppData\Local\TimberStat\timberstat.exe"),
+            &roots
+        ));
     }
 
     #[test]
