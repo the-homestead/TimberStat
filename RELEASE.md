@@ -99,7 +99,7 @@ wingetcreate submit packaging/winget
 Once the package is accepted, submit each later release after publishing it:
 
 ```powershell
-wingetcreate update TheHomestead.TimberStat --version 0.5.0 --urls https://github.com/the-homestead/TimberStat/releases/download/v0.5.0/TimberStat-0.5.0-windows-x64-setup.exe --submit
+wingetcreate update HomesteadSystems.TimberStat --version 0.5.0 --urls https://github.com/the-homestead/TimberStat/releases/download/v0.5.0/TimberStat-0.5.0-windows-x64-setup.exe --submit
 ```
 
 ### The first release (0.1.0)

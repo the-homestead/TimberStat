@@ -1,8 +1,8 @@
 # yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
-PackageIdentifier: TheHomestead.TimberStat
+PackageIdentifier: HomesteadSystems.TimberStat
 PackageVersion: 0.5.1
 PackageLocale: en-US
-Publisher: The Homestead
+Publisher: Homestead Systems
 PublisherUrl: https://github.com/the-homestead
 PublisherSupportUrl: https://github.com/the-homestead/TimberStat/issues
 PackageName: TimberStat
