@@ -69,6 +69,7 @@ fn save_then_load_round_trips_every_theme() {
             ui_scale: DEFAULT_UI_SCALE,
             workspace: None,
             treemap_colors: Default::default(),
+            tour_seen: false,
             preferred_handler: None,
             drive_modes: Default::default(),
             sunburst_rings: DEFAULT_VIEW_DEPTH,
@@ -119,6 +120,7 @@ fn save_replaces_existing_file_and_leaves_no_temporary_file() {
         ui_scale: DEFAULT_UI_SCALE,
         workspace: None,
         treemap_colors: Default::default(),
+        tour_seen: false,
         preferred_handler: None,
         drive_modes: Default::default(),
         sunburst_rings: DEFAULT_VIEW_DEPTH,
@@ -300,6 +302,30 @@ fn places_round_trip() {
     let loaded = layered_load(&path, no_env()).unwrap();
     assert_eq!(loaded.bookmarks, bookmarks);
     assert_eq!(loaded.recent_locations, recent);
+}
+
+#[test]
+fn the_tour_is_due_only_until_it_is_shown() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = temp_path(&dir);
+    assert!(!layered_load(&path, no_env()).unwrap().tour_seen);
+    // Saving something else first does not count as having seen the tour.
+    store_reduced_motion(&path, true).unwrap();
+    assert!(!layered_load(&path, no_env()).unwrap().tour_seen);
+    store_tour_seen(&path).unwrap();
+    let loaded = layered_load(&path, no_env()).unwrap();
+    assert!(loaded.tour_seen);
+    assert!(loaded.reduced_motion);
+}
+
+#[test]
+fn a_config_file_from_before_the_tour_loads_and_counts_as_seen() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = temp_path(&dir);
+    write(&path, r#"{"schema_version":1,"bookmarks":["C:/Games"]}"#);
+    let loaded = layered_load(&path, no_env()).unwrap();
+    assert!(loaded.tour_seen);
+    assert_eq!(loaded.bookmarks, vec![PathBuf::from("C:/Games")]);
 }
 
 #[test]

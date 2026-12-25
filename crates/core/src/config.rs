@@ -154,6 +154,14 @@ pub struct AppConfig {
     /// The treemap's color palette and per-kind overrides.
     #[serde(default)]
     pub treemap_colors: TreemapColors,
+    /// The first-run tour was shown, or this file is older than the tour. A file without the key
+    /// counts as seen, so only a new user, who has no file yet, gets the tour.
+    #[serde(default = "seen")]
+    pub tour_seen: bool,
+}
+
+fn seen() -> bool {
+    true
 }
 
 /// The colors the treemap draws with, as the user chose them in Settings.
@@ -323,6 +331,7 @@ impl Default for AppConfig {
             reduced_motion: false,
             color_mode: ColorMode::Kind,
             treemap_colors: TreemapColors::default(),
+            tour_seen: false,
         }
     }
 }
@@ -391,6 +400,7 @@ fn layered_load(path: &Path, env: Option<Environment>) -> Result<AppConfig, Conf
         .set_default("sunburst_rings", i64::from(DEFAULT_VIEW_DEPTH))?
         .set_default("treemap_depth", i64::from(DEFAULT_VIEW_DEPTH))?
         .set_default("relayout", RelayoutMode::default().as_str())?
+        .set_default("tour_seen", path.exists())?
         .add_source(File::from(path).format(FileFormat::Json).required(false));
     if let Some(env) = env {
         builder = builder.add_source(env);
@@ -572,6 +582,13 @@ pub fn store_color_mode(path: &Path, mode: ColorMode) -> Result<(), ConfigError>
 pub fn store_treemap_colors(path: &Path, colors: TreemapColors) -> Result<(), ConfigError> {
     let mut config = layered_load(path, None)?;
     config.treemap_colors = colors;
+    save_to(path, &config)
+}
+
+/// Records that the first-run tour was shown, so it does not open by itself again.
+pub fn store_tour_seen(path: &Path) -> Result<(), ConfigError> {
+    let mut config = layered_load(path, None)?;
+    config.tour_seen = true;
     save_to(path, &config)
 }
 
