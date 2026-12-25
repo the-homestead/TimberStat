@@ -91,8 +91,8 @@ Twenty themes, most with a light and a dark version, plus accent colors and a hi
 <p align="center">
   <img src="./assets/readme/overview-dark.webp" width="49%" alt="TimberStat in the dark Neutral theme, the default.">
   <img src="./assets/readme/overview-light.webp" width="49%" alt="TimberStat in the light Neutral theme.">
-  <img src="./assets/readme/theme-gruvbox-dark.webp" width="49%" alt="TimberStat in the dark Gruvbox theme.">
   <img src="./assets/readme/theme-gruvbox-light.webp" width="49%" alt="TimberStat in the light Gruvbox theme.">
+  <img src="./assets/readme/theme-gruvbox-dark.webp" width="49%" alt="TimberStat in the dark Gruvbox theme.">
 </p>
 
 ## Download
