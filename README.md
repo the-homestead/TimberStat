@@ -60,6 +60,41 @@ find what you forgot about.
 
 <br clear="both"><br>
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/uninstall-dark.webp">
+  <img src="./assets/readme/uninstall-light.webp" align="left" width="58%" alt="The Uninstall programs window: a list sorted by size, and the selected program with its uninstall button.">
+</picture>
+
+### Uninstall programs properly
+
+Sort your programs by size or install date and remove what you don't need. TimberStat runs the
+program's own uninstaller, then shows what it left behind so you choose what goes. Windows only.
+
+<br clear="both"><br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/workspaces-dark.webp">
+  <img src="./assets/readme/workspaces-light.webp" align="right" width="58%" alt="The Workspaces window: a picture of each built-in layout, and three custom layouts below.">
+</picture>
+
+### Make the workspace yours
+
+Drag widgets around, resize them, and close the ones you don't need. Start from one of eight
+built-in workspaces and save as many layouts of your own as you like.
+
+<br clear="both"><br>
+
+### Pick a theme
+
+Twenty themes, most with a light and a dark version, plus accent colors and a high-contrast mode.
+
+<p align="center">
+  <img src="./assets/readme/theme-tokyo-night.webp" width="49%" alt="TimberStat in the Tokyo Night theme.">
+  <img src="./assets/readme/theme-gruvbox.webp" width="49%" alt="TimberStat in the light Gruvbox theme.">
+  <img src="./assets/readme/theme-ghibli.webp" width="49%" alt="TimberStat in the light Ghibli theme.">
+  <img src="./assets/readme/theme-rose-pine.webp" width="49%" alt="TimberStat in the Rosé Pine theme.">
+</p>
+
 ## Download
 
 Get the latest build from [Releases](https://github.com/the-homestead/TimberStat/releases):
