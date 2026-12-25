@@ -89,10 +89,8 @@ built-in workspaces and save as many layouts of your own as you like.
 Twenty themes, most with a light and a dark version, plus accent colors and a high-contrast mode.
 
 <p align="center">
-  <img src="./assets/readme/theme-tokyo-night.webp" width="49%" alt="TimberStat in the Tokyo Night theme.">
+  <img src="./assets/readme/overview-dark.webp" width="49%" alt="TimberStat in the dark Neutral theme, the default.">
   <img src="./assets/readme/theme-gruvbox.webp" width="49%" alt="TimberStat in the light Gruvbox theme.">
-  <img src="./assets/readme/theme-ghibli.webp" width="49%" alt="TimberStat in the light Ghibli theme.">
-  <img src="./assets/readme/theme-rose-pine.webp" width="49%" alt="TimberStat in the Rosé Pine theme.">
 </p>
 
 ## Download
