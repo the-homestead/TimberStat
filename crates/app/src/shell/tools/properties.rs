@@ -11,6 +11,7 @@ use timberstat_filesystem::{EntryKind, NodeId};
 use timberstat_hashing::{Algorithm, Digest, hash_file};
 
 use super::{Shell, Stop};
+use crate::explore::{Basis, allocated_of, bytes_of};
 
 pub(in crate::shell) struct Props {
     pub name: String,
@@ -33,9 +34,13 @@ impl Shell {
         let Some(path) = self.path_of_node(node) else {
             return;
         };
-        let Some(entry) = self.tree.as_deref().and_then(|tree| tree.node(node)) else {
+        let Some(tree) = self.tree.as_deref() else {
             return;
         };
+        let Some(entry) = tree.node(node) else {
+            return;
+        };
+        let logical = bytes_of(tree, node, Basis::Logical);
         let name = entry.name().to_string_lossy().into_owned();
         let mut rows = vec![
             ("Name", name.clone()),
@@ -48,15 +53,11 @@ impl Shell {
             ("Type", kind_label(entry.kind()).to_owned()),
             (
                 "Size (scan)",
-                format!(
-                    "{} ({} bytes)",
-                    crate::scan::format_bytes(entry.logical_size()),
-                    entry.logical_size()
-                ),
+                format!("{} ({} bytes)", crate::scan::format_bytes(logical), logical),
             ),
             (
                 "Allocated (scan)",
-                entry.physical_size().map_or_else(
+                allocated_of(tree, node).map_or_else(
                     || "not recorded by this scan".to_owned(),
                     crate::scan::format_bytes,
                 ),
@@ -189,7 +190,11 @@ fn disk_rows(path: &Path) -> Vec<(&'static str, String)> {
         Ok(meta) => meta,
         Err(error) => return vec![("On disk now", format!("could not be read: {error}"))],
     };
-    let mut rows = vec![("Size on disk now", format!("{} bytes", meta.len()))];
+    let mut rows = Vec::new();
+    // A folder's own entry says nothing about what it holds.
+    if !meta.is_dir() {
+        rows.push(("Size on disk now", format!("{} bytes", meta.len())));
+    }
     let time = |value: std::io::Result<SystemTime>| match value {
         Ok(time) => format_time(time),
         Err(_) => "not available on this file system".to_owned(),
