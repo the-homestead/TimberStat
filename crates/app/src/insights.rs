@@ -28,8 +28,8 @@ pub const AGE_BUCKETS: [(&str, Option<i64>); 8] = [
 pub const HEAT_ROWS: usize = 12;
 /// Months the timeline draws before folding the rest into "older".
 pub const TIMELINE_MONTHS: usize = 24;
-/// Largest files listed by Composition.
-pub const TOP_FILES: usize = 15;
+/// Largest files kept, for the Largest files list. Composition shows the first few.
+pub const TOP_FILES: usize = 1_000;
 
 /// File size classes for the histogram: label and upper bound in bytes (exclusive).
 pub const SIZE_CLASSES: [(&str, u64); 8] = [
@@ -127,7 +127,11 @@ pub struct Month {
 pub struct BigFile {
     pub node: NodeId,
     pub name: String,
+    /// The folder that holds it, as a full path.
+    pub folder: String,
     pub bytes: u64,
+    /// Unix seconds, when the scan recorded it.
+    pub modified: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -235,6 +239,16 @@ pub fn compute(tree: &FileTree, focus: NodeId, basis: Basis, now: i64) -> Insigh
             }
         }
     }
+    // Only for the files that made the list: a path per scanned file would be wasted work.
+    for file in &mut out.largest {
+        file.folder = tree
+            .path_of(file.node)
+            .and_then(|path| path.parent().map(|parent| parent.display().to_string()))
+            .unwrap_or_default();
+        file.modified = tree
+            .node(file.node)
+            .and_then(|node| node.metadata().modified_unix_secs);
+    }
     out.heat = rows;
     // Every month in the window, empty ones included, so gaps show as gaps.
     for back in (0..TIMELINE_MONTHS as i32).rev() {
@@ -272,7 +286,9 @@ fn push_largest(
         BigFile {
             node,
             name: name.into_owned(),
+            folder: String::new(),
             bytes,
+            modified: None,
         },
     );
     list.truncate(TOP_FILES);

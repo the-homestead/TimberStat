@@ -20,9 +20,12 @@ actions!(
         StopScan,
         OpenLogFolder,
         ShowDiskOverview,
-        ShowDeepDirectory,
-        ShowDuplicateAnalysis,
-        ShowFileTypeAnalysis,
+        ShowLargestFiles,
+        ShowOldFiles,
+        ShowChanges,
+        ShowFolderExplorer,
+        ShowDuplicates,
+        ShowFileTypes,
         ShowDeveloperStorage,
         ToggleTree,
         ToggleSummary,
@@ -41,6 +44,7 @@ actions!(
         ToggleHeatmap,
         ToggleTimeline,
         ToggleComposition,
+        ToggleLargestFiles,
         ResetLayout,
         UndoLayout,
         UninstallPrograms,
@@ -115,16 +119,13 @@ fn preset_item(shell: &Shell, preset: WorkspacePreset) -> MenuItem {
     let active = shell.workspaces.document().active == preset.name();
     let item = match preset {
         WorkspacePreset::DiskOverview => MenuItem::action(preset.name(), ShowDiskOverview),
-        WorkspacePreset::DeepDirectoryAnalysis => {
-            MenuItem::action(preset.name(), ShowDeepDirectory)
-        }
-        WorkspacePreset::DuplicateAnalysis => {
-            MenuItem::action(preset.name(), ShowDuplicateAnalysis)
-        }
-        WorkspacePreset::FileTypeAnalysis => MenuItem::action(preset.name(), ShowFileTypeAnalysis),
-        WorkspacePreset::DeveloperStorageAnalysis => {
-            MenuItem::action(preset.name(), ShowDeveloperStorage)
-        }
+        WorkspacePreset::LargestFiles => MenuItem::action(preset.name(), ShowLargestFiles),
+        WorkspacePreset::OldFiles => MenuItem::action(preset.name(), ShowOldFiles),
+        WorkspacePreset::Changes => MenuItem::action(preset.name(), ShowChanges),
+        WorkspacePreset::FolderExplorer => MenuItem::action(preset.name(), ShowFolderExplorer),
+        WorkspacePreset::Duplicates => MenuItem::action(preset.name(), ShowDuplicates),
+        WorkspacePreset::FileTypes => MenuItem::action(preset.name(), ShowFileTypes),
+        WorkspacePreset::DeveloperStorage => MenuItem::action(preset.name(), ShowDeveloperStorage),
     };
     item.checked(active)
 }
@@ -149,6 +150,7 @@ fn widget_item(shell: &Shell, kind: WidgetKind) -> MenuItem {
         WidgetKind::Heatmap => MenuItem::action(kind.title(), ToggleHeatmap),
         WidgetKind::Timeline => MenuItem::action(kind.title(), ToggleTimeline),
         WidgetKind::Composition => MenuItem::action(kind.title(), ToggleComposition),
+        WidgetKind::LargestFiles => MenuItem::action(kind.title(), ToggleLargestFiles),
     };
     item.checked(shown)
 }
@@ -163,6 +165,7 @@ fn widgets_menu(shell: &Shell) -> Menu {
     let files = [
         WidgetKind::Tree,
         WidgetKind::Summary,
+        WidgetKind::LargestFiles,
         WidgetKind::Extensions,
     ];
     let data = [
@@ -389,27 +392,32 @@ pub(super) fn bind(root: Div, cx: &mut Context<Shell>) -> Div {
                 tracing::error!(%error, "could not open the log folder");
             }
         }))
+        .on_action(cx.listener(|s: &mut Shell, _: &ShowLargestFiles, _, c| {
+            s.switch_workspace(WorkspacePreset::LargestFiles.name(), c)
+        }))
+        .on_action(cx.listener(|s: &mut Shell, _: &ShowOldFiles, _, c| {
+            s.switch_workspace(WorkspacePreset::OldFiles.name(), c)
+        }))
+        .on_action(cx.listener(|s: &mut Shell, _: &ShowChanges, _, c| {
+            s.switch_workspace(WorkspacePreset::Changes.name(), c)
+        }))
         .on_action(cx.listener(|s: &mut Shell, _: &ShowDiskOverview, _, c| {
             s.switch_workspace(WorkspacePreset::DiskOverview.name(), c)
         }))
-        .on_action(cx.listener(|s: &mut Shell, _: &ShowDeepDirectory, _, c| {
-            s.switch_workspace(WorkspacePreset::DeepDirectoryAnalysis.name(), c)
+        .on_action(cx.listener(|s: &mut Shell, _: &ShowFolderExplorer, _, c| {
+            s.switch_workspace(WorkspacePreset::FolderExplorer.name(), c)
+        }))
+        .on_action(cx.listener(|s: &mut Shell, _: &ShowDuplicates, _, c| {
+            s.switch_workspace(WorkspacePreset::Duplicates.name(), c)
         }))
         .on_action(
-            cx.listener(|s: &mut Shell, _: &ShowDuplicateAnalysis, _, c| {
-                s.switch_workspace(WorkspacePreset::DuplicateAnalysis.name(), c)
-            }),
-        )
-        .on_action(
             cx.listener(|s: &mut Shell, _: &ShowDeveloperStorage, _, c| {
-                s.switch_workspace(WorkspacePreset::DeveloperStorageAnalysis.name(), c)
+                s.switch_workspace(WorkspacePreset::DeveloperStorage.name(), c)
             }),
         )
-        .on_action(
-            cx.listener(|s: &mut Shell, _: &ShowFileTypeAnalysis, _, c| {
-                s.switch_workspace(WorkspacePreset::FileTypeAnalysis.name(), c)
-            }),
-        )
+        .on_action(cx.listener(|s: &mut Shell, _: &ShowFileTypes, _, c| {
+            s.switch_workspace(WorkspacePreset::FileTypes.name(), c)
+        }))
         .on_action(
             cx.listener(|s: &mut Shell, _: &ToggleTree, _, c| s.toggle_widget(WidgetKind::Tree, c)),
         )
@@ -454,6 +462,9 @@ pub(super) fn bind(root: Div, cx: &mut Context<Shell>) -> Div {
         }))
         .on_action(cx.listener(|s: &mut Shell, _: &ToggleTimeline, _, c| {
             s.toggle_widget(WidgetKind::Timeline, c)
+        }))
+        .on_action(cx.listener(|s: &mut Shell, _: &ToggleLargestFiles, _, c| {
+            s.toggle_widget(WidgetKind::LargestFiles, c)
         }))
         .on_action(cx.listener(|s: &mut Shell, _: &ToggleComposition, _, c| {
             s.toggle_widget(WidgetKind::Composition, c)

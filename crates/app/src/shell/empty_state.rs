@@ -88,6 +88,7 @@ pub(super) fn no_tree(kind: WidgetKind, scanning: bool) -> Div {
         WidgetKind::CirclePacking => (Glyph::Disc, "No circle packing yet"),
         WidgetKind::Heatmap => (Glyph::LayoutGrid, "No heatmap yet"),
         WidgetKind::Timeline => (Glyph::Layers, "No timeline yet"),
+        WidgetKind::LargestFiles => (Glyph::File, "No files yet"),
         WidgetKind::Composition => (Glyph::ChartPie, "No composition yet"),
     };
     let description = if scanning {

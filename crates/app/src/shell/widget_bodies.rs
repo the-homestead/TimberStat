@@ -7,7 +7,8 @@ use timberstat_core::workspace::WidgetKind;
 
 use super::{
     Phase, Shell, archive_view, compare_view, dev_storage_view, duplicates_view, empty_state,
-    extensions_view, files_tree, render::summary_content, rings, treemap, views, widgets::*,
+    extensions_view, files_tree, largest_view, render::summary_content, rings, treemap, views,
+    widgets::*,
 };
 use crate::{explore, scan::format_count};
 
@@ -33,7 +34,7 @@ pub(super) const SCROLL_GUTTER_PX: f32 = 12.0;
 
 /// The room inside `kind`'s body: measured on the last frame, or estimated from its frame
 /// before the first measurement.
-fn room(shell: &Shell, kind: WidgetKind) -> Room {
+pub(super) fn room(shell: &Shell, kind: WidgetKind) -> Room {
     if let Some(&(w, h)) = shell.widget_rooms.borrow().get(&kind) {
         return Room { w, h };
     }
@@ -81,6 +82,7 @@ pub(super) fn body(
         WidgetKind::Compare => compare_view::body(shell, p, handle),
         WidgetKind::Archive => archive_view::body(shell, p, handle),
         WidgetKind::DevStorage => dev_storage_view::body(shell, p, handle),
+        WidgetKind::LargestFiles => largest_view::body(shell, p, handle),
         WidgetKind::Heatmap => super::insights_view::heatmap(shell, p),
         WidgetKind::Timeline => super::insights_view::timeline(shell, p),
         WidgetKind::Composition => super::insights_view::composition(shell, p),
@@ -123,7 +125,9 @@ pub(super) fn body(
         | WidgetKind::SliceDice
         | WidgetKind::BinaryTreemap
         | WidgetKind::Icicle
-        | WidgetKind::CirclePacking => fill().child(content.overflow_hidden().child(inner)),
+        | WidgetKind::CirclePacking
+        // Scrolls by itself: only the rows on screen are built.
+        | WidgetKind::LargestFiles => fill().child(content.overflow_hidden().child(inner)),
         WidgetKind::Summary
         | WidgetKind::Extensions
         | WidgetKind::Duplicates

@@ -666,6 +666,79 @@ fn the_workspaces_dialog_saves_renames_restores_and_deletes_a_custom_layout(
     close_dialogs(cx, window);
 }
 
+/// The Largest files list is reached and used from the keyboard, and follows the search.
+#[gpui_kit::test]
+fn the_largest_files_list_moves_sorts_and_opens_a_folder(cx: &mut TestAppContext) {
+    let shell = new_shell(cx);
+    let window = open(cx, &shell);
+    let _tmp = load(cx, &shell);
+    with_window(cx, window, &shell, |s, _, cx| {
+        s.switch_workspace("Largest files", cx)
+    });
+    settle(cx, window);
+    let sizes: Vec<u64> = cx.read(|cx| {
+        shell
+            .read(cx)
+            .largest_files()
+            .iter()
+            .map(|file| file.bytes)
+            .collect()
+    });
+    assert!(sizes.len() > 1);
+    assert!(sizes.is_sorted_by(|a, b| a >= b));
+
+    let selected = |cx: &TestAppContext| cx.read(|cx| shell.read(cx).selected);
+    let at = |cx: &TestAppContext, index: usize| {
+        cx.read(|cx| Some(shell.read(cx).largest_files()[index].node))
+    };
+    shell.update(cx, |s, cx| assert!(s.largest_key("down", cx)));
+    assert_eq!(selected(cx), at(cx, 0));
+    shell.update(cx, |s, cx| assert!(s.largest_key("end", cx)));
+    assert_eq!(selected(cx), at(cx, sizes.len() - 1));
+    shell.update(cx, |s, cx| assert!(!s.largest_key("a", cx)));
+
+    let parent = cx.read(|cx| {
+        let shell = shell.read(cx);
+        let files = shell.tree.as_deref().unwrap();
+        files.node(shell.selected.unwrap()).unwrap().parent()
+    });
+    shell.update(cx, |s, cx| assert!(s.largest_key("enter", cx)));
+    assert_eq!(cx.read(|cx| Some(shell.read(cx).focus)), parent);
+
+    // Old files starts with the oldest; the other workspaces go back to the largest.
+    with_window(cx, window, &shell, |s, _, cx| {
+        s.switch_workspace("Old files", cx)
+    });
+    assert!(cx.read(|cx| shell.read(cx).largest.oldest_first));
+    settle(cx, window);
+    with_window(cx, window, &shell, |s, _, cx| {
+        s.switch_workspace("Largest files", cx)
+    });
+    assert!(!cx.read(|cx| shell.read(cx).largest.oldest_first));
+}
+
+/// Every built-in workspace draws, empty and over a scan.
+#[gpui_kit::test]
+fn every_built_in_workspace_draws(cx: &mut TestAppContext) {
+    let shell = new_shell(cx);
+    let window = open(cx, &shell);
+    let all = timberstat_core::workspace::saved::WORKSPACE_PRESETS;
+    for preset in all {
+        with_window(cx, window, &shell, |s, _, cx| {
+            s.switch_workspace(preset.name(), cx)
+        });
+        settle(cx, window);
+    }
+    let _tmp = load(cx, &shell);
+    for preset in all {
+        with_window(cx, window, &shell, |s, _, cx| {
+            s.switch_workspace(preset.name(), cx)
+        });
+        settle(cx, window);
+        assert!(cx.read(|cx| shell.read(cx).workspaces.error().is_none()));
+    }
+}
+
 /// Developer storage opens what it lists: a folder itself, a file inside its folder.
 #[gpui_kit::test]
 fn a_listed_item_opens_in_the_charts(cx: &mut TestAppContext) {

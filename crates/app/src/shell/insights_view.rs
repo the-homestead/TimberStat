@@ -12,8 +12,11 @@ use crate::{
     scan::{format_bytes, format_count},
 };
 
+/// Largest files that Composition names. The Largest files widget lists the rest.
+const COMPOSITION_FILES: usize = 15;
+
 /// The figures, or the widget's empty or waiting state.
-fn ready(shell: &Shell, kind: WidgetKind, p: Palette) -> Result<&Insights, Div> {
+pub(super) fn ready(shell: &Shell, kind: WidgetKind, p: Palette) -> Result<&Insights, Div> {
     if shell.tree.is_none() {
         return Err(empty_state::no_tree(kind, shell.is_scanning()));
     }
@@ -312,7 +315,7 @@ pub(super) fn composition(shell: &Shell, p: Palette) -> Div {
     page = page.child(sizes);
 
     let mut largest = div().v_flex().gap_1().child(section("Largest files", p));
-    for file in &insights.largest {
+    for file in insights.largest.iter().take(COMPOSITION_FILES) {
         largest = largest.child(
             div()
                 .h_flex()

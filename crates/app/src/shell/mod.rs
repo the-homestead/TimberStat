@@ -23,6 +23,7 @@ mod icicle;
 mod insights_view;
 mod item_focus;
 pub(crate) mod keymap;
+mod largest_view;
 mod live;
 mod menu;
 mod menubar;
@@ -187,6 +188,7 @@ pub struct Shell {
     /// Heatmap, timeline and composition figures for the focus. `None` while they are computed.
     insights: Option<Arc<crate::insights::Insights>>,
     insights_task: Option<Task<()>>,
+    largest: largest_view::LargestUi,
     /// Builds `dev_storage` off the UI thread. `Some` while the analysis runs.
     dev_storage_task: Option<Task<()>>,
     /// The shell's own focus. Menu-bar and popup actions are sent to whatever holds focus when
@@ -369,6 +371,7 @@ impl Shell {
             extensions_task: None,
             insights: None,
             insights_task: None,
+            largest: Default::default(),
             dev_storage_task: None,
             key_focus: start.key_focus,
             exclude_extensions: start.scan.exclude_extensions,

@@ -9,7 +9,10 @@ use gpui_kit::{
 };
 use timberstat_core::workspace::{
     WorkspaceLayout,
-    saved::{WorkspaceDocument, WorkspaceStoreError, default_workspaces_path, load_from, save_to},
+    saved::{
+        WorkspaceDocument, WorkspacePreset, WorkspaceStoreError, default_workspaces_path,
+        load_from, save_to,
+    },
 };
 
 use super::Shell;
@@ -164,6 +167,8 @@ impl Shell {
         match self.workspaces.document.switch(name) {
             Ok(()) => {
                 self.layout = self.workspaces.document.layout.clone();
+                // Old files asks about age, so its list starts with the oldest.
+                self.largest.oldest_first = name == WorkspacePreset::OldFiles.name();
                 self.persist_workspaces(cx, None);
             }
             Err(error) => self.workspaces.edit_failed(error),

@@ -23,7 +23,7 @@ pub(super) fn section(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
         .role(Role::Group)
         .aria_label("Built-in workspaces")
         .grid()
-        .grid_cols(3)
+        .grid_cols(4)
         .gap_2()
         .children(WORKSPACE_PRESETS.into_iter().map(|preset| {
             let selected = document.active == preset.name();
@@ -280,7 +280,7 @@ fn tile(
 ) -> Button {
     let target = name.to_string();
     let height = match size {
-        Size::Large => px(92.),
+        Size::Large => px(84.),
         Size::Small => px(52.),
     };
     Button::new(id)
