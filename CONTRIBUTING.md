@@ -45,6 +45,22 @@ cargo deny check licenses
   folders.
 - **Licenses:** `cargo deny` checks dependency licenses. A new dependency must pass it.
 
+### Git hooks (optional)
+
+[Lefthook](https://lefthook.dev) can catch common problems before CI does. Install it, then turn the
+hooks on once in your clone:
+
+```powershell
+winget install --id evilmartians.lefthook -e
+lefthook install
+```
+
+- **On commit:** staged Rust files are formatted, no private key is staged, and the message is a
+  [Conventional Commit](https://www.conventionalcommits.org/) without tool names or co-author lines.
+- **On push:** Clippy passes. This can take a few minutes after a large change.
+
+The checks are in `lefthook.yml`. `lefthook uninstall` turns them off again.
+
 Coverage is measured in CI and reported in the job summary. It is not enforced yet, so please
 do not lower coverage in the code you touch.
 
