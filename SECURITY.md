@@ -94,7 +94,9 @@ describe what that means for each feature.
   passed so that a tool cannot read them as options or list files.
 - **Entry paths.** Before extracting, TimberStat lists the archive and refuses it when an entry is
   absolute, has a drive prefix or climbs out with `..`. A listing too long to read whole is an error.
-  Entries that are links are not refused; handling them safely is left to the external tool.
+- **Links.** Extraction is refused when a link leads outside the destination, or when an entry would
+  be written through a link. `unzip`, and 7-Zip for zip archives, do not list where links lead, so
+  there the check is left to the tool.
 - **Overwrite.** Extraction stops and asks when a file is already there. Files are replaced only when
   the user chooses that.
 - **Size.** There is no limit on how much an archive may unpack to. Stop ends the running tool.
@@ -105,13 +107,17 @@ describe what that means for each feature.
 
 - The Windows app asks the GitHub API for the latest release, downloads over HTTPS from this
   repository's release assets only, and limits the size and time of each download.
-- The installer must match `SHA256SUMS.txt`. That file comes from the same release, so it catches a
-  damaged download but not a release published by someone who took over the repository. Updates are
-  **not signed**.
+- The installer must be named for the release's version and match `SHA256SUMS.txt`.
+- `SHA256SUMS.txt` must carry a valid minisign signature from the update key built into the app
+  (`crates/app/update-key.pub`). The private key is kept off GitHub, so taking over the repository is
+  not enough to publish an update that these builds install.
+- Version 0.4.2 and earlier have no key and check only the checksum, which comes from the same release.
 - Portable copies and copies under Program Files do not update themselves.
 
 ### Builds
 
+- Every release file has a GitHub build attestation that names the commit and workflow that built it.
+  Check one with `gh attestation verify <file> --repo the-homestead/TimberStat`.
 - Workflow actions are pinned to commit hashes. Only the job that publishes a release can write to the
   repository.
 
