@@ -224,7 +224,9 @@ timberstat-cli archive handlers|list|test|extract|create|add ...
 crc32, xxh3, md5, sha1, sha256, sha512, blake3 (the default). Exit codes: 0 success, 1 failure,
 2 usage, 3 partial result, 130 cancelled.
 
-Run it from a checkout with `cargo run --release -p timberstat-cli -- <command>`.
+The Windows installers include it. Tick **Add timberstat-cli to PATH** in the setup to run it by name
+in any new terminal; the MSI has no such option. From a checkout, use
+`cargo run --release -p timberstat-cli -- <command>`.
 
 ## Build from source
 
