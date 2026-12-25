@@ -3,6 +3,17 @@
 All notable changes to TimberStat are documented here. This file is generated from
 Conventional Commits by git-cliff on each release; do not edit it by hand.
 
+## [0.5.2] - 2026-12-25
+
+### Fixed
+
+- **app:** Name Homestead Systems as the publisher (f4198c0)
+
+### Build and CI
+
+- **winget:** Update the manifests to 0.5.1 (1fb7d3d)
+- **winget:** Rename the package to HomesteadSystems.TimberStat (2a23baa)
+
 ## [0.5.1] - 2026-12-25
 
 ### Added
