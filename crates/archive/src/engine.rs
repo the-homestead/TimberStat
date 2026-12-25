@@ -5,7 +5,10 @@
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
+
+use timberstat_fileops::Control;
 
 use crate::error::{ArchiveError, ArchiveResult};
 use crate::format::ArchiveFormat;
@@ -18,7 +21,9 @@ use crate::runner::{ProcessOutcome, RunOptions, run};
 
 const LIST_TIMEOUT: Duration = Duration::from_secs(60);
 const TEST_TIMEOUT: Duration = Duration::from_secs(120);
-const WORK_TIMEOUT: Duration = Duration::from_secs(300);
+/// A last resort against a handler that hangs. Large archives legitimately take hours, and the
+/// caller can stop a run sooner through [`ArchiveManager::with_control`].
+const WORK_TIMEOUT: Duration = Duration::from_secs(12 * 60 * 60);
 
 /// A parsed archive listing produced by a handler.
 #[derive(Debug, Clone)]
@@ -58,6 +63,7 @@ pub struct ExtractOptions {
 
 pub struct ArchiveManager {
     catalog: HandlerCatalog,
+    control: Option<Arc<Control>>,
 }
 
 impl Default for ArchiveManager {
@@ -73,7 +79,10 @@ impl ArchiveManager {
     }
 
     pub fn with_catalog(catalog: HandlerCatalog) -> Self {
-        Self { catalog }
+        Self {
+            catalog,
+            control: None,
+        }
     }
 
     /// Pin reads and creates to one handler family id (e.g. `"sevenzip"`).
@@ -91,7 +100,16 @@ impl ArchiveManager {
         };
         Ok(Self {
             catalog: self.catalog.with_preferred(preferred),
+            control: self.control,
         })
+    }
+
+    /// Stops the running handler, with [`ArchiveError::Cancelled`], once `control` is cancelled.
+    /// Adding to an existing archive is not stopped: some handlers rewrite it in place, and
+    /// killing one halfway would leave it damaged.
+    pub fn with_control(mut self, control: Arc<Control>) -> Self {
+        self.control = Some(control);
+        self
     }
 
     pub fn catalog(&self) -> &HandlerCatalog {
@@ -146,6 +164,7 @@ impl ArchiveManager {
             timeout,
             RunOptions {
                 stdin,
+                control: self.control.as_deref(),
                 ..RunOptions::default()
             },
         )
@@ -339,6 +358,7 @@ impl ArchiveManager {
             spec,
             WORK_TIMEOUT,
             RunOptions {
+                control: self.control.as_deref(),
                 stdout_file: Some(part.as_file()),
                 ..RunOptions::default()
             },
@@ -430,6 +450,7 @@ impl ArchiveManager {
         let spec = build(handler, format, op, &archive, None, None, Some(&files))?;
         let options = RunOptions {
             cwd: base,
+            control: self.control.as_deref().filter(|_| op == Op::Create),
             ..RunOptions::default()
         };
         self.execute_with(handler, &spec, WORK_TIMEOUT, options)?;

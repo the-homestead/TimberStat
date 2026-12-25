@@ -244,7 +244,7 @@ fn a_stream_longer_than_the_capture_limit_extracts_whole() {
 }
 
 #[test]
-fn a_damaged_stream_leaves_no_file() {
+fn a_damaged_stream_or_a_stopped_run_leaves_no_file() {
     let manager = ArchiveManager::new()
         .with_preferred(Some("gzip"))
         .expect("preferred gzip");
@@ -256,6 +256,15 @@ fn a_damaged_stream_leaves_no_file() {
     write(&archive, b"\x1f\x8b\x08\x00not gzip data");
     let dest = dir.join("out");
     assert!(manager.extract(&archive, &dest).is_err());
+    assert_eq!(fs::read_dir(&dest).unwrap().count(), 0);
+
+    let control = timberstat_fileops::Control::new();
+    control.cancel();
+    let stopped = manager.with_control(control).extract(&archive, &dest);
+    assert!(
+        matches!(stopped, Err(ArchiveError::Cancelled)),
+        "{stopped:?}"
+    );
     assert_eq!(fs::read_dir(&dest).unwrap().count(), 0);
 }
 
