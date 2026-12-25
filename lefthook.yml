@@ -1,0 +1,34 @@
+# Git hooks, run by Lefthook (https://lefthook.dev). Turn them on once per clone with
+# `lefthook install`. They give early warnings; CI is what decides.
+
+pre-commit:
+  parallel: true
+  jobs:
+    - name: format
+      glob: "*.rs"
+      run: rustfmt --check --edition 2024 {staged_files}
+      fail_text: "Run `cargo fmt --all`, then stage the result."
+
+    # The update key must never be committed: see "Signing a release" in RELEASE.md. The brackets
+    # keep these patterns from matching this file.
+    - name: private-key-files
+      run: "! git diff --cached --name-only --diff-filter=ACMR | grep -iE '[.](key|pem|pfx|p12)$'"
+      fail_text: "Private keys must stay out of the repository."
+    - name: private-key-contents
+      run: "! git diff --cached --unified=0 | grep -qE '^[+].*(RW[R]TY0Iy|RW[Q]AAEIy|(encrypted|minisign) [s]ecret key|BEGIN [A-Z ]*[P]RIVATE KEY)'"
+      fail_text: "The staged changes contain a private key."
+
+commit-msg:
+  jobs:
+    # cliff.toml builds the changelog and the next version number from these types.
+    - name: conventional-commit
+      run: "head -n 1 {1} | grep -qE '^((feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert)([(][^)]+[)])?!?: [^ ]|Merge |Revert |fixup! |squash! )'"
+      fail_text: "Write it as `type(scope): what changed`, for example `fix(archive): refuse unsafe links`."
+    - name: no-attribution
+      run: "! grep -v '^#' {1} | grep -iwE 'claude|anthropic|opus|co-authored-by|generated with'"
+      fail_text: "Leave tool names and co-author lines out of commit messages."
+
+pre-push:
+  jobs:
+    - name: clippy
+      run: cargo clippy --workspace --all-targets --locked -- -D warnings
