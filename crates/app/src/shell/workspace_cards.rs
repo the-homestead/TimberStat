@@ -5,7 +5,7 @@ use gpui_kit::*;
 use timberstat_core::workspace::{DropZone, Edges, Frame, WidgetKind};
 
 use super::{
-    Shell, widget_bodies,
+    Shell, tour, widget_bodies,
     widgets::Palette,
     workspace::{CORNER_PX, DragPreview, EDGE_PX, Grip, HEADER_PX, WIDGET_GAP, WidgetDrag},
 };
@@ -136,6 +136,11 @@ pub(super) fn card(
         card = card.shadow_md();
     }
     card = card.children(drop_zones(shell, kind, p));
+    card = match kind {
+        WidgetKind::Tree => card.children(tour::anchor(shell, tour::Target::Tree)),
+        WidgetKind::Treemap => card.children(tour::anchor(shell, tour::Target::Treemap)),
+        _ => card,
+    };
     // The frame is the slot. The card fills it inset by half the gap on each side, so two
     // neighbours sit WIDGET_GAP apart.
     div()

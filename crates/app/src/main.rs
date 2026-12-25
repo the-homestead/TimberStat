@@ -68,7 +68,11 @@ fn main() -> Result<()> {
         Err(error) => {
             // The file is left untouched; the run continues with defaults.
             tracing::error!(%error, path = %config_path.display(), "configuration rejected, using defaults for this run");
-            AppConfig::default()
+            // Defaults say the tour is due, but someone with a config file is not a new user.
+            AppConfig {
+                tour_seen: true,
+                ..AppConfig::default()
+            }
         }
     };
     tracing::info!(path = %config_path.display(), theme = ?app_config.theme, "starting TimberStat");
@@ -113,7 +117,7 @@ fn main() -> Result<()> {
                 cx,
                 |window, cx| {
                     theme::follow_system_appearance(window);
-                    cx.new(|cx| {
+                    let shell = cx.new(|cx| {
                         let mut shell = Shell::new(
                             volumes,
                             log_dir.clone(),
@@ -137,7 +141,15 @@ fn main() -> Result<()> {
                         );
                         shell.watch_config(cx);
                         shell
-                    })
+                    });
+                    if !app_config.tour_seen {
+                        let shell = shell.clone();
+                        // Dialogs need the window's root view, which exists after this returns.
+                        window.defer(cx, move |window, cx| {
+                            shell.update(cx, |shell, cx| shell.start_tour(window, cx));
+                        });
+                    }
+                    shell
                 },
             ) {
                 tracing::error!(%error, "could not open the main window");

@@ -16,7 +16,7 @@ use gpui_kit::component::{
 use gpui_kit::*;
 
 use super::scanning::drive_letter;
-use super::{Shell, menubar::OpenPlaces, widgets::*};
+use super::{Shell, menubar::OpenPlaces, tour, widgets::*};
 use crate::{explore, explore::Basis, platform, search::Query};
 use gpui_kit::component::menu::{ContextMenuExt, PopupMenuItem};
 use timberstat_core::scan_mode::ScanModeChoice;
@@ -37,8 +37,12 @@ pub(super) fn bar(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
         .border_color(p.border)
         .bg(p.surface)
         .child(brand(p))
-        .child(drives(shell, handle.clone()))
-        .child(places())
+        .child(
+            drives(shell, handle.clone())
+                .relative()
+                .children(tour::anchor(shell, tour::Target::Drives)),
+        )
+        .child(places(shell))
         .child(divider(p))
         .child(
             div()
@@ -67,20 +71,24 @@ fn brand(p: Palette) -> Div {
 }
 
 /// Opens Places. It sends the menu's action, so the tooltip shows the key it is bound to.
-fn places() -> Div {
-    div().flex_shrink_0().child(
-        Button::new("open-places")
-            .ghost()
-            .small()
-            .icon(Glyph::Bookmark)
-            .label("Places")
-            .tooltip_with_action(
-                "Bookmarks and recent folders",
-                &OpenPlaces,
-                Some(super::keymap::ROOT_CONTEXT),
-            )
-            .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenPlaces), cx)),
-    )
+fn places(shell: &Shell) -> Div {
+    div()
+        .relative()
+        .flex_shrink_0()
+        .child(
+            Button::new("open-places")
+                .ghost()
+                .small()
+                .icon(Glyph::Bookmark)
+                .label("Places")
+                .tooltip_with_action(
+                    "Bookmarks and recent folders",
+                    &OpenPlaces,
+                    Some(super::keymap::ROOT_CONTEXT),
+                )
+                .on_click(|_, window, cx| window.dispatch_action(Box::new(OpenPlaces), cx)),
+        )
+        .children(tour::anchor(shell, tour::Target::Places))
 }
 
 fn divider(p: Palette) -> Div {

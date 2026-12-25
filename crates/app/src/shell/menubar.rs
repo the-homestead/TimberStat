@@ -45,6 +45,7 @@ actions!(
         UndoLayout,
         UninstallPrograms,
         ManageWorkspaces,
+        StartTour,
         ToggleDarkTheme,
         OpenSettings,
         OpenScanFolder,
@@ -276,7 +277,10 @@ fn menus(shell: &Shell, dark: bool) -> Vec<OwnedMenu> {
     };
     let help = Menu {
         name: "Help".into(),
-        items: vec![MenuItem::action("Open log folder", OpenLogFolder)],
+        items: vec![
+            MenuItem::action("Take the tour", StartTour),
+            MenuItem::action("Open log folder", OpenLogFolder),
+        ],
         disabled: false,
     };
     [file, view, tools, help]
@@ -334,7 +338,15 @@ impl Shell {
 /// moves the window when its empty space is dragged.
 pub(super) fn title_bar(shell: &mut Shell, cx: &mut Context<Shell>) -> TitleBar {
     let bar = shell.menu_bar(cx);
-    TitleBar::new().child(div().flex().items_center().child(bar))
+    let anchor = super::tour::anchor(shell, super::tour::Target::Menus);
+    TitleBar::new().child(
+        div()
+            .relative()
+            .flex()
+            .items_center()
+            .child(bar)
+            .children(anchor),
+    )
 }
 
 /// Action handlers for the menu bar. Each item reaches the same shell code as the toolbar.
@@ -351,6 +363,7 @@ pub(super) fn bind(root: Div, cx: &mut Context<Shell>) -> Div {
         .on_action(cx.listener(|s: &mut Shell, _: &OpenPlaces, w, c| {
             s.open_places(w, c);
         }))
+        .on_action(cx.listener(|s: &mut Shell, _: &StartTour, w, c| s.start_tour(w, c)))
         .on_action(cx.listener(|s: &mut Shell, _: &MarkAllHere, _, c| s.mark_all_here(c)))
         .on_action(cx.listener(|s: &mut Shell, _: &InvertMarks, _, c| s.invert_marks_here(c)))
         .on_action(cx.listener(|s: &mut Shell, _: &ClearMarks, _, c| s.clear_marks(c)))

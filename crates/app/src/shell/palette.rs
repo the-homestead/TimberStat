@@ -270,6 +270,7 @@ impl Shell {
             CommandId::OpenPlaces => {
                 self.open_places(window, cx);
             }
+            CommandId::StartTour => self.start_tour(window, cx),
         }
     }
 }

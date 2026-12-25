@@ -43,6 +43,7 @@ mod settings_theme;
 mod shortcuts;
 mod toolbar;
 mod tools;
+mod tour;
 mod tree_columns;
 mod tree_control;
 mod treemap;
@@ -274,6 +275,8 @@ pub struct Shell {
     drive_free: Option<u64>,
     /// The keyboard shortcut list and editor.
     shortcuts: shortcuts::ShortcutsUi,
+    /// The tour, while it is open.
+    tour: Option<tour::Tour>,
     /// Re-reads config.json when it changes on disk. Dropping it stops the watch.
     config_watch: Option<Task<()>>,
     /// Widths of the Files tree's columns. Saved in config.json.
@@ -427,6 +430,7 @@ impl Shell {
             color_subscriptions: Vec::new(),
             drive_free: None,
             shortcuts: shortcuts::ShortcutsUi::new(start.shortcuts),
+            tour: None,
             config_watch: None,
             tree_columns: TreeColumns::from_saved(&start.tree_column_widths),
         }

@@ -133,3 +133,14 @@ fn widget_menu_uses_titles_and_category_labels(cx: &mut TestAppContext) {
     expected.sort();
     assert_eq!(actual, expected);
 }
+
+#[gpui_kit::test]
+fn help_menu_offers_the_tour(cx: &mut TestAppContext) {
+    let shell = shell(cx);
+    let help = cx
+        .read(|cx| menus(shell.read(cx), false))
+        .into_iter()
+        .find(|menu| menu.name == "Help")
+        .expect("Help menu");
+    assert_eq!(action_names(&help), ["Take the tour", "Open log folder"]);
+}

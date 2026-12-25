@@ -10,8 +10,8 @@ use gpui_kit::*;
 use timberstat_ntfs::SummaryProgress;
 
 use super::{
-    Phase, Shell, fileops_ui, menu::menu_overlay, menubar, palette, results::*, toolbar, widgets,
-    widgets::*, workspace, workspace_bar,
+    Phase, Shell, fileops_ui, menu::menu_overlay, menubar, palette, results::*, toolbar, tour,
+    widgets, widgets::*, workspace, workspace_bar,
 };
 use crate::platform;
 
@@ -56,13 +56,15 @@ impl Render for Shell {
             .text_color(p.foreground)
             .child(menubar::title_bar(self, cx))
             .child(toolbar::bar(self, p, handle.clone()))
-            .child(div().flex_1().min_h_0().p_4().child(workspace::area(
-                self,
-                p,
-                handle.clone(),
-                treemap_slot,
-                cx,
-            )))
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .p_4()
+                    .child(workspace::area(self, p, handle.clone(), treemap_slot, cx))
+                    .children(tour::anchor(self, tour::Target::Widgets)),
+            )
             .child(status_bar(self, p, handle.clone()))
             .children(menu_overlay(self, p, handle.clone()))
             .children(fileops_ui::overlays(self, p, handle.clone()))
@@ -73,6 +75,7 @@ impl Render for Shell {
                     widgets::floating_card(at, widgets::node_hover_card(files, node, self.basis, p))
                 })
             }))
+            .children(tour::overlay(self, p, window, cx))
     }
 }
 
@@ -222,9 +225,12 @@ fn status_bar(shell: &Shell, p: Palette, handle: Entity<Shell>) -> StatusBar {
         text
     };
     let update = super::update_ui::footer_entry(shell, handle.clone());
-    let mut bar = StatusBar::new()
-        .left(Label::new(text))
-        .right(workspace_bar::switcher(shell, handle));
+    let mut bar = StatusBar::new().left(Label::new(text)).right(
+        div()
+            .relative()
+            .child(workspace_bar::switcher(shell, handle))
+            .children(tour::anchor(shell, tour::Target::Workspaces)),
+    );
     if let Some(entry) = update {
         bar = bar.right(entry);
     }
