@@ -38,7 +38,7 @@ impl FileTree {
         let top = source
             .node(source.root())
             .ok_or(TreeError::UnknownNode(source.root()))?;
-        let (logical, physical, identity) = (top.logical_size, top.physical_size, top.identity);
+        let (logical, physical, identity) = (top.logical_size, top.physical_size, top.identity());
         let (hardlink, unreadable) = (top.hardlink_duplicate, top.unreadable);
         let metadata = top.metadata.clone();
 
@@ -46,7 +46,7 @@ impl FileTree {
         let target = &mut self.nodes[id.index()];
         target.logical_size = logical;
         target.physical_size = physical;
-        target.identity = identity;
+        target.identity = identity.map(Box::new);
         target.hardlink_duplicate = hardlink;
         target.unreadable = unreadable;
         target.metadata = metadata;
@@ -126,7 +126,7 @@ fn entry_of(node: &Node) -> NewEntry {
         kind: node.kind,
         logical_size: node.logical_size,
         physical_size: node.physical_size,
-        identity: node.identity,
+        identity: node.identity(),
         hardlink_duplicate: node.hardlink_duplicate,
         unreadable: node.unreadable,
         metadata: node.metadata.clone(),

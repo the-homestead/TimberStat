@@ -1,22 +1,26 @@
-use std::ffi::OsStr;
+use std::{ffi::OsStr, num::NonZeroU32};
 
 /// Stable index of a node inside a [`FileTree`](crate::FileTree).
 ///
 /// Children are always appended after their parent, so a node's id is greater
 /// than its parent's. Aggregation relies on this ordering.
+///
+/// Holds the index plus one, so an `Option<NodeId>` takes no more room than a `NodeId`. A tree
+/// keeps several per entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct NodeId(u32);
+pub struct NodeId(NonZeroU32);
 
 impl NodeId {
     /// The root directory of every tree.
-    pub const ROOT: NodeId = NodeId(0);
+    pub const ROOT: NodeId = NodeId(NonZeroU32::MIN);
 
     pub fn index(self) -> usize {
-        self.0 as usize
+        (self.0.get() - 1) as usize
     }
 
     pub fn from_index(index: usize) -> Option<NodeId> {
-        u32::try_from(index).ok().map(NodeId)
+        let index = u32::try_from(index).ok()?;
+        NonZeroU32::MIN.checked_add(index).map(NodeId)
     }
 }
 
@@ -98,7 +102,8 @@ pub struct Node {
     pub(crate) kind: EntryKind,
     pub(crate) logical_size: u64,
     pub(crate) physical_size: Option<u64>,
-    pub(crate) identity: Option<FileIdentity>,
+    /// Boxed because few files have more than one link.
+    pub(crate) identity: Option<Box<FileIdentity>>,
     pub(crate) hardlink_duplicate: bool,
     pub(crate) unreadable: bool,
     pub(crate) metadata: Metadata,
@@ -132,7 +137,7 @@ impl Node {
     }
 
     pub fn identity(&self) -> Option<FileIdentity> {
-        self.identity
+        self.identity.as_deref().copied()
     }
 
     /// True when this path is a further hard link to a file already charged elsewhere.

@@ -286,7 +286,7 @@ fn make_node(parent: Option<NodeId>, entry: NewEntry) -> Node {
         kind: entry.kind,
         logical_size: entry.logical_size,
         physical_size: entry.physical_size,
-        identity: entry.identity,
+        identity: entry.identity.map(Box::new),
         hardlink_duplicate: entry.hardlink_duplicate,
         unreadable: entry.unreadable,
         metadata: entry.metadata,
@@ -339,6 +339,20 @@ mod tests {
 
     fn new_tree() -> FileTree {
         FileTree::with_root(dir("root"))
+    }
+
+    /// A scan keeps one node per entry, so on millions of files each byte here counts.
+    #[test]
+    fn a_node_stays_small() {
+        assert_eq!(size_of::<Option<NodeId>>(), size_of::<NodeId>());
+        assert!(size_of::<Node>() <= 152, "{}", size_of::<Node>());
+    }
+
+    #[test]
+    fn node_ids_round_trip_and_stop_at_the_limit() {
+        assert_eq!(NodeId::ROOT.index(), 0);
+        assert_eq!(NodeId::from_index(7).unwrap().index(), 7);
+        assert!(NodeId::from_index(u32::MAX as usize).is_none());
     }
 
     #[test]
