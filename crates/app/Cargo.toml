@@ -66,9 +66,9 @@ description = "Disk usage analyzer and file manager"
 homepage = "https://github.com/the-homestead/TimberStat"
 category = "Utility"
 license-file = "../../LICENSE"
-before-packaging-command = "cargo build --release -p timberstat-app"
+before-packaging-command = "cargo build --release -p timberstat-app -p timberstat-cli"
 out-dir = "../../target/release"
-binaries = [{ path = "timberstat", main = true }]
+binaries = [{ path = "timberstat", main = true }, { path = "timberstat-cli" }]
 # The .ico is the Windows app icon (MSI, shortcuts); the PNGs are the Linux .deb/AppImage icons.
 icons = ["../../assets/favicon.ico", "../../assets/icons/*.png"]
 
@@ -76,8 +76,8 @@ icons = ["../../assets/favicon.ico", "../../assets/icons/*.png"]
 # Per-user install: no administrator prompt, Start menu entry and uninstaller.
 installer-mode = "currentUser"
 installer-icon = "../../assets/favicon.ico"
-# cargo-packager fills in every file detail of the installer but the company.
-preinstall-section = 'VIAddVersionKey "CompanyName" "The Homestead"'
+# cargo-packager's own script, with our additions marked "TimberStat:".
+template = "../../packaging/windows/installer.nsi"
 
 [package.metadata.packager.deb]
 # GPUI's runtime libraries (the -dev packages CI installs to build it).
