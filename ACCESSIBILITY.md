@@ -43,6 +43,8 @@ without a keyboard path, a focus state and a label is not finished.
   between files, and Enter opens the folder that holds the file. Its label reads the file reached.
 - **Folder tree columns:** each column's right edge can be focused. Left and Right resize the
   column, and Enter puts its width back.
+- **Extensions:** each file type is a toggle button. Enter highlights its files in the charts, and
+  Enter again shows everything.
 - **Developer storage:** each repository, build folder and cleanup candidate is a button that
   shows it in the charts.
 - **Tour:** Enter or Right goes on, Left goes back, and Esc skips the rest. It opens by itself
