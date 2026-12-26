@@ -3,7 +3,7 @@ use std::{
     ffi::OsStr,
     fs,
     hash::{BuildHasher, Hasher},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, mpsc},
     thread,
     time::{Duration, Instant},
@@ -105,6 +105,7 @@ fn scan_generic(
         directories_read: 0,
         root_device: device_of(&root_meta),
         root_volume: root_volume(root, &root_meta),
+        root_path: root.to_path_buf(),
         options,
     };
 
@@ -134,7 +135,8 @@ fn scan_generic(
         let mut waiting: Vec<Job> = Vec::new();
         waiting.push(Job {
             dir_id: NodeId::ROOT,
-            path: root.to_path_buf(),
+            name: None,
+            path: Some(root.to_path_buf()),
             parent: None,
         });
         let mut outstanding: usize = 1;
@@ -254,6 +256,8 @@ struct Coordinator<'a> {
     root_device: Option<u64>,
     /// Names the volume in each file's identity. Unix entries carry their own device.
     root_volume: u64,
+    /// The scan root as it was given, so a failed folder below it can still report a path.
+    root_path: PathBuf,
     options: &'a ScanOptions,
 }
 
@@ -282,7 +286,8 @@ impl Coordinator<'_> {
             }
             Err(source) => {
                 self.tree.mark_unreadable(dir_id)?;
-                self.report.push_issue(&dir_path, source);
+                let path = dir_path.unwrap_or_else(|| self.dir_path(dir_id));
+                self.report.push_issue(&path, source);
                 return Ok(());
             }
         };
@@ -345,6 +350,7 @@ impl Coordinator<'_> {
             self.report.mount_points_skipped += 1;
         }
 
+        let job_name = descend.then(|| raw.name.clone());
         let child = self.tree.add_child(
             dir_id,
             NewEntry {
@@ -359,14 +365,40 @@ impl Coordinator<'_> {
             },
         )?;
 
-        if descend {
+        if let Some(name) = job_name {
             queued.push(Job {
                 dir_id: child,
+                name: Some(name),
                 path: raw.path,
                 parent: parent_handle.cloned(),
             });
         }
         Ok(())
+    }
+
+    /// Full path of a folder below the scan root, from the tree's names. Only used when a
+    /// listing fails and the job carried no path of its own.
+    fn dir_path(&self, id: NodeId) -> PathBuf {
+        if id == NodeId::ROOT {
+            return self.root_path.clone();
+        }
+        let mut parts: Vec<_> = Vec::new();
+        let mut current = Some(id);
+        while let Some(node_id) = current {
+            if node_id == NodeId::ROOT {
+                break;
+            }
+            let Some(node) = self.tree.node(node_id) else {
+                break;
+            };
+            parts.push(node.name().to_os_string());
+            current = node.parent();
+        }
+        let mut path = self.root_path.clone();
+        for part in parts.iter().rev() {
+            path.push(part);
+        }
+        path
     }
 }
 
@@ -450,7 +482,8 @@ mod dispatch_tests {
     fn job(n: usize) -> Job {
         Job {
             dir_id: NodeId::ROOT,
-            path: PathBuf::from(format!("job-{n}")),
+            name: None,
+            path: Some(PathBuf::from(format!("job-{n}"))),
             parent: None,
         }
     }
@@ -463,9 +496,18 @@ mod dispatch_tests {
         // all is part of the check. The stack pops from the back, so job-4 and job-3 go first.
         dispatch(&tx, &mut waiting).unwrap();
         assert_eq!(waiting.len(), 3, "two fit in the queue, three keep waiting");
-        assert_eq!(waiting.last().unwrap().path, PathBuf::from("job-2"));
-        assert_eq!(rx.try_recv().unwrap().path, PathBuf::from("job-4"));
-        assert_eq!(rx.try_recv().unwrap().path, PathBuf::from("job-3"));
+        assert_eq!(
+            waiting.last().unwrap().path.as_deref(),
+            Some(Path::new("job-2"))
+        );
+        assert_eq!(
+            rx.try_recv().unwrap().path.as_deref(),
+            Some(Path::new("job-4"))
+        );
+        assert_eq!(
+            rx.try_recv().unwrap().path.as_deref(),
+            Some(Path::new("job-3"))
+        );
     }
 
     #[test]
@@ -476,7 +518,10 @@ mod dispatch_tests {
         assert_eq!(waiting.len(), 2);
         rx.try_recv().unwrap();
         dispatch(&tx, &mut waiting).unwrap();
-        assert_eq!(rx.try_recv().unwrap().path, PathBuf::from("job-1"));
+        assert_eq!(
+            rx.try_recv().unwrap().path.as_deref(),
+            Some(Path::new("job-1"))
+        );
         assert_eq!(waiting.len(), 1);
     }
 

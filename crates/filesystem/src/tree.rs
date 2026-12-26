@@ -58,6 +58,9 @@ impl NewEntry {
 pub struct FileTree {
     nodes: NodeArena,
     rolled_up: bool,
+    /// Set when a roll-up has to rebuild each node's totals from its own fields. Fresh
+    /// nodes start with their own totals, so a scan's first roll-up skips that pass.
+    totals_reset_needed: bool,
     provenance: Option<ScanProvenance>,
 }
 
@@ -70,6 +73,7 @@ impl FileTree {
         Self {
             nodes: NodeArena::new(node),
             rolled_up: false,
+            totals_reset_needed: false,
             provenance: None,
         }
     }
@@ -116,7 +120,7 @@ impl FileTree {
             NodeId::from_index(self.nodes.len()).ok_or(TreeError::Capacity(self.nodes.len()))?;
         self.nodes.link_child(parent_index, id);
         self.nodes.push(make_node(Some(parent), entry));
-        self.rolled_up = false;
+        self.invalidate_totals();
         Ok(id)
     }
 
@@ -128,8 +132,21 @@ impl FileTree {
             .get_mut(id.index())
             .ok_or(TreeError::UnknownNode(id))?;
         node.unreadable = true;
+        node.totals.complete = false;
+        if self.rolled_up {
+            self.totals_reset_needed = true;
+        }
         self.rolled_up = false;
         Ok(())
+    }
+
+    /// Marks totals stale. If a roll-up has ever been summed into the nodes, the next
+    /// roll-up must first rebuild each node's own totals before adding children.
+    pub(super) fn invalidate_totals(&mut self) {
+        if self.rolled_up {
+            self.totals_reset_needed = true;
+        }
+        self.rolled_up = false;
     }
 
     /// True when the node is still part of the tree (not removed by [`detach`](Self::detach)).
@@ -196,7 +213,7 @@ impl FileTree {
         }
         self.nodes[id.index()].parent = None;
         self.nodes[id.index()].next_sibling = None;
-        self.rolled_up = false;
+        self.invalidate_totals();
         Ok(subtree.len())
     }
 
@@ -220,20 +237,17 @@ impl FileTree {
 
     /// Recomputes every node's subtree totals. Idempotent; cheap when nothing changed.
     ///
-    /// Runs in two linear passes with no recursion, so depth is unbounded.
+    /// Runs with no recursion, so depth is unbounded. A fresh tree already has each node's
+    /// own totals, so the first roll-up skips the reset pass; only a tree that was summed
+    /// before needs it.
     pub fn roll_up(&mut self) {
         if self.rolled_up {
             return;
         }
-        for node in self.nodes.iter_mut() {
-            node.totals = Totals {
-                logical: node.logical_size,
-                physical: node.physical_size.unwrap_or(0),
-                physical_known: node.physical_size.is_some(),
-                files: u64::from(node.kind == EntryKind::File),
-                directories: u64::from(node.kind == EntryKind::Directory),
-                complete: !node.unreadable,
-            };
+        if self.totals_reset_needed {
+            for node in self.nodes.iter_mut() {
+                node.totals = own_totals(node);
+            }
         }
         // Children always have larger ids than their parent, so walking backwards
         // finishes every child before its contribution is added to the parent.
@@ -251,6 +265,7 @@ impl FileTree {
             parent_totals.complete &= child.complete;
         }
         self.rolled_up = true;
+        self.totals_reset_needed = false;
     }
 
     /// Full path of a node relative to the root's own name, e.g. `root\a\b.txt`.
@@ -272,6 +287,14 @@ impl FileTree {
 }
 
 fn make_node(parent: Option<NodeId>, entry: NewEntry) -> Node {
+    let totals = Totals {
+        logical: entry.logical_size,
+        physical: entry.physical_size.unwrap_or(0),
+        physical_known: entry.physical_size.is_some(),
+        files: u64::from(entry.kind == EntryKind::File),
+        directories: u64::from(entry.kind == EntryKind::Directory),
+        complete: !entry.unreadable,
+    };
     Node {
         name: entry.name.into_boxed_os_str(),
         parent,
@@ -285,8 +308,20 @@ fn make_node(parent: Option<NodeId>, entry: NewEntry) -> Node {
         hardlink_duplicate: entry.hardlink_duplicate,
         unreadable: entry.unreadable,
         metadata: entry.metadata,
-        totals: Totals::default(),
+        totals,
         detached: false,
+    }
+}
+
+/// A node's own contribution to totals, before its children are added in.
+pub(super) fn own_totals(node: &Node) -> Totals {
+    Totals {
+        logical: node.logical_size,
+        physical: node.physical_size.unwrap_or(0),
+        physical_known: node.physical_size.is_some(),
+        files: u64::from(node.kind == EntryKind::File),
+        directories: u64::from(node.kind == EntryKind::Directory),
+        complete: !node.unreadable,
     }
 }
 

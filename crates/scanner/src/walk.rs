@@ -54,7 +54,11 @@ pub enum DirHandle {}
 /// One directory to list, and the tree node its children will hang from.
 pub struct Job {
     pub dir_id: NodeId,
-    pub path: PathBuf,
+    /// The folder's own name, so it can open relative to `parent` without a full path.
+    pub name: Option<OsString>,
+    /// Full path: set for the root and for path-based listings (std fallback, path
+    /// exclusions). NTFS folders below a bulk-listed root carry no path at all.
+    pub path: Option<PathBuf>,
     /// Open handle of the folder containing this one (Windows). `None` for the scan root.
     pub parent: Option<Arc<DirHandle>>,
 }
@@ -62,8 +66,8 @@ pub struct Job {
 /// One entry from a directory listing, already reduced to what the tree stores.
 pub struct RawEntry {
     pub name: OsString,
-    /// Filled only for directories, which the coordinator queues.
-    pub path: PathBuf,
+    /// Filled only for directories in path-based listings, which the coordinator queues.
+    pub path: Option<PathBuf>,
     pub kind: EntryKind,
     pub logical: u64,
     /// Bytes on disk. `None` when the listing could not measure them.
@@ -88,7 +92,9 @@ pub enum Item {
 /// Everything read from one directory.
 pub struct Listing {
     pub dir_id: NodeId,
-    pub dir_path: PathBuf,
+    /// Full path when the job carried one; `None` for NTFS folders below the root. The
+    /// coordinator rebuilds a path from the tree only when the listing failed.
+    pub dir_path: Option<PathBuf>,
     /// Entries dropped by an exclusion; counted so progress matches what was seen.
     pub skipped: u64,
     /// Open handle of the listed folder (Windows), handed to its child jobs so they can open
@@ -96,6 +102,14 @@ pub struct Listing {
     pub handle: Option<Arc<DirHandle>>,
     /// `Err` when the directory itself could not be opened.
     pub items: io::Result<Vec<Item>>,
+}
+
+/// How to reach a folder: by path, or by parent handle + name.
+#[derive(Clone, Copy)]
+struct Location<'a> {
+    dir: Option<&'a Path>,
+    name: Option<&'a OsStr>,
+    parent: Option<&'a DirHandle>,
 }
 
 /// Reads one directory. Always returns a `Listing`, even when cancelled, so the
@@ -111,18 +125,23 @@ pub fn list_directory(
 ) -> Listing {
     let Job {
         dir_id,
+        name,
         path,
         parent,
     } = job;
     let mut items = Vec::new();
     let mut skipped = 0;
     let mut handle = None;
+    let location = Location {
+        dir: path.as_deref(),
+        name: name.as_deref(),
+        parent: parent.as_deref(),
+    };
     let result = if cancel.is_cancelled() {
         Ok(())
     } else {
         list_into(
-            &path,
-            parent.as_deref(),
+            location,
             options,
             &mut items,
             &mut skipped,
@@ -140,16 +159,16 @@ pub fn list_directory(
 }
 
 /// True when an exclusion drops this entry. `path` is built only when a path exclusion needs it.
-fn excluded(dir: &Path, name: &OsStr, is_file: bool, options: &ScanOptions) -> bool {
-    (!options.exclude.is_empty() && is_excluded(&dir.join(name), &options.exclude))
-        || is_skipped_name(name, &options.skip_names)
+fn excluded(dir: Option<&Path>, name: &OsStr, is_file: bool, options: &ScanOptions) -> bool {
+    (dir.is_some_and(|dir| {
+        !options.exclude.is_empty() && is_excluded(&dir.join(name), &options.exclude)
+    })) || is_skipped_name(name, &options.skip_names)
         || (is_file && is_excluded_extension(name, &options.exclude_extensions))
 }
 
 #[cfg(windows)]
 fn list_into(
-    dir: &Path,
-    parent: Option<&DirHandle>,
+    location: Location<'_>,
     options: &ScanOptions,
     items: &mut Vec<Item>,
     skipped: &mut u64,
@@ -157,17 +176,23 @@ fn list_into(
     handle_out: &mut Option<Arc<DirHandle>>,
 ) -> io::Result<()> {
     use timberstat_diskprobe::dir_list::{self, ATTRIBUTE_READONLY};
+    let Location { dir, name, parent } = location;
 
     // A child opens relative to its parent's handle: one name lookup instead of a full-path
     // resolve. The scan root, or a folder whose file system has no bulk listing, opens by path.
     let handle = match parent {
         Some(parent) => {
-            let name = dir.file_name().ok_or_else(|| {
-                io::Error::new(io::ErrorKind::InvalidInput, "folder path has no name")
+            let name = name.ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "folder job has no name")
             })?;
             dir_list::open_child(parent, name)?
         }
-        None => dir_list::open_root(dir)?,
+        None => {
+            let dir = dir.ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "folder job has no path")
+            })?;
+            dir_list::open_root(dir)?
+        }
     };
     let mut has_child_dir = false;
     let bulk = dir_list::read_dir_handle(&handle, buffer, |entry| {
@@ -187,10 +212,12 @@ fn list_into(
         }
         let is_file = kind == EntryKind::File;
         items.push(Item::Entry(RawEntry {
-            path: if kind == EntryKind::Directory {
-                dir.join(&entry.name)
+            // NTFS folders below the root open by parent handle + name, so only a path
+            // exclusion (or a path-based listing) needs a full path built here.
+            path: if kind == EntryKind::Directory && !options.exclude.is_empty() {
+                dir.map(|dir| dir.join(&entry.name))
             } else {
-                PathBuf::new()
+                None
             },
             kind,
             logical: if is_file { entry.size } else { 0 },
@@ -220,6 +247,11 @@ fn list_into(
         Err(error) if error.kind() == io::ErrorKind::Unsupported => {
             // File systems without the bulk listing (FAT, exFAT) fall back to `std::fs`.
             // No handle is kept, so folders beneath open by path rather than relative.
+            let Some(dir) = dir else {
+                // A pathless job only exists below a bulk-listed folder on the same
+                // file system, so this is not reachable on a supported volume.
+                return Err(error);
+            };
             list_std(dir, options, items, skipped)
         }
         Err(error) => Err(error),
@@ -228,14 +260,16 @@ fn list_into(
 
 #[cfg(not(windows))]
 fn list_into(
-    dir: &Path,
-    _parent: Option<&DirHandle>,
+    location: Location<'_>,
     options: &ScanOptions,
     items: &mut Vec<Item>,
     skipped: &mut u64,
     _buffer: &mut ListingBuffer,
     _handle_out: &mut Option<Arc<DirHandle>>,
 ) -> io::Result<()> {
+    let dir = location
+        .dir
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "folder job has no path"))?;
     list_std(dir, options, items, skipped)
 }
 
@@ -279,15 +313,15 @@ fn list_std(
         } else {
             EntryKind::Other
         };
-        if excluded(dir, &name, kind == EntryKind::File, options) {
+        if excluded(Some(dir), &name, kind == EntryKind::File, options) {
             *skipped += 1;
             continue;
         }
         items.push(Item::Entry(RawEntry {
             path: if kind == EntryKind::Directory {
-                entry.path()
+                Some(entry.path())
             } else {
-                PathBuf::new()
+                None
             },
             kind,
             // A symlink's own length is its target path, not file data, so it adds nothing.
