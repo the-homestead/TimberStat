@@ -1,0 +1,41 @@
+# Fuzz targets for the parsers that read bytes TimberStat did not write. Run by
+# .github/workflows/fuzz.yml, or locally with `cargo +nightly fuzz run <target>`.
+# Its own workspace, so the normal build never compiles it.
+[package]
+name = "timberstat-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "GPL-3.0-only"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+timberstat-archive = { path = "../crates/archive" }
+timberstat-ntfs = { path = "../crates/ntfs" }
+
+[[bin]]
+name = "ntfs_disk"
+path = "fuzz_targets/ntfs_disk.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ntfs_text"
+path = "fuzz_targets/ntfs_text.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "archive_listing"
+path = "fuzz_targets/archive_listing.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]
+members = ["."]
