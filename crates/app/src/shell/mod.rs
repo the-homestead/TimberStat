@@ -4,6 +4,7 @@ mod actions;
 mod analysis;
 mod archive_state;
 mod archive_view;
+mod changelog;
 mod circles;
 mod color_pickers;
 mod compare_ui;

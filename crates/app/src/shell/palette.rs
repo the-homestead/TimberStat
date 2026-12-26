@@ -271,6 +271,9 @@ impl Shell {
                 self.open_places(window, cx);
             }
             CommandId::StartTour => self.start_tour(window, cx),
+            CommandId::OpenChangelog => {
+                self.open_changelog(window, cx);
+            }
         }
     }
 }

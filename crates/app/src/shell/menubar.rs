@@ -50,6 +50,7 @@ actions!(
         UninstallPrograms,
         ManageWorkspaces,
         StartTour,
+        ShowChangelog,
         ToggleDarkTheme,
         OpenSettings,
         OpenScanFolder,
@@ -282,6 +283,7 @@ fn menus(shell: &Shell, dark: bool) -> Vec<OwnedMenu> {
         name: "Help".into(),
         items: vec![
             MenuItem::action("Take the tour", StartTour),
+            MenuItem::action("Changelog…", ShowChangelog),
             MenuItem::action("Open log folder", OpenLogFolder),
         ],
         disabled: false,
@@ -367,6 +369,9 @@ pub(super) fn bind(root: Div, cx: &mut Context<Shell>) -> Div {
             s.open_places(w, c);
         }))
         .on_action(cx.listener(|s: &mut Shell, _: &StartTour, w, c| s.start_tour(w, c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &ShowChangelog, w, c| {
+            s.open_changelog(w, c);
+        }))
         .on_action(cx.listener(|s: &mut Shell, _: &MarkAllHere, _, c| s.mark_all_here(c)))
         .on_action(cx.listener(|s: &mut Shell, _: &InvertMarks, _, c| s.invert_marks_here(c)))
         .on_action(cx.listener(|s: &mut Shell, _: &ClearMarks, _, c| s.clear_marks(c)))
