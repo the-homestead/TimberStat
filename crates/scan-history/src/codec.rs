@@ -388,6 +388,16 @@ pub fn encode_tree(
     schema_version: u32,
     tree: &FileTree,
 ) -> Result<Vec<u8>, Error> {
+    encode_tree_with_journal(provenance, None, schema_version, tree)
+}
+
+/// [`encode_tree`], also recording the USN journal checkpoint the scan started from.
+pub fn encode_tree_with_journal(
+    provenance: &ScanProvenance,
+    journal: Option<crate::JournalCheckpoint>,
+    schema_version: u32,
+    tree: &FileTree,
+) -> Result<Vec<u8>, Error> {
     let mut index_of = vec![PARENT_NONE; tree.len()];
     let mut body = Vec::with_capacity(tree.len() * 48);
     for (count, id) in tree.attached_ids().enumerate() {
@@ -420,7 +430,7 @@ pub fn encode_tree(
             },
         );
     }
-    Ok(assemble(provenance, None, schema_version, body))
+    Ok(assemble(provenance, journal, schema_version, body))
 }
 
 /// The fixed-size start of a scan file.
@@ -643,6 +653,21 @@ fn decode_entries(schema_version: u32, bytes: &[u8]) -> Result<Vec<ScanEntry>, E
     Ok(entries)
 }
 
+/// Loads a saved scan file straight into a tree, its provenance and its journal checkpoint.
+pub fn load_tree_with_journal(
+    path: &std::path::Path,
+) -> Result<(FileTree, ScanProvenance, Option<crate::JournalCheckpoint>), Error> {
+    let raw = decode_file(path)?;
+    let journal = raw.journal;
+    let scan = to_scan(raw)?;
+    let provenance = scan.provenance.clone();
+    let tree = scan.to_tree().map_err(|error| Error::Invalid {
+        path: path.to_path_buf(),
+        reason: error.to_string(),
+    })?;
+    Ok((tree, provenance, journal))
+}
+
 pub fn to_scan(raw: RawScan) -> Result<Scan, Error> {
     let mut scan = Scan::new(raw.provenance, raw.entries);
     if scan.schema_version != CURRENT_SCHEMA {
@@ -699,6 +724,32 @@ mod tests {
             journal: None,
             schema_version: CURRENT_SCHEMA,
         }
+    }
+
+    #[test]
+    fn save_tree_file_stores_a_tree_with_a_journal_checkpoint() {
+        use timberstat_filesystem::{Metadata, NewEntry};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("nested").join("baseline.tscan");
+        let provenance = ScanProvenance {
+            method: ScanMethod::NtfsMft,
+            timestamp_unix_secs: 7,
+            root: PathBuf::from("C:/"),
+        };
+        let tree = FileTree::with_root(NewEntry::directory(
+            OsString::from("C:"),
+            Metadata::default(),
+        ));
+        let checkpoint = crate::JournalCheckpoint {
+            journal_id: 42,
+            next_usn: 900,
+        };
+        crate::save_tree_file(&path, &provenance, Some(checkpoint), &tree).unwrap();
+        let (loaded, loaded_provenance, loaded_checkpoint) =
+            crate::load_tree_with_journal(&path).unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert_eq!(loaded_provenance, provenance);
+        assert_eq!(loaded_checkpoint, Some(checkpoint));
     }
 
     #[test]

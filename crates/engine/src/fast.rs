@@ -20,6 +20,9 @@ use timberstat_diskprobe::helper_folder::HelperFolder;
 use timberstat_filesystem::FileTree;
 use timberstat_ntfs::{SummaryProgress, VolumeSummary};
 
+/// USN journal checkpoint (journal id, next USN) carried in a Fast scan answer.
+pub type Checkpoint = Option<(u64, i64)>;
+
 /// Minimum gap between progress-file writes while reading records.
 const PROGRESS_EVERY: Duration = Duration::from_millis(200);
 /// How long the consent prompt may stay open before a request gives up.
@@ -114,7 +117,11 @@ pub fn raw_volume_name(drive: &Path) -> Option<String> {
 /// Reads a drive's file table through the elevated helper and returns the summary and the
 /// folder tree. The first call starts the helper, which shows one consent prompt. Blocks until
 /// the answer arrives, so call it off the UI thread.
-pub fn run_elevated(volume: &str, paths: &FastPaths) -> Result<(VolumeSummary, FileTree), String> {
+pub fn run_elevated(
+    volume: &str,
+    paths: &FastPaths,
+    baseline: Option<&Path>,
+) -> Result<(VolumeSummary, FileTree, Checkpoint), String> {
     paths.clear();
     let started = Instant::now();
     tracing::info!(
@@ -123,7 +130,7 @@ pub fn run_elevated(volume: &str, paths: &FastPaths) -> Result<(VolumeSummary, F
         folder = %session_dir().display(),
         "fast scan: starting request"
     );
-    let result = request_scan(volume, paths);
+    let result = request_scan(volume, paths, baseline);
     match &result {
         Ok(_) => tracing::info!(
             volume,
@@ -142,12 +149,19 @@ pub fn run_elevated(volume: &str, paths: &FastPaths) -> Result<(VolumeSummary, F
     result
 }
 
-fn request_scan(volume: &str, paths: &FastPaths) -> Result<(VolumeSummary, FileTree), String> {
+fn request_scan(
+    volume: &str,
+    paths: &FastPaths,
+    baseline: Option<&Path>,
+) -> Result<(VolumeSummary, FileTree, Checkpoint), String> {
     ensure_helper()?;
     let dir = session_dir();
     let temp = dir.join("request.tmp");
     let request = dir.join("request");
-    std::fs::write(&temp, format!("{volume}\n{}\n", paths.id))
+    let baseline_line = baseline
+        .map(|path| path.display().to_string())
+        .unwrap_or_default();
+    std::fs::write(&temp, format!("{volume}\n{}\n{baseline_line}\n", paths.id))
         .and_then(|()| std::fs::rename(&temp, &request))
         .map_err(|error| {
             tracing::error!(
@@ -247,7 +261,7 @@ fn wait_for_output(paths: &FastPaths) -> Result<(), String> {
     }
 }
 
-fn read_result(paths: &FastPaths) -> Result<(VolumeSummary, FileTree), String> {
+fn read_result(paths: &FastPaths) -> Result<(VolumeSummary, FileTree, Checkpoint), String> {
     let file = std::fs::File::open(&paths.output).map_err(|error| {
         tracing::error!(
             %error,
@@ -291,6 +305,7 @@ fn read_result(paths: &FastPaths) -> Result<(VolumeSummary, FileTree), String> {
         );
         "the helper summary was incomplete".to_string()
     })?;
+    let checkpoint = parse_checkpoint(&head);
     let tree = timberstat_ntfs::read_tree(reader).map_err(|error| {
         tracing::error!(%error, output = %paths.output.display(), "fast scan: tree did not parse");
         format!("could not read the folder tree: {error}")
@@ -300,7 +315,18 @@ fn read_result(paths: &FastPaths) -> Result<(VolumeSummary, FileTree), String> {
         files = summary.files,
         "fast scan: answer parsed"
     );
-    Ok((summary, tree))
+    Ok((summary, tree, checkpoint))
+}
+
+fn parse_checkpoint(head: &str) -> Checkpoint {
+    let field = |key: &str| {
+        head.lines()
+            .find_map(|line| line.strip_prefix(key)?.strip_prefix('='))
+    };
+    Some((
+        field("journal_id")?.parse().ok()?,
+        field("journal_usn")?.parse().ok()?,
+    ))
 }
 
 /// Entry point for the elevated helper: runs the requests in its folder until the window stops
@@ -315,8 +341,8 @@ pub fn service_main(args: &[String]) -> i32 {
     let _ = folder.create("ready");
     loop {
         std::thread::sleep(POLL);
-        if let Some((volume, id)) = take_request(folder.path()) {
-            let _ = answer_request(&folder, &volume, id);
+        if let Some((volume, id, baseline)) = take_request(folder.path()) {
+            let _ = answer_request(&folder, &volume, id, baseline.as_deref());
         }
         let idle = heartbeat_age(folder.path()).is_none_or(|age| age > HELPER_IDLE_LIMIT);
         if idle {
@@ -370,7 +396,7 @@ fn clean_up(folder: HelperFolder) {
 
 /// Reads and removes the request in the helper's folder, if there is one: the volume, then the
 /// number of the scan, which names its result files.
-fn take_request(dir: &Path) -> Option<(String, u64)> {
+fn take_request(dir: &Path) -> Option<(String, u64, Option<PathBuf>)> {
     let request = dir.join("request");
     let mut text = String::new();
     let read = std::fs::File::open(&request)
@@ -382,7 +408,12 @@ fn take_request(dir: &Path) -> Option<(String, u64)> {
     let mut lines = text.lines();
     let volume = lines.next()?.trim().to_string();
     let id = lines.next()?.trim().parse().ok()?;
-    Some((volume, id))
+    let baseline = lines
+        .next()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(PathBuf::from);
+    Some((volume, id, baseline))
 }
 
 /// True for `//./X:` where X is a letter.
@@ -406,23 +437,36 @@ fn heartbeat_age(dir: &Path) -> Option<Duration> {
 /// Performs one scan for the helper. Writes `started` first, the progress file while reading,
 /// then the tree and the summary. The summary is written last, under its final name, so the
 /// window only reads a finished answer. The helper picks every file name from the scan's number.
-fn answer_request(folder: &HelperFolder, volume: &str, id: u64) -> i32 {
+fn answer_request(folder: &HelperFolder, volume: &str, id: u64, baseline: Option<&Path>) -> i32 {
     if !valid_volume(volume) {
         return save_answer(folder, id, |file| {
             file.write_all(b"error=the request was not valid\n")
         });
     }
+    let started = Instant::now();
     let _ = folder.create(&format!("result-{id}.started"));
     // One open file for all progress lines, so nothing put at that name later is ever opened.
     let mut progress = folder.create(&format!("result-{id}.progress")).ok();
+    let letter = volume_letter(volume);
+    let ignore = timberstat_diskprobe::usn::file_reference(folder.path()).unwrap_or(0);
+
+    if let Some(baseline) = baseline
+        && let Some((summary, tree, checkpoint)) =
+            try_incremental(volume, letter, baseline, ignore, started)
+    {
+        let checkpoint = Some((checkpoint.journal_id, checkpoint.next_usn));
+        return save_answer(folder, id, |file| {
+            save_result(file, &summary, &tree, checkpoint)
+        });
+    }
+    let before = timberstat_diskprobe::usn::status(letter)
+        .ok()
+        .map(|status| (status.journal_id, status.next_usn));
 
     let mut last_write: Option<Instant> = None;
     // The helper writes its progress into the run folder. Those writes are not changes to the
     // scanned files, so that folder is left out of change detection.
-    let mut journal = DriveJournal {
-        letter: volume_letter(volume),
-        ignore: timberstat_diskprobe::usn::file_reference(folder.path()).unwrap_or(0),
-    };
+    let mut journal = DriveJournal { letter, ignore };
     let result = timberstat_ntfs::summarize_volume_checked(volume, &mut journal, |stage| {
         // Record reads come thousands of times a second; write the file at most every
         // PROGRESS_EVERY. Stage changes (such as building the tree) are always written.
@@ -436,13 +480,68 @@ fn answer_request(folder: &HelperFolder, volume: &str, id: u64) -> i32 {
         }
     });
     match result {
-        Ok((summary, tree, _check)) => {
-            save_answer(folder, id, |file| save_result(file, &summary, &tree))
-        }
+        Ok((summary, tree, _check)) => save_answer(folder, id, |file| {
+            save_result(file, &summary, &tree, before)
+        }),
         Err(error) => save_answer(folder, id, |file| {
             writeln!(file, "error={}", error.to_string().replace('\n', " "))
         }),
     }
+}
+
+/// Tries a USN-incremental refresh of a saved baseline tree. Returns `None` when the
+/// baseline or journal cannot be used, so the caller falls back to a full MFT read.
+fn try_incremental(
+    volume: &str,
+    letter: char,
+    baseline: &Path,
+    ignore: u64,
+    started: Instant,
+) -> Option<(
+    VolumeSummary,
+    FileTree,
+    timberstat_scan_history::JournalCheckpoint,
+)> {
+    use timberstat_filesystem::NodeId;
+    use timberstat_scan_history::ScanMethod;
+
+    let load = || timberstat_scan_history::load_tree_with_journal(baseline).ok();
+    let (mut tree, provenance, checkpoint) = load()?;
+    let checkpoint = checkpoint?;
+    if provenance.method != ScanMethod::NtfsMft {
+        return None;
+    }
+    let saved_letter = provenance
+        .root
+        .to_string_lossy()
+        .chars()
+        .next()
+        .map(|c| c.to_ascii_uppercase())?;
+    if saved_letter != letter.to_ascii_uppercase() {
+        return None;
+    }
+    let root = std::path::PathBuf::from(format!("{}:\\", letter.to_ascii_uppercase()));
+    let checkpoint =
+        crate::incremental::apply_journal_changes(&mut tree, &root, letter, checkpoint, ignore)
+            .ok()?;
+    let totals = tree.node(NodeId::ROOT)?.totals();
+    let summary = VolumeSummary {
+        volume: volume.to_string(),
+        files: totals.files,
+        directories: totals.directories,
+        logical: totals.logical,
+        physical: if totals.physical_known {
+            totals.physical
+        } else {
+            0
+        },
+        complete: totals.complete,
+        orphans: 0,
+        bad_records: 0,
+        read_secs: 0.0,
+        total_secs: started.elapsed().as_secs_f64(),
+    };
+    Some((summary, tree, checkpoint))
 }
 
 /// Writes one answer under a temporary name, then gives it its final name. When `write` fails,
@@ -516,9 +615,14 @@ fn save_result(
     file: &mut std::fs::File,
     summary: &VolumeSummary,
     tree: &FileTree,
+    checkpoint: Checkpoint,
 ) -> std::io::Result<()> {
     let mut file = std::io::BufWriter::with_capacity(1 << 20, file);
     file.write_all(summary.to_text().as_bytes())?;
+    if let Some((journal_id, next_usn)) = checkpoint {
+        writeln!(file, "journal_id={journal_id}")?;
+        writeln!(file, "journal_usn={next_usn}")?;
+    }
     file.write_all(TREE_MARKER.as_bytes())?;
     timberstat_ntfs::write_tree(tree, &mut file)?;
     file.flush()

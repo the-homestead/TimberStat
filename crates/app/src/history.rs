@@ -60,6 +60,40 @@ pub fn save_scan(dir: &Path, tree: &FileTree, provenance: &ScanProvenance) -> Re
         .map_err(|error| error.to_string())
 }
 
+/// Fixed scan file holding the last Fast result for a drive, used as the baseline for
+/// incremental rescans. Kept under the scans folder so the elevated helper can read it.
+pub fn baseline_path(root: &Path) -> Option<PathBuf> {
+    let text = root.to_string_lossy();
+    let letter = text.chars().next()?;
+    if !letter.is_ascii_alphabetic() {
+        return None;
+    }
+    let dir = store_dir().ok()?;
+    Some(
+        dir.join(".incremental")
+            .join(format!("{}.tscan", letter.to_ascii_uppercase())),
+    )
+}
+
+/// Saves the baseline tree for its drive, with the USN checkpoint it can resume from.
+pub fn save_baseline(
+    root: &Path,
+    tree: &FileTree,
+    provenance: &ScanProvenance,
+    checkpoint: Option<(u64, i64)>,
+) -> Result<(), String> {
+    let path = baseline_path(root).ok_or_else(|| "not a drive root".to_string())?;
+    let journal =
+        checkpoint.map(
+            |(journal_id, next_usn)| timberstat_scan_history::JournalCheckpoint {
+                journal_id,
+                next_usn,
+            },
+        );
+    timberstat_scan_history::save_tree_file(&path, provenance, journal, tree)
+        .map_err(|error| error.to_string())
+}
+
 /// Every saved scan, oldest name first. A folder that does not exist yet has no scans.
 pub fn list_scans(dir: &Path) -> Result<Vec<SavedScan>, String> {
     if !dir.exists() {

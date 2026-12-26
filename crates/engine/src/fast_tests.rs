@@ -66,6 +66,22 @@ fn test_summary() -> VolumeSummary {
 }
 
 #[test]
+fn checkpoint_lines_survive_the_result_file() {
+    let (dir, paths) = test_paths();
+    let root = timberstat_filesystem::NewEntry::directory(
+        std::ffi::OsString::from("root"),
+        timberstat_filesystem::Metadata::default(),
+    );
+    let tree = FileTree::with_root(root);
+    let mut file = std::fs::File::create(&paths.output).unwrap();
+    save_result(&mut file, &test_summary(), &tree, Some((99, 123_456))).unwrap();
+    let (summary, _, checkpoint) = read_result(&paths).unwrap();
+    assert_eq!(summary.volume, "//./Z:");
+    assert_eq!(checkpoint, Some((99, 123_456)));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn one_result_file_round_trips_summary_and_tree() {
     let (dir, paths) = test_paths();
     let root = timberstat_filesystem::NewEntry::directory(
@@ -74,9 +90,10 @@ fn one_result_file_round_trips_summary_and_tree() {
     );
     let tree = FileTree::with_root(root);
     let mut file = std::fs::File::create(&paths.output).unwrap();
-    save_result(&mut file, &test_summary(), &tree).unwrap();
+    save_result(&mut file, &test_summary(), &tree, None).unwrap();
 
-    let (summary, read) = read_result(&paths).unwrap();
+    let (summary, read, checkpoint) = read_result(&paths).unwrap();
+    assert_eq!(checkpoint, None);
     assert_eq!(summary.volume, "//./Z:");
     assert_eq!(summary.files, 2);
     assert!(summary.complete);
@@ -216,7 +233,16 @@ fn requests_are_taken_once_and_need_two_lines() {
     assert!(!dir.join("request").exists(), "the request is removed");
 
     std::fs::write(dir.join("request"), " //./C: \n 7 \n").unwrap();
-    assert_eq!(take_request(&dir), Some(("//./C:".to_string(), 7)));
+    assert_eq!(take_request(&dir), Some(("//./C:".to_string(), 7, None)));
+    std::fs::write(dir.join("request"), "//./C:\n7\nC:/cache/C.tscan\n").unwrap();
+    assert_eq!(
+        take_request(&dir),
+        Some((
+            "//./C:".to_string(),
+            7,
+            Some(PathBuf::from("C:/cache/C.tscan"))
+        ))
+    );
     assert!(take_request(&dir).is_none(), "taken only once");
     std::fs::remove_dir_all(dir).unwrap();
 }
@@ -314,7 +340,7 @@ fn an_answer_never_opens_a_file_that_is_already_there() {
     let (dir, paths) = test_paths();
     std::fs::write(dir.join("result-1.writing"), "planted").unwrap();
     let folder = open_run_folder(&dir).unwrap();
-    assert_eq!(answer_request(&folder, "not-a-volume", 1), 3);
+    assert_eq!(answer_request(&folder, "not-a-volume", 1, None), 3);
     assert!(!paths.output.exists());
     assert_eq!(
         std::fs::read_to_string(dir.join("result-1.writing")).unwrap(),
@@ -362,7 +388,7 @@ fn helper_writes_an_error_answer_when_the_volume_cannot_be_read() {
     };
     let (dir, paths) = test_paths();
     let folder = open_run_folder(&dir).unwrap();
-    let code = answer_request(&folder, &format!("//./{letter}:"), 1);
+    let code = answer_request(&folder, &format!("//./{letter}:"), 1, None);
     assert_eq!(code, 0, "an error answer is still an answer");
     assert!(paths.started.exists(), "started is written first");
     let answer = std::fs::read_to_string(&paths.output).unwrap();

@@ -9,6 +9,7 @@
 
 pub mod dir_list;
 pub mod elevate;
+pub mod file_stat;
 pub mod helper_folder;
 pub mod icon;
 pub mod process;

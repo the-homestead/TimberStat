@@ -15,6 +15,7 @@ timberstat-filesystem = { path = "../filesystem" }
 timberstat-fileops = { path = "../fileops" }
 timberstat-duplicates = { path = "../duplicates" }
 timberstat-ntfs = { path = "../ntfs" }
+timberstat-scan-history = { path = "../scan-history" }
 tracing.workspace = true
 
 [lints]
