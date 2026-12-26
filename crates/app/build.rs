@@ -6,7 +6,7 @@ use std::{env, fs, path::PathBuf};
 
 // The installer has the same two in Cargo.toml, under `package.metadata.packager`.
 const COMPANY: &str = "Homestead Systems";
-const COPYRIGHT: &str = "Copyright (C) 2026 Homestead Systems";
+const COPYRIGHT: &str = "Copyright (C) 2026 ItzDabbzz (Homestead Systems)";
 
 fn main() {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("set by cargo"));

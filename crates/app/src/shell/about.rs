@@ -13,7 +13,7 @@ use super::{Shell, widgets::*};
 
 // The same as `publisher` and `copyright` in Cargo.toml, under `package.metadata.packager`.
 const PUBLISHER: &str = "Homestead Systems";
-const COPYRIGHT: &str = "Copyright (C) 2026 Homestead Systems";
+const COPYRIGHT: &str = "Copyright (C) 2026 ItzDabbzz (Homestead Systems)";
 // The opening words of https://homestead.systems/.
 const ABOUT_US: &str = "Homestead is a relaxed, welcoming community for playing games, \
     meeting people, and enjoying time together. We provide tools and services for gamers, and we host events and tournaments for our members.";
