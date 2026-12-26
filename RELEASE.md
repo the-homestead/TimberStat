@@ -14,8 +14,9 @@ Other types (`docs`, `test`, `chore`, `ci`, `refactor`, `perf`) appear in the ch
 
 ## Beta builds (automatic)
 
-Every push to `main` runs CI. When CI passes, `.github/workflows/beta.yml` builds the
-packages and replaces the rolling **beta** pre-release on GitHub. File names carry the next
+Every push to `main` runs `.github/workflows/beta.yml`. It runs CI first, and when CI passes
+it builds the packages
+and replaces the rolling **beta** pre-release on GitHub. File names carry the next
 version plus `-beta.<run>` (for example `TimberStat-0.2.0-beta.14-windows-x64-setup.exe`).
 Beta builds never create a version tag.
 

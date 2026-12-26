@@ -5,10 +5,10 @@ name: Beta
 # official releases. The version is the next release git-cliff computes from the commits,
 # with -beta.<run number> in the file names.
 
+# Triggered by the push itself and runs CI as its first job. A `workflow_run` trigger would
+# hold write permissions while checking out a commit named by another run.
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
+  push:
     branches: [main]
 
 # Only the publish job may write; everything that builds or runs dependencies is read-only.
@@ -20,13 +20,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
   version:
     name: Next version
+    needs: ci
     # Release commits are already built by the Release workflow, so skip them here.
-    if: >-
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
-      !startsWith(github.event.workflow_run.head_commit.message, 'chore(release)')
+    if: "!startsWith(github.event.head_commit.message, 'chore(release)')"
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.next.outputs.version }}
@@ -34,8 +36,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
+          persist-credentials: false
       - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
         with:
           tool: git-cliff
@@ -51,7 +53,7 @@ jobs:
     needs: version
     uses: ./.github/workflows/build.yml
     with:
-      ref: ${{ github.event.workflow_run.head_sha }}
+      ref: ${{ github.sha }}
       version: ${{ needs.version.outputs.version }}
       label: ${{ needs.version.outputs.label }}
 
@@ -68,8 +70,8 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
@@ -91,7 +93,7 @@ jobs:
       - name: Replace the beta pre-release
         env:
           GH_TOKEN: ${{ github.token }}
-          SHA: ${{ github.event.workflow_run.head_sha }}
+          SHA: ${{ github.sha }}
           LABEL: ${{ needs.version.outputs.label }}
         run: |
           {
