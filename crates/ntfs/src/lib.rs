@@ -7,6 +7,7 @@ mod boot;
 mod bytes;
 mod catalog;
 mod error;
+mod fxhash;
 mod journal;
 mod mft_runs;
 mod reader;

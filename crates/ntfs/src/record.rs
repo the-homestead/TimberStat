@@ -210,16 +210,21 @@ fn parse_file_name(attr: &[u8]) -> Result<Option<NameEntry>, NtfsError> {
     let parent = bytes::record_number(bytes::u64_at(value, 0, "name parent")?);
     let name_len = usize::from(bytes::u8_at(value, 0x40, "name length")?);
     let namespace = bytes::u8_at(value, 0x41, "name namespace")?;
-    let units: Vec<u16> = bytes::slice(value, 0x42, name_len * 2, "name characters")?
+    let raw = bytes::slice(value, 0x42, name_len * 2, "name characters")?;
+    // Decode straight into the String: no intermediate Vec<u16> per name.
+    let units = raw
         .as_chunks::<2>()
         .0
         .iter()
-        .map(|pair| u16::from_le_bytes(*pair))
-        .collect();
+        .map(|pair| u16::from_le_bytes(*pair));
+    let mut name = String::with_capacity(name_len);
+    for unit in char::decode_utf16(units) {
+        name.push(unit.unwrap_or(char::REPLACEMENT_CHARACTER));
+    }
     Ok(Some(NameEntry {
         parent,
         namespace,
-        name: String::from_utf16_lossy(&units),
+        name,
     }))
 }
 

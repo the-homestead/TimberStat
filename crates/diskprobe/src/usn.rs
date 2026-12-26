@@ -132,6 +132,13 @@ mod imp {
 
     pub fn position(letter: char) -> io::Result<(u64, i64)> {
         let handle = open_volume(letter)?;
+        let result = query_position(handle);
+        close(handle);
+        result
+    }
+
+    /// The journal id and next USN, on an open volume handle.
+    fn query_position(handle: HANDLE) -> io::Result<(u64, i64)> {
         let mut data = USN_JOURNAL_DATA_V0 {
             UsnJournalID: 0,
             FirstUsn: 0,
@@ -160,7 +167,6 @@ mod imp {
             )
         };
         let error = io::Error::last_os_error();
-        close(handle);
 
         if ok == 0 || returned < out_size {
             return Err(error);
@@ -189,14 +195,17 @@ mod imp {
         start_usn: i64,
         ignore: u64,
     ) -> io::Result<u64> {
-        let (current_id, end) = position(letter)?;
-        if current_id != journal_id {
-            return Err(io::Error::other(
-                "the USN journal was recreated during the scan",
-            ));
-        }
+        // One open handle for both the position query and the page reads.
         let handle = open_volume(letter)?;
-        let result = count_records(handle, journal_id, start_usn, end, ignore);
+        let result = (|| {
+            let (current_id, end) = query_position(handle)?;
+            if current_id != journal_id {
+                return Err(io::Error::other(
+                    "the USN journal was recreated during the scan",
+                ));
+            }
+            count_records(handle, journal_id, start_usn, end, ignore)
+        })();
         close(handle);
         result
     }

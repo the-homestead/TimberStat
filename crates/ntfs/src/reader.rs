@@ -29,6 +29,8 @@ pub struct ReadStats {
 /// A run of raw MFT bytes, with the number of its first record.
 struct Chunk {
     first: u64,
+    /// Whole records in `bytes`; the tail past this is not part of the MFT.
+    records: usize,
     bytes: Vec<u8>,
 }
 
@@ -92,12 +94,16 @@ where
     let (work_tx, work_rx) = mpsc::sync_channel::<Chunk>(workers * 2);
     let work_rx = Mutex::new(work_rx);
     let (done_tx, done_rx) = mpsc::channel::<Parsed>();
+    // Parsed chunk buffers go back to the reader, so a full MFT read does not allocate
+    // and zero ten gigabytes of buffer one chunk at a time.
+    let (recycle_tx, recycle_rx) = mpsc::channel::<Vec<u8>>();
 
     thread::scope(|scope| -> Result<ReadStats, NtfsError> {
         // Reader: one sequential pass over the runs. Sparse runs are counted, not read.
         let reader = scope.spawn(move || -> Result<u64, NtfsError> {
             let mut number: u64 = 0;
             let mut sparse_skipped: u64 = 0;
+            let mut spare: Vec<Vec<u8>> = Vec::new();
             for run in runs {
                 let run_bytes = run.clusters * boot.cluster_size;
                 let mut done: u64 = 0;
@@ -107,13 +113,28 @@ where
                     let count = whole.min(total_records - number);
                     match run.lcn {
                         Some(lcn) => {
-                            let mut bytes = vec![0u8; take];
+                            while let Ok(buffer) = recycle_rx.try_recv() {
+                                spare.push(buffer);
+                            }
+                            // read_exact overwrites every byte, so a recycled buffer of the
+                            // right size needs no zeroing.
+                            let mut bytes = match spare.pop() {
+                                Some(mut buffer) => {
+                                    if buffer.len() < take {
+                                        buffer.resize(take, 0);
+                                    } else {
+                                        buffer.truncate(take);
+                                    }
+                                    buffer
+                                }
+                                None => vec![0u8; take],
+                            };
                             source.seek(SeekFrom::Start(lcn * boot.cluster_size + done))?;
                             source.read_exact(&mut bytes)?;
-                            bytes.truncate(count as usize * record_size);
                             if work_tx
                                 .send(Chunk {
                                     first: number,
+                                    records: count as usize,
                                     bytes,
                                 })
                                 .is_err()
@@ -132,10 +153,12 @@ where
 
         for _ in 0..workers {
             let done = done_tx.clone();
+            let recycle = recycle_tx.clone();
             let work = &work_rx;
-            scope.spawn(move || worker(work, done, sector, record_size));
+            scope.spawn(move || worker(work, done, recycle, sector, record_size));
         }
         drop(done_tx);
+        drop(recycle_tx);
 
         let mut stats = ReadStats::default();
         for parsed in done_rx {
@@ -158,6 +181,7 @@ where
 fn worker(
     work: &Mutex<mpsc::Receiver<Chunk>>,
     done: mpsc::Sender<Parsed>,
+    recycle: mpsc::Sender<Vec<u8>>,
     sector: usize,
     record_size: usize,
 ) {
@@ -166,23 +190,32 @@ fn worker(
             Ok(queue) => queue.recv(),
             Err(_) => break,
         };
-        let Ok(mut chunk) = chunk else { break };
+        let Ok(chunk) = chunk else { break };
+        let Chunk {
+            first,
+            records,
+            mut bytes,
+        } = chunk;
 
         let mut parsed = Parsed {
             slots: 0,
             bad_records: 0,
             records: Vec::new(),
         };
-        for (index, slot) in chunk.bytes.chunks_exact_mut(record_size).enumerate() {
+        for (index, slot) in bytes[..records * record_size]
+            .chunks_exact_mut(record_size)
+            .enumerate()
+        {
             parsed.slots += 1;
             match parse_record(slot, sector) {
                 Ok(Some(record)) if record.in_use => {
-                    parsed.records.push((chunk.first + index as u64, record));
+                    parsed.records.push((first + index as u64, record));
                 }
                 Ok(_) => {}
                 Err(_) => parsed.bad_records += 1,
             }
         }
+        let _ = recycle.send(bytes);
         if done.send(parsed).is_err() {
             break;
         }

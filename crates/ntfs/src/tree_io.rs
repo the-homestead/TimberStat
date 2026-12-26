@@ -10,6 +10,8 @@ use std::{
 use timberstat_filesystem::{EntryKind, FileTree, Metadata, NewEntry, NodeId};
 
 const MAGIC: &[u8; 8] = b"HMSTDT01";
+/// Bytes of one node's fixed header: parent, kind, flags, logical, physical, name length.
+const HEADER_BYTES: usize = 26;
 const NO_PARENT: u32 = u32::MAX;
 const FLAG_PHYSICAL: u8 = 1;
 const FLAG_HARDLINK_DUPLICATE: u8 = 2;
@@ -64,11 +66,15 @@ pub fn write_tree<W: Write>(tree: &FileTree, output: W) -> io::Result<u64> {
         }
         let name = node.name().to_string_lossy();
 
-        out.write_all(&parent.to_le_bytes())?;
-        out.write_all(&[kind_code(node.kind()), flags])?;
-        out.write_all(&node.logical_size().to_le_bytes())?;
-        out.write_all(&node.physical_size().unwrap_or(0).to_le_bytes())?;
-        out.write_all(&(name.len() as u32).to_le_bytes())?;
+        // One fixed header per node (26 bytes), then the name: two writes instead of six.
+        let mut header = [0u8; HEADER_BYTES];
+        header[0..4].copy_from_slice(&parent.to_le_bytes());
+        header[4] = kind_code(node.kind());
+        header[5] = flags;
+        header[6..14].copy_from_slice(&node.logical_size().to_le_bytes());
+        header[14..22].copy_from_slice(&node.physical_size().unwrap_or(0).to_le_bytes());
+        header[22..26].copy_from_slice(&(name.len() as u32).to_le_bytes());
+        out.write_all(&header)?;
         out.write_all(name.as_bytes())?;
 
         let me = written;
@@ -98,14 +104,15 @@ pub fn read_tree<R: BufRead>(mut input: R) -> io::Result<FileTree> {
     let mut ids: Vec<NodeId> = Vec::new();
     let mut tree: Option<FileTree> = None;
     for index in 0..count {
-        let parent = read_u32(&mut input)?;
-        let mut head = [0u8; 2];
-        input.read_exact(&mut head)?;
-        let kind = kind_from_code(head[0])?;
-        let flags = head[1];
-        let logical = read_u64(&mut input)?;
-        let physical = read_u64(&mut input)?;
-        let name_len = read_u32(&mut input)?;
+        // One fixed header per node (26 bytes), then the name.
+        let mut header = [0u8; HEADER_BYTES];
+        input.read_exact(&mut header)?;
+        let parent = u32::from_le_bytes(header[0..4].try_into().unwrap_or([0; 4]));
+        let kind = kind_from_code(header[4])?;
+        let flags = header[5];
+        let logical = u64::from_le_bytes(header[6..14].try_into().unwrap_or([0; 8]));
+        let physical = u64::from_le_bytes(header[14..22].try_into().unwrap_or([0; 8]));
+        let name_len = u32::from_le_bytes(header[22..26].try_into().unwrap_or([0; 4]));
         // Read up to the claimed length instead of allocating it first: a damaged file can
         // claim 4 GB.
         let mut name = Vec::new();
@@ -150,12 +157,6 @@ pub fn read_tree<R: BufRead>(mut input: R) -> io::Result<FileTree> {
     let mut tree = tree.ok_or_else(|| invalid("empty tree"))?;
     tree.roll_up();
     Ok(tree)
-}
-
-fn read_u32<R: Read>(input: &mut R) -> io::Result<u32> {
-    let mut bytes = [0u8; 4];
-    input.read_exact(&mut bytes)?;
-    Ok(u32::from_le_bytes(bytes))
 }
 
 fn read_u64<R: Read>(input: &mut R) -> io::Result<u64> {

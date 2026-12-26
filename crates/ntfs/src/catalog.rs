@@ -2,14 +2,15 @@
 //! directory tree. Each file keeps only its best name (Win32 over POSIX over DOS
 //! 8.3): the tree places a file under exactly one parent.
 
-use std::{
-    collections::{HashMap, HashSet, VecDeque},
-    ffi::OsString,
-};
+use std::{collections::VecDeque, ffi::OsString, ops::Range};
 
 use timberstat_filesystem::{EntryKind, FileTree, Metadata, NewEntry, NodeId};
 
-use crate::{AttributeList, DataInfo, NtfsError, Record, reader::ROOT_RECORD};
+use crate::{
+    AttributeList, DataInfo, NtfsError, Record,
+    fxhash::{FxHashMap, fx_map},
+    reader::ROOT_RECORD,
+};
 
 /// Rank for a name that never appeared; lower ranks win.
 const NO_NAME: u8 = u8::MAX;
@@ -21,7 +22,8 @@ pub struct CatalogEntry {
     pub name: String,
     rank: u8,
     /// Other directories that also hold a name for this file (hard links).
-    links: Vec<u64>,
+    /// Boxed in `Option` because almost no file has a second directory.
+    links: Option<Vec<u64>>,
     pub is_dir: bool,
     pub modified_unix_secs: Option<i64>,
     pub windows_attributes: Option<u32>,
@@ -30,16 +32,51 @@ pub struct CatalogEntry {
     /// the real logical and allocated sizes.
     sized: bool,
     /// Extension records that the base record's `$ATTRIBUTE_LIST` says belong to this file.
-    listed: Vec<u64>,
+    listed: Option<Vec<u64>>,
 }
 
 #[derive(Debug, Default)]
 pub struct Catalog {
-    entries: HashMap<u64, CatalogEntry>,
-    /// Every in-use record number received, to check the segments named by a list.
-    seen: HashSet<u64>,
+    entries: FxHashMap<u64, CatalogEntry>,
+    /// Every in-use record number received, as a bitset: one bit per record number
+    /// (about 1.4 MiB for an 11-million-record MFT) instead of a hash set entry each.
+    seen: SeenBits,
     /// Base records whose `$ATTRIBUTE_LIST` is stored in clusters and could not be read.
     unverified_lists: u64,
+}
+
+/// One bit per MFT record number.
+#[derive(Debug, Default)]
+struct SeenBits {
+    words: Vec<u64>,
+}
+
+impl SeenBits {
+    fn insert(&mut self, number: u64) {
+        let Ok(index) = usize::try_from(number) else {
+            return;
+        };
+        if index > u32::MAX as usize {
+            return;
+        }
+        let word = index / 64;
+        if word >= self.words.len() {
+            self.words.resize(word + 1, 0);
+        }
+        self.words[word] |= 1u64 << (index % 64);
+    }
+
+    fn contains(&self, number: u64) -> bool {
+        let Ok(index) = usize::try_from(number) else {
+            return false;
+        };
+        if index > u32::MAX as usize {
+            return false;
+        }
+        self.words
+            .get(index / 64)
+            .is_some_and(|word| word & (1u64 << (index % 64)) != 0)
+    }
 }
 
 /// Outcome of rebuilding the tree.
@@ -80,13 +117,13 @@ impl Catalog {
             parent: 0,
             name: String::new(),
             rank: NO_NAME,
-            links: Vec::new(),
+            links: None,
             is_dir: false,
             modified_unix_secs: None,
             windows_attributes: None,
             data: None,
             sized: false,
-            listed: Vec::new(),
+            listed: None,
         });
         entry.is_dir |= record.is_dir;
         if entry.modified_unix_secs.is_none() {
@@ -98,14 +135,14 @@ impl Catalog {
         for name in record.names {
             let rank = rank_of(name.namespace);
             if rank < entry.rank {
-                if entry.rank != NO_NAME {
-                    entry.links.push(entry.parent);
+                if entry.rank != NO_NAME && entry.parent != name.parent {
+                    entry.links.get_or_insert_with(Vec::new).push(entry.parent);
                 }
                 entry.rank = rank;
                 entry.parent = name.parent;
                 entry.name = name.name;
-            } else {
-                entry.links.push(name.parent);
+            } else if name.parent != entry.parent {
+                entry.links.get_or_insert_with(Vec::new).push(name.parent);
             }
         }
         if let (Some(data), 0) = (record.data, record.data_lowest_vcn) {
@@ -116,7 +153,7 @@ impl Catalog {
             match record.attribute_list {
                 AttributeList::Absent => {}
                 AttributeList::NonResident => self.unverified_lists += 1,
-                AttributeList::Resident(list) => entry.listed.extend(
+                AttributeList::Resident(list) => entry.listed.get_or_insert_with(Vec::new).extend(
                     list.iter()
                         .map(|piece| piece.segment)
                         .filter(|segment| *segment != number),
@@ -137,16 +174,33 @@ impl Catalog {
     pub fn into_tree(&self, volume_name: &str) -> Result<(FileTree, BuildStats), NtfsError> {
         // Every directory this file is linked from. The walk places the file under the
         // first one it reaches, so the result does not depend on record arrival order.
-        let mut pairs: Vec<(u64, u64)> = Vec::new();
+        // Each pair carries its entry by reference, so placement never looks it up again.
+        let mut pairs: Vec<(u64, u64, &CatalogEntry)> = Vec::with_capacity(self.entries.len());
         for (number, entry) in &self.entries {
             if *number == ROOT_RECORD || entry.rank == NO_NAME {
                 continue;
             }
-            pairs.push((entry.parent, *number));
-            pairs.extend(entry.links.iter().map(|parent| (*parent, *number)));
+            pairs.push((entry.parent, *number, entry));
+            if let Some(links) = &entry.links {
+                pairs.extend(links.iter().map(|parent| (*parent, *number, entry)));
+            }
         }
-        pairs.sort_unstable();
-        pairs.dedup();
+        pairs.sort_unstable_by_key(|a| (a.0, a.1));
+        pairs.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
+
+        // Index the sorted pairs by parent record: one lookup per directory instead of a
+        // binary search through ten million pairs.
+        let mut ranges: FxHashMap<u64, Range<usize>> = fx_map();
+        let mut start = 0usize;
+        while start < pairs.len() {
+            let parent = pairs[start].0;
+            let mut end = start + 1;
+            while end < pairs.len() && pairs[end].0 == parent {
+                end += 1;
+            }
+            ranges.insert(parent, start..end);
+            start = end;
+        }
 
         let mut tree = FileTree::with_root(NewEntry {
             name: OsString::from(volume_name),
@@ -171,16 +225,14 @@ impl Catalog {
             let Some(parent_node) = placed_as.get(parent_record as usize).copied().flatten() else {
                 continue;
             };
-            let start = pairs.partition_point(|pair| pair.0 < parent_record);
-            for &(_, number) in pairs[start..]
-                .iter()
-                .take_while(|pair| pair.0 == parent_record)
-            {
+            let Some(range) = ranges.get(&parent_record) else {
+                continue;
+            };
+            for &(_, number, entry) in &pairs[range.clone()] {
                 let slot = number as usize;
                 if slot >= placed_as.len() || placed_as[slot].is_some() {
                     continue;
                 }
-                let entry = &self.entries[&number];
                 let broken = self.is_unresolved(entry);
                 if broken {
                     unresolved += 1;
@@ -233,11 +285,11 @@ impl Catalog {
     /// file has no VCN 0 `$DATA` piece, so its size is unknown.
     fn is_unresolved(&self, entry: &CatalogEntry) -> bool {
         let size_unknown = !entry.is_dir && !entry.sized;
-        size_unknown
-            || entry
-                .listed
-                .iter()
-                .any(|segment| !self.seen.contains(segment))
+        let missing_piece = entry
+            .listed
+            .as_ref()
+            .is_some_and(|segments| segments.iter().any(|segment| !self.seen.contains(*segment)));
+        size_unknown || missing_piece
     }
 }
 
@@ -423,5 +475,35 @@ mod tests {
         assert_eq!(metadata.windows_attributes, Some(0x3));
         assert!(metadata.readonly);
         assert!(metadata.is_hidden_attribute());
+    }
+
+    #[test]
+    fn alternate_names_in_the_same_folder_are_not_hard_links() {
+        let mut record = file_record("Long Name.txt", sized(10), 0);
+        record.names.push(NameEntry {
+            parent: 5,
+            namespace: 2,
+            name: "LONGNA~1.TXT".to_string(),
+        });
+        record.names.reverse();
+        let mut catalog = Catalog::new();
+        catalog.insert(14, record);
+        let entry = &catalog.entries[&14];
+        assert!(entry.links.is_none(), "same folder is not a second link");
+        assert_eq!(entry.name, "Long Name.txt", "Win32 name wins over DOS");
+    }
+
+    #[test]
+    fn seen_bits_track_numbers_across_words() {
+        let mut bits = SeenBits::default();
+        for number in [0, 63, 64, 1_000_000] {
+            bits.insert(number);
+        }
+        for number in [0, 63, 64, 1_000_000] {
+            assert!(bits.contains(number), "missing {number}");
+        }
+        for number in [1, 62, 65, 999_999] {
+            assert!(!bits.contains(number), "unexpected {number}");
+        }
     }
 }
