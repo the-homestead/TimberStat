@@ -51,9 +51,11 @@ impl FileTree {
         target.unreadable = unreadable;
         target.metadata = metadata;
 
+        let own = super::own_totals(target);
+        target.totals = own;
         let children: Vec<NodeId> = source.children(source.root()).collect();
         self.copy_forest(id, source, &children)?;
-        self.rolled_up = false;
+        self.invalidate_totals();
         Ok(())
     }
 
@@ -79,7 +81,7 @@ impl FileTree {
         let parent = &mut self.nodes[id.index()];
         parent.first_child = None;
         parent.last_child = None;
-        self.rolled_up = false;
+        self.invalidate_totals();
     }
 
     /// Copies the subtrees rooted at `tops` from `source` under `parent`.
