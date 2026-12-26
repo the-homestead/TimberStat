@@ -105,9 +105,17 @@ pub fn read_tree<R: BufRead>(mut input: R) -> io::Result<FileTree> {
         let flags = head[1];
         let logical = read_u64(&mut input)?;
         let physical = read_u64(&mut input)?;
-        let name_len = read_u32(&mut input)? as usize;
-        let mut name = vec![0u8; name_len];
-        input.read_exact(&mut name)?;
+        let name_len = read_u32(&mut input)?;
+        // Read up to the claimed length instead of allocating it first: a damaged file can
+        // claim 4 GB.
+        let mut name = Vec::new();
+        input
+            .by_ref()
+            .take(u64::from(name_len))
+            .read_to_end(&mut name)?;
+        if name.len() as u64 != u64::from(name_len) {
+            return Err(invalid("name is cut off"));
+        }
         let name = String::from_utf8(name).map_err(|_| invalid("name is not UTF-8"))?;
 
         let entry = NewEntry {
@@ -201,6 +209,17 @@ mod tests {
             .map(|id| back.node(id).unwrap().name().to_string_lossy().into_owned())
             .collect();
         assert_eq!(names, ["docs", "top.bin"], "sibling order is kept");
+    }
+
+    #[test]
+    fn a_name_length_longer_than_the_data_is_rejected() {
+        let mut bytes = MAGIC.to_vec();
+        bytes.extend(1u64.to_le_bytes());
+        bytes.extend(NO_PARENT.to_le_bytes());
+        bytes.extend([kind_code(EntryKind::Directory), 0]);
+        bytes.extend([0u8; 16]);
+        bytes.extend(u32::MAX.to_le_bytes());
+        assert!(read_tree(Cursor::new(bytes)).is_err());
     }
 
     #[test]
