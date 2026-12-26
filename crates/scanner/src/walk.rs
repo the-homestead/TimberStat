@@ -23,11 +23,13 @@ use crate::{
 };
 
 /// Per-worker scratch for directory listings. On Windows it is the reusable 64 KiB
-/// buffer the bulk listing reads into; elsewhere it carries nothing.
+/// buffer the bulk listing reads into; elsewhere it carries nothing but stays a type
+/// of its own so callers do not pass `&mut ()`.
 #[cfg(windows)]
 pub type ListingBuffer = timberstat_diskprobe::dir_list::ReadBuffer;
 #[cfg(not(windows))]
-pub type ListingBuffer = ();
+#[derive(Debug)]
+pub struct ListingBuffer;
 
 /// A fresh listing buffer for one worker thread.
 #[cfg(windows)]
@@ -37,7 +39,9 @@ pub fn listing_buffer() -> ListingBuffer {
 
 /// A fresh listing buffer for one worker thread.
 #[cfg(not(windows))]
-pub fn listing_buffer() -> ListingBuffer {}
+pub fn listing_buffer() -> ListingBuffer {
+    ListingBuffer
+}
 
 /// An open folder handle (Windows), so child folders can be opened relative to their parent
 /// instead of resolving the full path again. Never constructed on other platforms.

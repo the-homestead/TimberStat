@@ -139,7 +139,7 @@ pub fn volume_serial(path: &Path) -> io::Result<u64> {
 /// turned into backslashes, because the prefix turns off that conversion.
 ///
 /// Built straight from the wide units, so no UTF-8 round trip and one allocation.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg(windows)]
 fn verbatim(path: &Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
 
@@ -479,6 +479,7 @@ mod imp {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
     fn verbatim_prefixes_drive_and_unc_paths_once() {
         let text = |path: &str| String::from_utf16_lossy(&verbatim(Path::new(path)));
