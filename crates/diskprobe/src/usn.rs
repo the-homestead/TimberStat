@@ -7,11 +7,44 @@
 
 use std::{io, path::Path};
 
+mod records;
+pub use records::UsnChange;
+
+/// Where a volume's change journal stands: its identity, the oldest USN still readable,
+/// and the USN the next written record will get.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JournalStatus {
+    pub journal_id: u64,
+    pub first_usn: i64,
+    pub next_usn: i64,
+}
+
 /// `(journal_id, next_usn)` of the volume at `letter`. Errors when the volume cannot be
 /// opened, has no active change journal, or the control call fails.
 #[cfg(windows)]
 pub fn position(letter: char) -> io::Result<(u64, i64)> {
     imp::position(letter)
+}
+
+/// The journal identity, oldest readable USN and next USN of the volume at `letter`.
+#[cfg(windows)]
+pub fn status(letter: char) -> io::Result<JournalStatus> {
+    imp::status(letter)
+}
+
+/// Walks the journal from `start_usn` to the journal's current next USN, calling `visit`
+/// for each record that touches neither `ignore` (a file reference) nor a file inside it.
+/// Returns the checkpoint to pass as `start_usn` next time: the end of what was read.
+/// Errors when the volume cannot be opened or the journal was recreated since `journal_id`.
+#[cfg(windows)]
+pub fn changes_since_visiting<F: FnMut(UsnChange)>(
+    letter: char,
+    journal_id: u64,
+    start_usn: i64,
+    ignore: u64,
+    visit: F,
+) -> io::Result<i64> {
+    imp::changes_since_visiting(letter, journal_id, start_usn, ignore, visit)
 }
 
 /// Number of journal records written since `start_usn` that touch neither `ignore` nor a
@@ -42,6 +75,22 @@ pub fn position(_letter: char) -> io::Result<(u64, i64)> {
 }
 
 #[cfg(not(windows))]
+pub fn status(_letter: char) -> io::Result<JournalStatus> {
+    Err(unsupported())
+}
+
+#[cfg(not(windows))]
+pub fn changes_since_visiting<F: FnMut(UsnChange)>(
+    _letter: char,
+    _journal_id: u64,
+    _start_usn: i64,
+    _ignore: u64,
+    _visit: F,
+) -> io::Result<i64> {
+    Err(unsupported())
+}
+
+#[cfg(not(windows))]
 pub fn changes_since(
     _letter: char,
     _journal_id: u64,
@@ -66,7 +115,7 @@ fn unsupported() -> io::Error {
 
 #[cfg(windows)]
 mod imp {
-    use super::{scan_page, u64_at};
+    use super::{JournalStatus, UsnChange, records, u64_at};
     use std::{
         ffi::c_void,
         io,
@@ -131,14 +180,22 @@ mod imp {
     }
 
     pub fn position(letter: char) -> io::Result<(u64, i64)> {
+        status(letter).map(|journal| (journal.journal_id, journal.next_usn))
+    }
+
+    pub fn status(letter: char) -> io::Result<JournalStatus> {
         let handle = open_volume(letter)?;
-        let result = query_position(handle);
+        let result = query_status(handle).map(|(journal_id, first_usn, next_usn)| JournalStatus {
+            journal_id,
+            first_usn,
+            next_usn,
+        });
         close(handle);
         result
     }
 
-    /// The journal id and next USN, on an open volume handle.
-    fn query_position(handle: HANDLE) -> io::Result<(u64, i64)> {
+    /// The journal id, oldest readable USN and next USN, on an open volume handle.
+    fn query_status(handle: HANDLE) -> io::Result<(u64, i64, i64)> {
         let mut data = USN_JOURNAL_DATA_V0 {
             UsnJournalID: 0,
             FirstUsn: 0,
@@ -171,7 +228,7 @@ mod imp {
         if ok == 0 || returned < out_size {
             return Err(error);
         }
-        Ok((data.UsnJournalID, data.NextUsn))
+        Ok((data.UsnJournalID, data.FirstUsn, data.NextUsn))
     }
 
     pub fn file_reference(path: &Path) -> io::Result<u64> {
@@ -195,33 +252,48 @@ mod imp {
         start_usn: i64,
         ignore: u64,
     ) -> io::Result<u64> {
+        let mut counted: u64 = 0;
+        changes_since_visiting(letter, journal_id, start_usn, ignore, |_change| {
+            counted += 1;
+        })?;
+        Ok(counted)
+    }
+
+    pub fn changes_since_visiting<F: FnMut(UsnChange)>(
+        letter: char,
+        journal_id: u64,
+        start_usn: i64,
+        ignore: u64,
+        mut visit: F,
+    ) -> io::Result<i64> {
         // One open handle for both the position query and the page reads.
         let handle = open_volume(letter)?;
         let result = (|| {
-            let (current_id, end) = query_position(handle)?;
+            let (current_id, _first, end) = query_status(handle)?;
             if current_id != journal_id {
                 return Err(io::Error::other(
                     "the USN journal was recreated during the scan",
                 ));
             }
-            count_records(handle, journal_id, start_usn, end, ignore)
+            visit_records(handle, journal_id, start_usn, end, ignore, &mut visit)
         })();
         close(handle);
         result
     }
 
-    /// Walks the journal from `start` up to `end`, counting records that do not touch
-    /// `ignore`. Stops early if the journal stops advancing.
-    fn count_records(
+    /// Walks the journal from `start` up to `end`, handing each record outside `ignore` to
+    /// `visit`. Returns the resume checkpoint. Stops early if the journal stops advancing.
+    fn visit_records<F: FnMut(UsnChange)>(
         handle: HANDLE,
         journal_id: u64,
         start: i64,
         end: i64,
         ignore: u64,
-    ) -> io::Result<u64> {
+        visit: &mut F,
+    ) -> io::Result<i64> {
         let mut buffer = vec![0u8; BUFFER_BYTES];
         let mut next = start;
-        let mut counted: u64 = 0;
+        let mut resume = start;
         while next < end {
             let request = READ_USN_JOURNAL_DATA_V0 {
                 StartUsn: next,
@@ -256,53 +328,38 @@ mod imp {
                 break;
             }
             let following = u64_at(&buffer, 0) as i64;
-            let (advanced, stop) = scan_page(&buffer[8..filled], end, ignore, &mut counted)?;
-            if stop || !advanced || following <= next {
+            let walk = records::visit_page(&buffer[8..filled], end, |change| {
+                if change.file_reference != ignore && change.parent_reference != ignore {
+                    visit(change);
+                }
+            })?;
+            if walk.stop {
+                return Ok(end);
+            }
+            if !walk.advanced || following <= next {
                 break;
             }
+            resume = following.min(end);
             next = following;
         }
-        Ok(counted)
+        Ok(resume)
     }
 }
-
-/// Size of the fixed part of a `USN_RECORD_V2`, up to and including the file name offset.
-#[cfg(any(windows, test))]
-const RECORD_V2_MIN: usize = 60;
 
 /// Counts the `USN_RECORD_V2` entries in one page of `FSCTL_READ_USN_JOURNAL` output. Returns
 /// whether any record was read, and whether a record at or past `end` ended the walk. Records
 /// that touch `ignore`, as the file or as its parent, are read but not counted.
-#[cfg(any(windows, test))]
+#[cfg(test)]
 fn scan_page(page: &[u8], end: i64, ignore: u64, counted: &mut u64) -> io::Result<(bool, bool)> {
-    let mut pos = 0usize;
-    let mut advanced = false;
-    while pos + RECORD_V2_MIN <= page.len() {
-        let length = u32::from_le_bytes(page[pos..pos + 4].try_into().unwrap_or([0; 4]));
-        let length = length as usize;
-        if length < RECORD_V2_MIN || pos + length > page.len() {
-            break;
-        }
-        let major = u16::from_le_bytes(page[pos + 4..pos + 6].try_into().unwrap_or([0; 2]));
-        if major != 2 {
-            return Err(io::Error::other("unsupported USN record version"));
-        }
-        let reference = u64_at(page, pos + 8);
-        let parent = u64_at(page, pos + 16);
-        let usn = u64_at(page, pos + 24) as i64;
-        if usn >= end {
-            return Ok((advanced, true));
-        }
-        advanced = true;
-        if reference != ignore && parent != ignore {
+    let walk = records::visit_page(page, end, |change| {
+        if change.file_reference != ignore && change.parent_reference != ignore {
             *counted += 1;
         }
-        pos += length;
-    }
-    Ok((advanced, false))
+    })?;
+    Ok((walk.advanced, walk.stop))
 }
 
-#[cfg(any(windows, test))]
+#[cfg(windows)]
 fn u64_at(bytes: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap_or([0; 8]))
 }
