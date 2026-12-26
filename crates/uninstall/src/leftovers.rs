@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use crate::app::{Hive, InstalledApp, fold};
 use crate::registry;
-use crate::safety::{Roots, is_protected};
+use crate::safety::{Roots, is_protected, is_user_data, lies_within};
 
 /// How sure the scan is that an item belongs to the program.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -98,10 +98,22 @@ pub fn scan_files(app: &InstalledApp, roots: &Roots) -> Vec<Leftover> {
     let publisher_ok = publisher.len() >= 3;
     let install = app.install_location.clone().filter(|path| path.is_dir());
 
-    if let Some(dir) = &install {
+    if let Some(dir) = &install
+        && !is_user_data(dir, roots)
+    {
+        // Certain only when the program's own executable is inside the folder. Otherwise the
+        // folder may belong to something else, so it is listed for review and not ticked.
+        let own_program = app
+            .icon_source
+            .as_deref()
+            .is_some_and(|exe| lies_within(exe, dir));
         out.push(Leftover {
             kind: LeftoverKind::InstallFolder,
-            confidence: Confidence::Certain,
+            confidence: if own_program {
+                Confidence::Certain
+            } else {
+                Confidence::Review
+            },
             target: Target::Path(dir.clone()),
             label: format!("Install folder {}", dir.display()),
             size_bytes: dir_size(dir),
@@ -318,6 +330,7 @@ mod tests {
             desktops: vec![desk],
             protected: Vec::new(),
             system_root: None,
+            user_folders: Vec::new(),
         }
     }
 
@@ -338,7 +351,9 @@ mod tests {
         fs::write(roots.desktops[0].join("Widget.lnk"), b"lnk").unwrap();
         fs::write(roots.desktops[0].join("Other.lnk"), b"lnk").unwrap();
 
-        let found = scan_files(&app("Widget", "Acme", Some(install.clone())), &roots);
+        let mut program = app("Widget", "Acme", Some(install.clone()));
+        program.icon_source = Some(install.join("widget.exe"));
+        let found = scan_files(&program, &roots);
 
         let kinds: Vec<_> = found.iter().map(|l| (l.kind, l.confidence)).collect();
         assert!(kinds.contains(&(LeftoverKind::InstallFolder, Confidence::Certain)));
@@ -386,6 +401,52 @@ mod tests {
         let roots = roots_in(base.path());
         let gone = base.path().join("gone");
         assert!(scan_files(&app("Widget", "", Some(gone)), &roots).is_empty());
+    }
+
+    #[test]
+    fn install_folder_without_the_program_file_is_review_only() {
+        let base = tempfile::tempdir().unwrap();
+        let roots = roots_in(base.path());
+        let install = base.path().join("Programs").join("Widget");
+        fs::create_dir_all(&install).unwrap();
+
+        let found = scan_files(&app("Widget", "", Some(install)), &roots);
+
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].kind, LeftoverKind::InstallFolder);
+        assert_eq!(found[0].confidence, Confidence::Review);
+        assert!(!found[0].confidence.selected_by_default());
+    }
+
+    #[test]
+    fn install_folder_with_the_program_file_is_certain() {
+        let base = tempfile::tempdir().unwrap();
+        let roots = roots_in(base.path());
+        let install = base.path().join("Programs").join("Widget");
+        fs::create_dir_all(&install).unwrap();
+        fs::write(install.join("widget.exe"), b"exe").unwrap();
+        let mut program = app("Widget", "", Some(install.clone()));
+        program.icon_source = Some(install.join("widget.exe"));
+
+        let found = scan_files(&program, &roots);
+
+        assert_eq!(found[0].confidence, Confidence::Certain);
+    }
+
+    #[test]
+    fn install_folder_inside_the_users_own_folders_is_never_offered() {
+        let base = tempfile::tempdir().unwrap();
+        let mut roots = roots_in(base.path());
+        let documents = base.path().join("Documents");
+        let install = documents.join("MyGame");
+        fs::create_dir_all(&install).unwrap();
+        fs::write(install.join("game.exe"), b"exe").unwrap();
+        fs::write(install.join("save.dat"), b"progress").unwrap();
+        roots.user_folders.push(documents);
+        let mut program = app("MyGame", "", Some(install.clone()));
+        program.icon_source = Some(install.join("game.exe"));
+
+        assert!(scan_files(&program, &roots).is_empty());
     }
 
     #[test]
@@ -503,7 +564,10 @@ mod tests {
         fs::create_dir_all(&install).unwrap();
         fs::create_dir_all(roots.folders[0].join("Acme")).unwrap();
         fs::create_dir_all(roots.folders[0].join("Widget")).unwrap();
-        let found = scan_leftovers(&app("Widget", "Acme", Some(install)), &roots);
+        fs::write(install.join("widget.exe"), b"exe").unwrap();
+        let mut program = app("Widget", "Acme", Some(install.clone()));
+        program.icon_source = Some(install.join("widget.exe"));
+        let found = scan_leftovers(&program, &roots);
         let order: Vec<(Confidence, LeftoverKind)> = found
             .iter()
             .map(|item| (item.confidence, item.kind))

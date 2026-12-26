@@ -19,6 +19,10 @@ pub struct Roots {
     pub protected: Vec<PathBuf>,
     /// The Windows folder. Nothing under it is ever deleted.
     pub system_root: Option<PathBuf>,
+    /// The user's own folders (Documents, Desktop, Pictures...) and everything under them. A
+    /// program installed inside one is never offered for removal, because its other files may be
+    /// the user's.
+    pub user_folders: Vec<PathBuf>,
 }
 
 /// Shared folders inside each Program Files folder that belong to Windows or to many programs.
@@ -155,12 +159,24 @@ impl Roots {
             .collect();
         protected.extend(resolved);
 
+        let mut user_folders: Vec<PathBuf> = profile
+            .iter()
+            .flat_map(|home| SHARED_IN_PROFILE.iter().map(move |name| home.join(name)))
+            .collect();
+        user_folders.extend(var("OneDrive"));
+        let resolved_user: Vec<PathBuf> = user_folders
+            .iter()
+            .filter_map(|path| std::fs::canonicalize(path).ok())
+            .collect();
+        user_folders.extend(resolved_user);
+
         Self {
             folders,
             start_menus,
             desktops,
             protected,
             system_root,
+            user_folders,
         }
     }
 }
@@ -234,6 +250,23 @@ pub fn is_protected(path: &Path, roots: &Roots) -> bool {
     hits_protected(&canon(path), roots)
         || std::fs::canonicalize(path)
             .is_ok_and(|resolved| hits_protected(&canon(&resolved), roots))
+}
+
+/// True when `path` is `folder` itself or lies inside it, compared the way the protection rules
+/// compare folders.
+pub fn lies_within(path: &Path, folder: &Path) -> bool {
+    let root = canon(folder);
+    let key = canon(path);
+    key == root || is_below(&key, &root)
+}
+
+/// True when `path`, or the place it leads to through a link, is one of the user's own folders or
+/// lies inside one.
+pub fn is_user_data(path: &Path, roots: &Roots) -> bool {
+    let resolved = std::fs::canonicalize(path).ok();
+    roots.user_folders.iter().any(|folder| {
+        lies_within(path, folder) || resolved.as_deref().is_some_and(|r| lies_within(r, folder))
+    })
 }
 
 /// `Ok` when `path` may be deleted under these roots, otherwise the reason it may not.
