@@ -84,6 +84,8 @@ fn scan_generic(
         return Err(ScanError::RootNotDirectory(root.to_path_buf()));
     }
     check_cancel(cancel)?;
+    let normalized_options = options.normalized();
+    let options = &normalized_options;
 
     let root_name = root
         .file_name()
