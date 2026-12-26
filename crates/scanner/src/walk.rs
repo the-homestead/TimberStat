@@ -342,9 +342,8 @@ fn list_std(
 
 /// True when `name` is one of the skipped folder names. NTFS names ignore ASCII case.
 pub fn is_skipped_name(name: &OsStr, skip: &[OsString]) -> bool {
-    let name = name.to_string_lossy();
     skip.iter()
-        .any(|skipped| skipped.to_string_lossy().eq_ignore_ascii_case(&name))
+        .any(|skipped| skipped.as_os_str().eq_ignore_ascii_case(name))
 }
 
 fn is_excluded(path: &Path, exclude: &[PathBuf]) -> bool {
