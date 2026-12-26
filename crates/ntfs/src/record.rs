@@ -237,18 +237,24 @@ fn parse_data(attr: &[u8], non_resident: bool) -> Result<(DataInfo, Option<Vec<R
     let allocated = bytes::u64_at(attr, 40, "allocated size")?;
     let logical = bytes::u64_at(attr, 48, "real size")?;
     let runlist_offset = usize::from(bytes::u16_at(attr, 32, "runlist offset")?);
-    let runs = runlist::decode(bytes::slice(
-        attr,
-        runlist_offset,
-        attr.len() - runlist_offset,
-        "runlist",
-    )?)?;
+    // The offset comes from disk and may point past the attribute.
+    let runlist = attr
+        .get(runlist_offset..)
+        .ok_or(NtfsError::Truncated("runlist"))?;
+    let runs = runlist::decode(runlist)?;
     Ok((DataInfo { logical, allocated }, Some(runs)))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::filetime_to_unix;
+    use super::{filetime_to_unix, parse_data};
+
+    #[test]
+    fn a_runlist_offset_past_the_attribute_is_an_error() {
+        let mut attr = [0u8; 64];
+        attr[32] = 200;
+        assert!(parse_data(&attr, true).is_err());
+    }
 
     #[test]
     fn filetime_converts_a_known_date_and_treats_zero_as_unknown() {
