@@ -20,7 +20,10 @@ pub use boot::{BootSector, parse_boot_sector};
 pub use catalog::{BuildStats, Catalog, CatalogEntry};
 pub use error::NtfsError;
 pub use journal::{ChangeCheck, ChangeJournal, JournalPosition};
-pub use reader::{ROOT_RECORD, ReadStats, read_records, read_records_with_progress};
+pub use reader::{
+    ROOT_RECORD, ReadStats, read_records, read_records_shared_with_progress,
+    read_records_with_progress,
+};
 pub use record::{AttributeList, DataInfo, ListEntry, NameEntry, Record, parse_record};
 pub use runlist::Run;
 pub use summary::{

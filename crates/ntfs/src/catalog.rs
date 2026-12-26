@@ -2,7 +2,7 @@
 //! directory tree. Each file keeps only its best name (Win32 over POSIX over DOS
 //! 8.3): the tree places a file under exactly one parent.
 
-use std::{collections::VecDeque, ffi::OsString, ops::Range};
+use std::{collections::VecDeque, ffi::OsString, ops::Range, sync::Mutex};
 
 use timberstat_filesystem::{EntryKind, FileTree, Metadata, NewEntry, NodeId};
 
@@ -35,14 +35,32 @@ pub struct CatalogEntry {
     listed: Option<Vec<u64>>,
 }
 
+/// Number of independently locked record buckets in a sharded catalog.
+const SHARD_COUNT: usize = 32;
+
+/// One bucket of the catalog: records whose key hashes to this bucket.
 #[derive(Debug, Default)]
-pub struct Catalog {
+struct Shard {
     entries: FxHashMap<u64, CatalogEntry>,
     /// Every in-use record number received, as a bitset: one bit per record number
     /// (about 1.4 MiB for an 11-million-record MFT) instead of a hash set entry each.
     seen: SeenBits,
     /// Base records whose `$ATTRIBUTE_LIST` is stored in clusters and could not be read.
     unverified_lists: u64,
+}
+
+#[derive(Debug)]
+pub struct Catalog {
+    /// Used by callers inserting from one thread.
+    serial: Shard,
+    /// Buckets for insertion from many parser threads at once (`Catalog::sharded`).
+    shards: Option<Vec<Mutex<Shard>>>,
+}
+
+impl Default for Catalog {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 /// One bit per MFT record number.
@@ -52,6 +70,16 @@ struct SeenBits {
 }
 
 impl SeenBits {
+    /// ORs another bitset into this one.
+    fn merge(&mut self, other: &SeenBits) {
+        if other.words.len() > self.words.len() {
+            self.words.resize(other.words.len(), 0);
+        }
+        for (word, extra) in self.words.iter_mut().zip(&other.words) {
+            *word |= *extra;
+        }
+    }
+
     fn insert(&mut self, number: u64) {
         let Ok(index) = usize::try_from(number) else {
             return;
@@ -95,15 +123,8 @@ pub struct BuildStats {
     pub unverified_lists: u64,
 }
 
-impl Catalog {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Adds one parsed record. Extension records are folded into their base record,
-    /// so attributes split across records still count toward the base file. Sizes come
-    /// only from the `$DATA` piece at VCN 0, whatever order the records arrive in.
-    pub fn insert(&mut self, number: u64, record: Record) {
+impl Shard {
+    fn insert(&mut self, number: u64, record: Record) {
         if !record.in_use {
             return;
         }
@@ -161,13 +182,80 @@ impl Catalog {
             }
         }
     }
+}
+
+/// Bucket chosen by the key a record folds into, so a base record and its extension
+/// records always meet in the same shard.
+fn shard_index(number: u64, record: &Record) -> usize {
+    let key = if record.base != 0 {
+        record.base
+    } else {
+        number
+    };
+    (key % SHARD_COUNT as u64) as usize
+}
+
+fn lock_shard(bucket: &Mutex<Shard>) -> std::sync::MutexGuard<'_, Shard> {
+    bucket.lock().unwrap_or_else(|poison| poison.into_inner())
+}
+
+impl Catalog {
+    pub fn new() -> Self {
+        Self {
+            serial: Shard::default(),
+            shards: None,
+        }
+    }
+
+    /// A catalog that accepts [`insert_shared`](Self::insert_shared) from many parser
+    /// threads at once: record buckets are independently locked by record number.
+    pub fn sharded() -> Self {
+        let mut shards = Vec::with_capacity(SHARD_COUNT);
+        for _ in 0..SHARD_COUNT {
+            shards.push(Mutex::new(Shard::default()));
+        }
+        Self {
+            serial: Shard::default(),
+            shards: Some(shards),
+        }
+    }
+
+    /// Adds one parsed record. Extension records are folded into their base record,
+    /// so attributes split across records still count toward the base file. Sizes come
+    /// only from the `$DATA` piece at VCN 0, whatever order the records arrive in.
+    pub fn insert(&mut self, number: u64, record: Record) {
+        match &mut self.shards {
+            Some(shards) => {
+                let index = shard_index(number, &record);
+                lock_shard(&shards[index]).insert(number, record);
+            }
+            None => self.serial.insert(number, record),
+        }
+    }
+
+    /// Adds one parsed record from any thread sharing `&Catalog`. Only a catalog from
+    /// [`sharded`](Self::sharded) takes this path.
+    pub fn insert_shared(&self, number: u64, record: Record) {
+        let Some(shards) = &self.shards else {
+            debug_assert!(false, "insert_shared needs Catalog::sharded()");
+            return;
+        };
+        let index = shard_index(number, &record);
+        lock_shard(&shards[index]).insert(number, record);
+    }
 
     pub fn len(&self) -> usize {
-        self.entries.len()
+        match &self.shards {
+            Some(shards) => shards
+                .iter()
+                .map(|bucket| lock_shard(bucket).entries.len())
+                .sum(),
+            None => self.serial.entries.len(),
+        }
     }
 
     pub fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.len() == 0
     }
 
     /// Builds the tree from the root directory down, breadth-first.
@@ -175,29 +263,46 @@ impl Catalog {
     /// Consumes the catalog: each entry's name moves into its tree node instead of being
     /// cloned, which saves one allocation and copy per file on a ten-million-entry volume.
     pub fn into_tree(self, volume_name: &str) -> Result<(FileTree, BuildStats), NtfsError> {
-        let Catalog {
-            entries: map,
-            seen,
-            unverified_lists,
-        } = self;
+        let shards: Vec<Shard> = match self.shards {
+            Some(shards) => shards
+                .into_iter()
+                .map(|bucket| {
+                    bucket
+                        .into_inner()
+                        .unwrap_or_else(|poison| poison.into_inner())
+                })
+                .collect(),
+            None => vec![self.serial],
+        };
+        // Every in-use record number is needed to check the segments named by any file's
+        // list, so the per-shard bitsets are merged once before placement.
+        let mut seen = SeenBits::default();
+        for shard in &shards {
+            seen.merge(&shard.seen);
+        }
+        let total_entries: usize = shards.iter().map(|shard| shard.entries.len()).sum();
         // Every directory this file is linked from. The walk places the file under the
         // first one it reaches, so the result does not depend on record arrival order.
         // Pairs hold an index into `entries`, so placement never looks a file up again.
-        let mut entries: Vec<CatalogEntry> = Vec::with_capacity(map.len());
-        let mut pairs: Vec<(u64, u64, u32)> = Vec::with_capacity(map.len());
+        let mut entries: Vec<CatalogEntry> = Vec::with_capacity(total_entries);
+        let mut pairs: Vec<(u64, u64, u32)> = Vec::with_capacity(total_entries);
         let mut max_slot = ROOT_RECORD as usize + 1;
-        for (number, entry) in map {
-            max_slot = max_slot.max(number as usize + 1);
-            if number == ROOT_RECORD || entry.rank == NO_NAME {
-                continue;
+        let mut unverified_lists = 0u64;
+        for shard in shards {
+            unverified_lists += shard.unverified_lists;
+            for (number, entry) in shard.entries {
+                max_slot = max_slot.max(number as usize + 1);
+                if number == ROOT_RECORD || entry.rank == NO_NAME {
+                    continue;
+                }
+                let index = u32::try_from(entries.len())
+                    .map_err(|_| NtfsError::Corrupt("catalog is larger than its record numbers"))?;
+                pairs.push((entry.parent, number, index));
+                if let Some(links) = &entry.links {
+                    pairs.extend(links.iter().map(|parent| (*parent, number, index)));
+                }
+                entries.push(entry);
             }
-            let index = u32::try_from(entries.len())
-                .map_err(|_| NtfsError::Corrupt("catalog is larger than its record numbers"))?;
-            pairs.push((entry.parent, number, index));
-            if let Some(links) = &entry.links {
-                pairs.extend(links.iter().map(|parent| (*parent, number, index)));
-            }
-            entries.push(entry);
         }
         let candidates = entries.len() as u64;
         let mut entries: Vec<Option<CatalogEntry>> = entries.into_iter().map(Some).collect();
@@ -502,9 +607,63 @@ mod tests {
         record.names.reverse();
         let mut catalog = Catalog::new();
         catalog.insert(14, record);
-        let entry = &catalog.entries[&14];
+        let entry = &catalog.serial.entries[&14];
         assert!(entry.links.is_none(), "same folder is not a second link");
         assert_eq!(entry.name, "Long Name.txt", "Win32 name wins over DOS");
+    }
+
+    fn flatten(tree: &FileTree) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut stack = vec![tree.root()];
+        while let Some(id) = stack.pop() {
+            let node = tree.node(id).unwrap();
+            let totals = node.totals();
+            out.push(format!(
+                "{}|{:?}|{}|{}|{}",
+                node.name().to_string_lossy(),
+                node.kind(),
+                totals.logical,
+                totals.files,
+                totals.directories
+            ));
+            stack.extend(tree.children(id));
+        }
+        out.sort();
+        out
+    }
+
+    #[test]
+    fn sharded_catalog_builds_the_same_tree_as_a_serial_one() {
+        let records: Vec<(u64, Record)> = (7u64..=20)
+            .map(|number| {
+                (
+                    number,
+                    file_record(&format!("f{number}.txt"), sized(number), 5),
+                )
+            })
+            .collect();
+        let mut serial = Catalog::new();
+        for (number, record) in &records {
+            serial.insert(*number, record.clone());
+        }
+        let serial_count = serial.len();
+        let (serial_tree, serial_stats) = serial.into_tree("C:").unwrap();
+
+        let sharded = Catalog::sharded();
+        std::thread::scope(|scope| {
+            for chunk in records.chunks(3) {
+                let sharded = &sharded;
+                scope.spawn(move || {
+                    for (number, record) in chunk {
+                        sharded.insert_shared(*number, record.clone());
+                    }
+                });
+            }
+        });
+        assert_eq!(sharded.len(), serial_count);
+        let (sharded_tree, sharded_stats) = sharded.into_tree("C:").unwrap();
+        assert_eq!(sharded_stats, serial_stats);
+        assert_eq!(flatten(&sharded_tree), flatten(&serial_tree));
     }
 
     #[test]
