@@ -5,6 +5,7 @@
 //! Numbers are never written here. Measured results live in `BENCHMARKS.md`,
 //! produced from raw output files under `benchmarks/results/`.
 
+pub mod compare;
 pub mod datasets;
 pub mod env;
 pub mod mem;

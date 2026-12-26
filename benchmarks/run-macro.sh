@@ -6,13 +6,21 @@
 # Stops if any scan's node count differs from its dataset manifest.
 #
 # Usage:
-#   benchmarks/run-macro.sh [-n RUNS] [-c warm|cold] [-m on|off] [-o OUTDIR] DATASET...
+#   benchmarks/run-macro.sh [-n RUNS] [-w WARMUP] [-c warm|cold] [-m on|off]
+#                            [-t "T1,T2,..."] [-o OUTDIR] DATASET...
 #
-#   -n RUNS   samples per dataset (default 5; the plan requires at least 5)
-#   -c LABEL  cache label recorded with each run. This script does NOT flush the
-#             OS cache; a "cold" label is only valid after a documented flush.
-#   -m off    run without the working-set sampler (sampler-overhead baseline)
-#   -o DIR    output directory (default benchmarks/results/<stamp>)
+#   -n RUNS    samples per dataset (default 5; the plan requires at least 5)
+#   -w WARMUP  discarded warmup scans per dataset before the samples (default 1).
+#              The warmup primes the OS metadata cache and the filesystem; its
+#              result is checked against the manifest but not written to the runs file.
+#   -c LABEL   cache label recorded with each run. This script does NOT flush the
+#              OS cache; a "cold" label is only valid after a documented flush.
+#   -m off     run without the working-set sampler (sampler-overhead baseline)
+#   -t LIST    comma-separated worker-thread counts to sweep, e.g. "1,8,16,32".
+#              Empty (default) runs the scanner's default thread count once.
+#              Each count writes runs-<dataset>-t<count>.jsonl; the summary keeps
+#              one entry per (dataset, threads) pair.
+#   -o DIR     output directory (default benchmarks/results/<stamp>)
 #
 # Environment:
 #   PERF_SCAN  path to the perf-scan binary
@@ -21,26 +29,43 @@
 set -euo pipefail
 
 RUNS=5
+WARMUP=1
 CACHE=warm
 MEMORY=on
+THREADS=""
 OUT=""
-while getopts "n:c:m:o:" opt; do
+while getopts "n:w:c:m:t:o:" opt; do
   case "$opt" in
     n) RUNS="$OPTARG" ;;
+    w) WARMUP="$OPTARG" ;;
     c) CACHE="$OPTARG" ;;
     m) MEMORY="$OPTARG" ;;
+    t) THREADS="$OPTARG" ;;
     o) OUT="$OPTARG" ;;
     *) echo "see header of $0 for usage" >&2; exit 2 ;;
   esac
 done
 shift $((OPTIND - 1))
 if [ "$#" -lt 1 ]; then
-  echo "usage: $0 [-n RUNS] [-c warm|cold] [-m on|off] [-o DIR] DATASET..." >&2
+  echo "usage: $0 [-n RUNS] [-w WARMUP] [-c warm|cold] [-m on|off] [-t LIST] [-o DIR] DATASET..." >&2
   exit 2
 fi
 case "$CACHE" in warm|cold) ;; *) echo "cache must be warm or cold" >&2; exit 2 ;; esac
 case "$MEMORY" in on|off) ;; *) echo "memory must be on or off" >&2; exit 2 ;; esac
 if ! [ "$RUNS" -ge 1 ] 2>/dev/null; then echo "runs must be a positive integer" >&2; exit 2; fi
+if ! [ "$WARMUP" -ge 0 ] 2>/dev/null; then echo "warmup scans must be a non-negative integer" >&2; exit 2; fi
+threads_list=()
+if [ -n "$THREADS" ]; then
+  IFS=',' read -r -a threads_list <<< "$THREADS"
+  for t in "${threads_list[@]}"; do
+    if ! [ "$t" -ge 1 ] 2>/dev/null; then
+      echo "thread count must be a positive integer: $t" >&2
+      exit 2
+    fi
+  done
+else
+  threads_list=("")
+fi
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 BIN="${PERF_SCAN:-$REPO/target/release/perf-scan}"
@@ -73,23 +98,43 @@ if [ "$MEMORY" = off ]; then MEMORY_FLAG="--no-memory"; fi
   echo "cache_label=$CACHE"
   echo "cache_flush=not performed by this script"
   echo "memory_sampler=$MEMORY"
+  echo "warmup_scans_per_dataset=$WARMUP"
   echo "samples_per_dataset=$RUNS"
+  echo "thread_sweep=${THREADS:-default}"
   echo "datasets=$*"
 } > "$OUT/method.txt"
 
 "$BIN" --env > "$OUT/environment.json"
 
 for id in "$@"; do
-  file="$OUT/runs-$id.jsonl"
-  : > "$file"
-  for i in $(seq 1 "$RUNS"); do
-    # shellcheck disable=SC2086
-    "$BIN" --dataset "$id" --runs 1 --cache "$CACHE" $MEMORY_FLAG >> "$file"
+  for t in "${threads_list[@]}"; do
+    thread_flag=()
+    if [ -n "$t" ]; then
+      file="$OUT/runs-$id-t$t.jsonl"
+      thread_flag=(--threads "$t")
+      label="$id (threads $t)"
+    else
+      file="$OUT/runs-$id.jsonl"
+      label="$id"
+    fi
+    : > "$file"
+    for i in $(seq 1 "$WARMUP"); do
+      # shellcheck disable=SC2086
+      warm="$("$BIN" --dataset "$id" --runs 1 --cache "$CACHE" $MEMORY_FLAG ${thread_flag[@]+"${thread_flag[@]}"})"
+      if printf '%s' "$warm" | grep -q '"nodes_match_manifest":false'; then
+        echo "dataset $label: warmup scan node count differs from manifest" >&2
+        exit 1
+      fi
+    done
+    for i in $(seq 1 "$RUNS"); do
+      # shellcheck disable=SC2086
+      "$BIN" --dataset "$id" --runs 1 --cache "$CACHE" $MEMORY_FLAG ${thread_flag[@]+"${thread_flag[@]}"} >> "$file"
+    done
+    if grep -q '"nodes_match_manifest":false' "$file"; then
+      echo "dataset $label: scan node count differs from manifest; see $file" >&2
+      exit 1
+    fi
   done
-  if grep -q '"nodes_match_manifest":false' "$file"; then
-    echo "dataset $id: scan node count differs from manifest; see $file" >&2
-    exit 1
-  fi
 done
 
 summary_inputs=()

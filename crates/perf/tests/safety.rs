@@ -6,9 +6,10 @@
 use std::path::PathBuf;
 
 use timberstat_perf::{
+    compare,
     datasets::{self, DatasetError, Kind},
     run::RunRecord,
-    summary,
+    summary::{self, DatasetSummary},
 };
 
 fn test_root(name: &str) -> PathBuf {
@@ -137,4 +138,129 @@ fn median_handles_even_and_odd_counts() {
     assert_eq!(summary::median(&mut [3.0, 1.0, 2.0]), 2.0);
     assert_eq!(summary::median(&mut [4.0, 1.0, 3.0, 2.0]), 2.5);
     assert_eq!(summary::median(&mut []), 0.0);
+}
+
+fn record_with_threads(dataset: &str, threads: usize, wall: f64) -> RunRecord {
+    let mut rec = record(dataset, wall, 100, Some(true));
+    rec.threads = threads;
+    rec
+}
+
+#[test]
+fn summary_groups_by_thread_count() {
+    let records = vec![
+        record_with_threads("small", 4, 10.0),
+        record_with_threads("small", 8, 6.0),
+        record_with_threads("small", 4, 12.0),
+    ];
+    let out = summary::summarize(&records);
+    assert_eq!(out.len(), 2);
+    assert_eq!(out[0].threads, Some(4));
+    assert_eq!(out[0].samples, 2);
+    assert_eq!(out[0].wall_ms_median, 11.0);
+    assert_eq!(out[1].threads, Some(8));
+    assert_eq!(out[1].samples, 1);
+    assert_eq!(out[1].wall_ms_median, 6.0);
+}
+
+fn summary_of(dataset: &str, threads: Option<usize>, wall: f64, peak: u64) -> DatasetSummary {
+    DatasetSummary {
+        dataset: dataset.to_owned(),
+        threads,
+        samples: 5,
+        expected_tree_nodes: Some(10),
+        all_nodes_match_manifest: Some(true),
+        wall_ms_median: wall,
+        wall_ms_min: wall,
+        wall_ms_max: wall,
+        entries_per_sec_median: 10.0 / (wall / 1000.0),
+        peak_working_set_bytes_median: peak,
+        peak_working_set_bytes_min: peak,
+        peak_working_set_bytes_max: peak,
+        cache_labels: vec!["warm".to_owned()],
+    }
+}
+
+#[test]
+fn compare_flags_wall_regression_over_threshold() {
+    let base = vec![summary_of("small", Some(4), 100.0, 1_000)];
+    let slower = vec![summary_of("small", Some(4), 120.0, 1_000)];
+    let report = compare::compare(&base, &slower, compare::DEFAULT_MAX_REGRESS_PCT);
+    assert!(!report.ok);
+    assert_eq!(report.compared, 1);
+    assert!(report.datasets[0].regressed);
+    assert_eq!(report.datasets[0].wall_ms_change_pct, 20.0);
+
+    let within = vec![summary_of("small", Some(4), 105.0, 1_000)];
+    let report = compare::compare(&base, &within, compare::DEFAULT_MAX_REGRESS_PCT);
+    assert!(report.ok, "report: {report:?}");
+    assert!(!report.datasets[0].regressed);
+}
+
+#[test]
+fn compare_matches_by_thread_count() {
+    let base = vec![
+        summary_of("small", Some(4), 100.0, 1_000),
+        summary_of("small", Some(8), 50.0, 1_000),
+    ];
+    let current = vec![
+        summary_of("small", Some(8), 45.0, 1_000),
+        summary_of("small", Some(4), 90.0, 1_000),
+    ];
+    let report = compare::compare(&base, &current, compare::DEFAULT_MAX_REGRESS_PCT);
+    assert!(report.ok, "report: {report:?}");
+    assert_eq!(report.compared, 2);
+    let t4 = report
+        .datasets
+        .iter()
+        .find(|d| d.threads == Some(4))
+        .unwrap();
+    assert_eq!(t4.current_wall_ms_median, 90.0);
+    let t8 = report
+        .datasets
+        .iter()
+        .find(|d| d.threads == Some(8))
+        .unwrap();
+    assert_eq!(t8.current_wall_ms_median, 45.0);
+}
+
+#[test]
+fn compare_reports_missing_datasets() {
+    let base = vec![summary_of("small", Some(4), 100.0, 1_000)];
+    let current = vec![summary_of("deep", Some(4), 100.0, 1_000)];
+    let report = compare::compare(&base, &current, 10.0);
+    assert!(!report.ok);
+    assert_eq!(report.missing_in_current, vec!["small@t4".to_owned()]);
+    assert_eq!(report.missing_in_base, vec!["deep@t4".to_owned()]);
+}
+
+#[test]
+fn compare_refuses_different_cache_labels_and_manifest_mismatch() {
+    let base = vec![summary_of("small", Some(4), 100.0, 1_000)];
+    let mut cold = summary_of("small", Some(4), 100.0, 1_000);
+    cold.cache_labels = vec!["cold".to_owned()];
+    let report = compare::compare(&base, &[cold], 10.0);
+    assert!(!report.ok);
+    assert!(!report.datasets[0].problems.is_empty());
+
+    let mut wrong = summary_of("small", Some(4), 100.0, 1_000);
+    wrong.all_nodes_match_manifest = Some(false);
+    let report = compare::compare(&base, &[wrong], 10.0);
+    assert!(!report.ok);
+    assert!(!report.datasets[0].problems.is_empty());
+
+    let mut different_shape = summary_of("small", Some(4), 100.0, 1_000);
+    different_shape.expected_tree_nodes = Some(11);
+    let report = compare::compare(&base, &[different_shape], 10.0);
+    assert!(!report.ok);
+    assert!(!report.datasets[0].problems.is_empty());
+}
+
+#[test]
+fn compare_matches_legacy_summary_without_threads() {
+    let base = vec![summary_of("small", None, 100.0, 1_000)];
+    let current = vec![summary_of("small", Some(4), 101.0, 1_000)];
+    let report = compare::compare(&base, &current, 10.0);
+    assert!(report.ok, "report: {report:?}");
+    assert_eq!(report.datasets[0].threads, Some(4));
 }

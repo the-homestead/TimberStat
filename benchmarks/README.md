@@ -50,8 +50,9 @@ Generation is deterministic (fixed seed, `GENERATOR_VERSION` in the manifest).
    and keeps the highest value. That is a lower bound on the OS peak (a spike between
    two samples can be missed). The sampler's own cost is measured separately with
    `run-macro.sh -m off`.
-3. **At least 5 samples** per dataset. Report median and min/max. Never report the
-   best run.
+3. **At least 5 samples** per dataset, after discarded warmup scans (`-w`, default 1
+   per dataset). The warmup primes the OS metadata cache; its scan is still checked
+   against the dataset manifest. Report median and min/max. Never report the best run.
 4. **Cache state** must be labelled. `run-macro.sh -c` records the label as given. It does
    not flush the OS cache, so only `warm` results are produced. A `cold` label needs a
    documented flush or reboot.
@@ -71,6 +72,34 @@ cargo build -p timberstat-perf --release --bins
 cargo run -p timberstat-perf --release --bin gen-dataset -- small deep many-small 100k few-huge
 PERF_SCAN=target/release/perf-scan bash benchmarks/run-macro.sh -n 5 small deep many-small 100k few-huge
 ```
+
+**Thread sweep.** Pass `-t` with a comma-separated list of worker-thread counts to
+measure scaling and find the saturation point:
+
+```sh
+PERF_SCAN=target/release/perf-scan bash benchmarks/run-macro.sh -n 5 -t "1,4,8,16,24,32" 100k
+```
+
+Each count writes `runs-<dataset>-t<count>.jsonl`, and `summary.json` keeps one entry
+per `(dataset, threads)` pair (the `threads` field). The one-thread result is the
+scaling-efficiency baseline.
+
+**Comparing two sessions.** `perf-scan compare` takes two summary files and flags any
+dataset whose median wall time is more than the threshold slower (default 10%,
+`--max-regress PCT`). It exits non-zero (status 1) on a regression, a missing dataset,
+a node-count mismatch, a different dataset shape, or different cache labels, so it can
+gate CI:
+
+```sh
+target/release/perf-scan compare \
+  benchmarks/results/<base>/summary.json \
+  benchmarks/results/<current>/summary.json --max-regress 10
+```
+
+The report JSON on stdout carries `wall_ms_change_pct`, `entries_per_sec_change_pct`,
+`peak_working_set_change_pct`, per-dataset `problems`, and an overall `ok`. The gate is
+wall time; the other two are reported only. Prefer comparing sessions run on the same
+machine and, where possible, interleaved — the cross-session spread is large.
 
 `1m` is generated the same way but takes about 20 minutes on the reference machine and
 writes about 4 GB. Generate it only when the temp volume has room, and remove datasets

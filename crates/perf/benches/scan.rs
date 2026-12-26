@@ -22,17 +22,25 @@ fn bench_scan(c: &mut Criterion) {
         let (root, manifest) = datasets::ensure(kind).expect("dataset available");
         group.throughput(Throughput::Elements(manifest.expected_tree_nodes));
         group.bench_with_input(BenchmarkId::from_parameter(kind.id()), &root, |b, root| {
-            b.iter(|| {
-                let out = GenericScanner
-                    .scan(
-                        black_box(root),
-                        &ScanOptions::default(),
-                        &CancelToken::new(),
-                        &mut |_| {},
-                    )
-                    .expect("scan");
-                black_box(out.tree.len())
-            });
+            // Return the output so Criterion drops the whole tree after timing stops;
+            // dropping it inside the routine would charge the allocation teardown to
+            // the scan. `PerIteration` keeps only one tree alive at a time.
+            b.iter_batched(
+                || (),
+                |()| {
+                    let out = GenericScanner
+                        .scan(
+                            black_box(root),
+                            &ScanOptions::default(),
+                            &CancelToken::new(),
+                            &mut |_| {},
+                        )
+                        .expect("scan");
+                    black_box(out.tree.len());
+                    out
+                },
+                BatchSize::PerIteration,
+            );
         });
     }
     group.finish();

@@ -1,12 +1,19 @@
 //! Per-dataset summary of repeated runs: median and range, never the best run.
+//!
+//! Records are grouped by dataset id *and* worker-thread count, so a `-t` thread
+//! sweep produces one summary entry per (dataset, threads) pair. Summaries
+//! written before `threads` was recorded parse with `threads: None`.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::run::RunRecord;
 
-#[derive(Debug, Clone, Serialize, PartialEq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct DatasetSummary {
     pub dataset: String,
+    /// Worker threads these samples used; `None` for summaries written before it was recorded.
+    #[serde(default)]
+    pub threads: Option<usize>,
     pub samples: usize,
     pub expected_tree_nodes: Option<u64>,
     pub all_nodes_match_manifest: Option<bool>,
@@ -34,15 +41,21 @@ pub fn median(values: &mut [f64]) -> f64 {
     }
 }
 
-/// Groups records by dataset and summarizes each group. Output is sorted by dataset id.
+/// Groups records by dataset id and thread count, and summarizes each group.
+/// Output is sorted by dataset id, then thread count.
 pub fn summarize(records: &[RunRecord]) -> Vec<DatasetSummary> {
-    let mut datasets: Vec<&str> = records.iter().map(|r| r.dataset.as_str()).collect();
-    datasets.sort_unstable();
-    datasets.dedup();
-    datasets
-        .into_iter()
-        .map(|dataset| {
-            let group: Vec<&RunRecord> = records.iter().filter(|r| r.dataset == dataset).collect();
+    let mut keys: Vec<(&str, usize)> = records
+        .iter()
+        .map(|r| (r.dataset.as_str(), r.threads))
+        .collect();
+    keys.sort_unstable();
+    keys.dedup();
+    keys.into_iter()
+        .map(|(dataset, threads)| {
+            let group: Vec<&RunRecord> = records
+                .iter()
+                .filter(|r| r.dataset == dataset && r.threads == threads)
+                .collect();
             let mut walls: Vec<f64> = group.iter().map(|r| r.wall_ms).collect();
             let mut rates: Vec<f64> = group.iter().map(|r| r.entries_per_sec).collect();
             let mut peaks: Vec<f64> = group
@@ -63,6 +76,7 @@ pub fn summarize(records: &[RunRecord]) -> Vec<DatasetSummary> {
                 .try_fold(true, |acc, m| m.map(|ok| acc && ok));
             DatasetSummary {
                 dataset: dataset.to_owned(),
+                threads: Some(threads),
                 samples: group.len(),
                 expected_tree_nodes: group.first().and_then(|r| r.expected_tree_nodes),
                 all_nodes_match_manifest: all_match,
