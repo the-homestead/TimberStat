@@ -216,7 +216,12 @@ mod imp {
     const STATUS_NOT_SUPPORTED: i32 = 0xC000_00BB_u32 as i32;
 
     /// Closes the handle when dropped.
-    pub struct DirHandle(HANDLE);
+    pub struct DirHandle {
+        handle: HANDLE,
+        /// True on NTFS, where a query that leaves room for another maximum-size entry
+        /// has already returned every entry, so the extra `NO_MORE_FILES` call is skipped.
+        ntfs: bool,
+    }
 
     // SAFETY: a directory handle is a process-wide kernel object; lookups relative to it
     // (NtCreateFile with it as RootDirectory) and directory queries on it are safe to use from
@@ -227,8 +232,35 @@ mod imp {
     impl Drop for DirHandle {
         fn drop(&mut self) {
             // SAFETY: the handle came from a successful open and is closed once, here.
-            unsafe { CloseHandle(self.0) };
+            unsafe { CloseHandle(self.handle) };
         }
+    }
+
+    /// True when the volume behind `handle` reports NTFS.
+    fn volume_is_ntfs(handle: HANDLE) -> bool {
+        const NTFS: [u16; 4] = [b'N' as u16, b'T' as u16, b'F' as u16, b'S' as u16];
+        let mut name = [0u16; 16];
+        // SAFETY: the handle is live and `name` is a writable buffer of 16 UTF-16 units.
+        let ok = unsafe {
+            GetVolumeInformationByHandleW(
+                handle,
+                null_mut(),
+                0,
+                null_mut(),
+                null_mut(),
+                null_mut(),
+                name.as_mut_ptr(),
+                name.len() as u32,
+            )
+        };
+        if ok == 0 {
+            return false;
+        }
+        let len = name
+            .iter()
+            .position(|&unit| unit == 0)
+            .unwrap_or(name.len());
+        name[..len] == NTFS
     }
 
     fn nt_error(status: i32) -> io::Error {
@@ -256,7 +288,10 @@ mod imp {
         if handle == INVALID_HANDLE_VALUE {
             return Err(io::Error::last_os_error());
         }
-        Ok(DirHandle(handle))
+        Ok(DirHandle {
+            handle,
+            ntfs: volume_is_ntfs(handle),
+        })
     }
 
     /// Opens `name` inside `parent` with one name lookup instead of a full-path resolve.
@@ -279,7 +314,7 @@ mod imp {
         // SAFETY: plain-old-data struct, then every pointer points at locals alive for the call.
         let mut attributes: OBJECT_ATTRIBUTES = unsafe { zeroed() };
         attributes.Length = size_of::<OBJECT_ATTRIBUTES>() as u32;
-        attributes.RootDirectory = parent.0;
+        attributes.RootDirectory = parent.handle;
         attributes.ObjectName = &unicode;
         attributes.Attributes = OBJ_CASE_INSENSITIVE;
         let mut handle: HANDLE = null_mut();
@@ -299,7 +334,10 @@ mod imp {
         if status < 0 {
             return Err(nt_error(status));
         }
-        Ok(DirHandle(handle))
+        Ok(DirHandle {
+            handle,
+            ntfs: parent.ntfs,
+        })
     }
 
     /// Lists `dir` through a fresh handle; kept for callers that only have a path.
@@ -327,7 +365,7 @@ mod imp {
             // and `iosb` is a live local.
             let status = unsafe {
                 NtQueryDirectoryFile(
-                    handle.0,
+                    handle.handle,
                     null_mut(),
                     None,
                     null(),
@@ -349,6 +387,14 @@ mod imp {
                     return Ok(());
                 }
                 parse_batch(buffer, returned, &mut each);
+                // NTFS packs entries until the next one does not fit. If room for a
+                // maximum-size entry is left over on a SUCCESS call, every entry was
+                // already returned, so skip the call that only reports NO_MORE_FILES.
+                const MAX_ENTRY_BYTES: usize =
+                    std::mem::offset_of!(FILE_ID_EXTD_DIR_INFORMATION, FileName) + 255 * 2;
+                if handle.ntfs && status == STATUS_SUCCESS && returned + MAX_ENTRY_BYTES <= bytes {
+                    return Ok(());
+                }
                 first = false;
                 continue;
             }
@@ -433,7 +479,7 @@ mod imp {
         // SAFETY: the handle is live; only the serial is asked for, the other outputs are null.
         let ok = unsafe {
             GetVolumeInformationByHandleW(
-                handle.0,
+                handle.handle,
                 null_mut(),
                 0,
                 &mut serial,
@@ -550,6 +596,27 @@ mod tests {
         let mut count = 0;
         read_dir(&deep, |_| count += 1).unwrap();
         assert_eq!(count, 1);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn lists_a_folder_larger_than_one_buffer_batch() {
+        let dir = tempfile::tempdir().unwrap();
+        let padded = "x".repeat(90);
+        let count = 900;
+        for index in 0..count {
+            let name = format!("file_{index:04}_{padded}");
+            std::fs::write(dir.path().join(name), b"x").unwrap();
+        }
+        let mut names = Vec::new();
+        read_dir(dir.path(), |entry| {
+            names.push(entry.name.to_string_lossy().into_owned());
+        })
+        .unwrap();
+        names.sort();
+        assert_eq!(names.len(), count);
+        assert!(names[0].starts_with("file_0000_"));
+        assert!(names[count - 1].starts_with(&format!("file_{:04}_", count - 1)));
     }
 
     #[cfg(windows)]
