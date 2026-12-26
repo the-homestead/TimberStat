@@ -3,6 +3,7 @@
 //! what they return; neither keeps its own copy of the rules.
 
 pub mod fast;
+pub mod incremental;
 pub mod large;
 pub mod options;
 pub mod probe;
@@ -187,14 +188,27 @@ pub fn scan_mft_with_summary(
     paths: &fast::FastPaths,
     options: &ScanOptions,
 ) -> Result<(VolumeSummary, ScanOutput), EngineError> {
+    scan_mft_with_summary_and_baseline(root, paths, options, None)
+        .map(|(summary, output, _checkpoint)| (summary, output))
+}
+
+/// [`scan_mft_with_summary`], optionally starting from a saved baseline scan file and
+/// returning the USN journal checkpoint (journal id, next USN) the result can be saved with.
+pub fn scan_mft_with_summary_and_baseline(
+    root: &Path,
+    paths: &fast::FastPaths,
+    options: &ScanOptions,
+    baseline: Option<&Path>,
+) -> Result<(VolumeSummary, ScanOutput, fast::Checkpoint), EngineError> {
     let volume = fast::raw_volume_name(root)
         .ok_or_else(|| EngineError::Failed("the file table needs a drive letter".to_string()))?;
-    let (summary, mut tree) = fast::run_elevated(&volume, paths).map_err(EngineError::Failed)?;
+    let (summary, mut tree, checkpoint) =
+        fast::run_elevated(&volume, paths, baseline).map_err(EngineError::Failed)?;
     options::prune_excluded(&mut tree, root, options);
     tree.set_provenance(ScanProvenance::now(ScanMethod::NtfsMft, root));
     let mut report = ScanReport::new();
     report.entries_visited = u64::try_from(tree.attached_ids().count()).unwrap_or(u64::MAX);
-    Ok((summary, ScanOutput { tree, report }))
+    Ok((summary, ScanOutput { tree, report }, checkpoint))
 }
 
 /// The reason text kept with a walk that replaced a failed file-table read. `message` is the

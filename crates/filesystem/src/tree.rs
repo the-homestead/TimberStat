@@ -19,6 +19,8 @@ pub enum TreeError {
     Capacity(usize),
     #[error("the root directory cannot be detached")]
     RootCannotBeDetached,
+    #[error("moving node {0:?} would make it its own ancestor")]
+    WouldCycle(NodeId),
 }
 
 /// Data for one entry being added to the tree.
@@ -61,6 +63,9 @@ pub struct FileTree {
     /// Set when a roll-up has to rebuild each node's totals from its own fields. Fresh
     /// nodes start with their own totals, so a scan's first roll-up skips that pass.
     totals_reset_needed: bool,
+    /// Set when a node moved under a parent with a larger id, breaking the
+    /// children-after-parent order the fast reverse roll-up relies on.
+    order_violated: bool,
     provenance: Option<ScanProvenance>,
 }
 
@@ -74,6 +79,7 @@ impl FileTree {
             nodes: NodeArena::new(node),
             rolled_up: false,
             totals_reset_needed: false,
+            order_violated: false,
             provenance: None,
         }
     }
@@ -188,31 +194,15 @@ impl FileTree {
         if node.detached {
             return Ok(0);
         }
-        let (Some(parent), next) = (node.parent, node.next_sibling) else {
+        let Some(parent) = node.parent else {
             return Err(TreeError::RootCannotBeDetached);
         };
-        let mut previous: Option<NodeId> = None;
-        let mut cursor = self.nodes[parent.index()].first_child;
-        while let Some(current) = cursor {
-            if current == id {
-                break;
-            }
-            previous = Some(current);
-            cursor = self.nodes[current.index()].next_sibling;
-        }
-        match previous {
-            Some(prev) => self.nodes[prev.index()].next_sibling = next,
-            None => self.nodes[parent.index()].first_child = next,
-        }
-        if self.nodes[parent.index()].last_child == Some(id) {
-            self.nodes[parent.index()].last_child = previous;
-        }
         let subtree = self.subtree_bottom_up(id);
         for member in &subtree {
             self.nodes[member.index()].detached = true;
         }
+        self.nodes.unlink_child(parent.index(), id);
         self.nodes[id.index()].parent = None;
-        self.nodes[id.index()].next_sibling = None;
         self.invalidate_totals();
         Ok(subtree.len())
     }
@@ -224,6 +214,76 @@ impl FileTree {
             .get_mut(id.index())
             .ok_or(TreeError::UnknownNode(id))?;
         node.name = name.into_boxed_os_str();
+        Ok(())
+    }
+
+    /// Moves an attached node under another directory, optionally renaming it. The subtree
+    /// moves with it.
+    pub fn move_node(
+        &mut self,
+        id: NodeId,
+        new_parent: NodeId,
+        name: OsString,
+    ) -> Result<(), TreeError> {
+        if id == self.root() {
+            return Err(TreeError::RootCannotBeDetached);
+        }
+        let node = self.node(id).ok_or(TreeError::UnknownNode(id))?;
+        if node.detached {
+            return Err(TreeError::UnknownNode(id));
+        }
+        let parent = self
+            .node(new_parent)
+            .ok_or(TreeError::UnknownNode(new_parent))?;
+        if parent.detached {
+            return Err(TreeError::UnknownNode(new_parent));
+        }
+        if parent.kind != EntryKind::Directory {
+            return Err(TreeError::NotADirectory(new_parent));
+        }
+        let mut walk = Some(new_parent);
+        while let Some(current) = walk {
+            if current == id {
+                return Err(TreeError::WouldCycle(id));
+            }
+            walk = self.node(current).and_then(|n| n.parent);
+        }
+        if let Some(old_parent) = node.parent {
+            self.nodes.unlink_child(old_parent.index(), id);
+        }
+        self.nodes.link_child(new_parent.index(), id);
+        let node = &mut self.nodes[id.index()];
+        node.parent = Some(new_parent);
+        node.name = name.into_boxed_os_str();
+        if new_parent.index() > id.index() {
+            self.order_violated = true;
+        }
+        self.invalidate_totals();
+        Ok(())
+    }
+
+    /// Replaces a node's own sizes, metadata and unreadable flag after a file changed.
+    pub fn update_node(
+        &mut self,
+        id: NodeId,
+        logical_size: u64,
+        physical_size: Option<u64>,
+        metadata: Metadata,
+        unreadable: bool,
+    ) -> Result<(), TreeError> {
+        let node = self
+            .nodes
+            .get_mut(id.index())
+            .ok_or(TreeError::UnknownNode(id))?;
+        if node.detached {
+            return Err(TreeError::UnknownNode(id));
+        }
+        node.logical_size = logical_size;
+        node.physical_size = physical_size;
+        node.metadata = metadata;
+        node.unreadable = unreadable;
+        node.hardlink_duplicate = false;
+        self.invalidate_totals();
         Ok(())
     }
 
@@ -249,20 +309,41 @@ impl FileTree {
                 node.totals = own_totals(node);
             }
         }
-        // Children always have larger ids than their parent, so walking backwards
-        // finishes every child before its contribution is added to the parent.
-        for index in (1..self.nodes.len()).rev() {
-            let child = self.nodes[index].totals;
-            let Some(parent) = self.nodes[index].parent else {
-                continue;
-            };
-            let parent_totals = &mut self.nodes[parent.index()].totals;
-            parent_totals.logical = parent_totals.logical.saturating_add(child.logical);
-            parent_totals.physical = parent_totals.physical.saturating_add(child.physical);
-            parent_totals.physical_known &= child.physical_known;
-            parent_totals.files = parent_totals.files.saturating_add(child.files);
-            parent_totals.directories = parent_totals.directories.saturating_add(child.directories);
-            parent_totals.complete &= child.complete;
+        if self.order_violated {
+            // A moved subtree can sit under a newer parent, so use an explicit post-order
+            // walk over attached nodes instead of the fast reverse pass.
+            let mut stack = vec![(self.root(), false)];
+            while let Some((id, exited)) = stack.pop() {
+                if exited {
+                    let Some(child) = self.nodes.get(id.index()).map(|node| node.totals) else {
+                        continue;
+                    };
+                    let Some(parent) = self.nodes.get(id.index()).and_then(|node| node.parent)
+                    else {
+                        continue;
+                    };
+                    if let Some(parent_node) = self.nodes.get_mut(parent.index()) {
+                        add_totals(&mut parent_node.totals, child);
+                    }
+                } else {
+                    stack.push((id, true));
+                    for child in self.children(id) {
+                        stack.push((child, false));
+                    }
+                }
+            }
+        } else {
+            // Children always have larger ids than their parent, so walking backwards
+            // finishes every child before its contribution is added to the parent.
+            for index in (1..self.nodes.len()).rev() {
+                let child = self.nodes[index].totals;
+                let Some(parent) = self.nodes[index].parent else {
+                    continue;
+                };
+                if let Some(parent_node) = self.nodes.get_mut(parent.index()) {
+                    add_totals(&mut parent_node.totals, child);
+                }
+            }
         }
         self.rolled_up = true;
         self.totals_reset_needed = false;
@@ -284,6 +365,15 @@ impl FileTree {
         }
         Some(path)
     }
+}
+
+fn add_totals(parent: &mut Totals, child: Totals) {
+    parent.logical = parent.logical.saturating_add(child.logical);
+    parent.physical = parent.physical.saturating_add(child.physical);
+    parent.physical_known &= child.physical_known;
+    parent.files = parent.files.saturating_add(child.files);
+    parent.directories = parent.directories.saturating_add(child.directories);
+    parent.complete &= child.complete;
 }
 
 fn make_node(parent: Option<NodeId>, entry: NewEntry) -> Node {

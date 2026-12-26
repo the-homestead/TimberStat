@@ -102,6 +102,40 @@ impl NodeArena {
         }
     }
 
+    /// Removes `id` from the child list of the directory at `parent_index`.
+    pub(crate) fn unlink_child(&mut self, parent_index: usize, id: NodeId) {
+        let next = self.get(id.index()).and_then(|node| node.next_sibling);
+        let mut previous: Option<NodeId> = None;
+        let mut cursor = self.get(parent_index).and_then(|node| node.first_child);
+        while let Some(current) = cursor {
+            if current == id {
+                break;
+            }
+            previous = Some(current);
+            cursor = self.get(current.index()).and_then(|node| node.next_sibling);
+        }
+        match previous {
+            Some(prev) => {
+                if let Some(node) = self.get_mut(prev.index()) {
+                    node.next_sibling = next;
+                }
+            }
+            None => {
+                if let Some(parent) = self.get_mut(parent_index) {
+                    parent.first_child = next;
+                }
+            }
+        }
+        if self.get(parent_index).and_then(|node| node.last_child) == Some(id)
+            && let Some(parent) = self.get_mut(parent_index)
+        {
+            parent.last_child = previous;
+        }
+        if let Some(node) = self.get_mut(id.index()) {
+            node.next_sibling = None;
+        }
+    }
+
     pub(crate) fn iter(&self) -> impl Iterator<Item = &Node> {
         self.chunks.iter().flat_map(|chunk| chunk.iter())
     }

@@ -22,9 +22,10 @@ mod record;
 mod schema;
 mod store;
 
+pub use crate::codec::load_tree_with_journal;
 pub use crate::record::{JournalCheckpoint, Scan, ScanEntry};
 pub use crate::schema::migrate;
-pub use crate::store::{Fault, ScanStore, ScanSummary};
+pub use crate::store::{Fault, ScanStore, ScanSummary, save_tree_file};
 pub use timberstat_filesystem::{ScanMethod, ScanProvenance};
 
 pub use crate::schema::CURRENT_SCHEMA;

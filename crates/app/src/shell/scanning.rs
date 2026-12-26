@@ -276,8 +276,27 @@ impl Shell {
         let job_paths = paths.clone();
         let options = self.scan_options();
         let job_drive = drive.clone();
+        let baseline = history::baseline_path(&job_drive);
+        let job_baseline = baseline.clone();
         let job = cx.background_executor().spawn(async move {
-            timberstat_engine::scan_mft_with_summary(&job_drive, &job_paths, &options)
+            let result = timberstat_engine::scan_mft_with_summary_and_baseline(
+                &job_drive,
+                &job_paths,
+                &options,
+                job_baseline.as_deref(),
+            );
+            if let Ok((_, output, checkpoint)) = &result {
+                let provenance = history::new_provenance(
+                    timberstat_scan_history::ScanMethod::NtfsMft,
+                    &job_drive,
+                );
+                if let Err(error) =
+                    history::save_baseline(&job_drive, &output.tree, &provenance, *checkpoint)
+                {
+                    tracing::warn!(%error, "could not save the incremental scan baseline");
+                }
+            }
+            result.map(|(summary, output, _)| (summary, output))
         });
 
         let started = paths.started.clone();

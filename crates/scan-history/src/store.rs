@@ -33,6 +33,29 @@ pub struct ScanStore {
     dir: PathBuf,
 }
 
+/// Writes a tree to one exact scan file path, replacing it atomically.
+pub fn save_tree_file(
+    path: &Path,
+    provenance: &ScanProvenance,
+    journal: Option<crate::JournalCheckpoint>,
+    tree: &FileTree,
+) -> Result<(), Error> {
+    let bytes =
+        codec::encode_tree_with_journal(provenance, journal, crate::schema::CURRENT_SCHEMA, tree)?;
+    let temp = path.with_extension("tscan.tmp");
+    let io_error = |operation: &'static str, source: std::io::Error| Error::Io {
+        operation,
+        path: path.to_path_buf(),
+        source,
+    };
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|source| io_error("create scan folder", source))?;
+    }
+    fs::write(&temp, &bytes).map_err(|source| io_error("write scan file", source))?;
+    fs::rename(&temp, path).map_err(|source| io_error("replace scan file", source))?;
+    Ok(())
+}
+
 impl ScanStore {
     pub fn new(dir: impl Into<PathBuf>) -> Self {
         Self { dir: dir.into() }
@@ -58,6 +81,23 @@ impl ScanStore {
         tree: &FileTree,
     ) -> Result<PathBuf, Error> {
         let file_bytes = codec::encode_tree(provenance, crate::schema::CURRENT_SCHEMA, tree)?;
+        self.write_scan_bytes(provenance, &file_bytes, Fault::None)
+    }
+
+    /// [`save_tree`](Self::save_tree), also storing the USN journal checkpoint the scan
+    /// started from so a later scan can apply only the changes since then.
+    pub fn save_tree_with_journal(
+        &self,
+        provenance: &ScanProvenance,
+        journal: Option<crate::JournalCheckpoint>,
+        tree: &FileTree,
+    ) -> Result<PathBuf, Error> {
+        let file_bytes = codec::encode_tree_with_journal(
+            provenance,
+            journal,
+            crate::schema::CURRENT_SCHEMA,
+            tree,
+        )?;
         self.write_scan_bytes(provenance, &file_bytes, Fault::None)
     }
 
