@@ -171,20 +171,36 @@ impl Catalog {
     }
 
     /// Builds the tree from the root directory down, breadth-first.
-    pub fn into_tree(&self, volume_name: &str) -> Result<(FileTree, BuildStats), NtfsError> {
+    ///
+    /// Consumes the catalog: each entry's name moves into its tree node instead of being
+    /// cloned, which saves one allocation and copy per file on a ten-million-entry volume.
+    pub fn into_tree(self, volume_name: &str) -> Result<(FileTree, BuildStats), NtfsError> {
+        let Catalog {
+            entries: map,
+            seen,
+            unverified_lists,
+        } = self;
         // Every directory this file is linked from. The walk places the file under the
         // first one it reaches, so the result does not depend on record arrival order.
-        // Each pair carries its entry by reference, so placement never looks it up again.
-        let mut pairs: Vec<(u64, u64, &CatalogEntry)> = Vec::with_capacity(self.entries.len());
-        for (number, entry) in &self.entries {
-            if *number == ROOT_RECORD || entry.rank == NO_NAME {
+        // Pairs hold an index into `entries`, so placement never looks a file up again.
+        let mut entries: Vec<CatalogEntry> = Vec::with_capacity(map.len());
+        let mut pairs: Vec<(u64, u64, u32)> = Vec::with_capacity(map.len());
+        let mut max_slot = ROOT_RECORD as usize + 1;
+        for (number, entry) in map {
+            max_slot = max_slot.max(number as usize + 1);
+            if number == ROOT_RECORD || entry.rank == NO_NAME {
                 continue;
             }
-            pairs.push((entry.parent, *number, entry));
+            let index = u32::try_from(entries.len())
+                .map_err(|_| NtfsError::Corrupt("catalog is larger than its record numbers"))?;
+            pairs.push((entry.parent, number, index));
             if let Some(links) = &entry.links {
-                pairs.extend(links.iter().map(|parent| (*parent, *number, entry)));
+                pairs.extend(links.iter().map(|parent| (*parent, number, index)));
             }
+            entries.push(entry);
         }
+        let candidates = entries.len() as u64;
+        let mut entries: Vec<Option<CatalogEntry>> = entries.into_iter().map(Some).collect();
         pairs.sort_unstable_by_key(|a| (a.0, a.1));
         pairs.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
 
@@ -214,8 +230,7 @@ impl Catalog {
         });
 
         // Dense map from record number to its node; `None` means not placed yet.
-        let slots = self.entries.keys().max().map_or(0, |max| *max as usize + 1);
-        let mut placed_as: Vec<Option<NodeId>> = vec![None; slots.max(ROOT_RECORD as usize + 1)];
+        let mut placed_as: Vec<Option<NodeId>> = vec![None; max_slot];
         placed_as[ROOT_RECORD as usize] = Some(NodeId::ROOT);
 
         let mut queue = VecDeque::from([ROOT_RECORD]);
@@ -228,12 +243,15 @@ impl Catalog {
             let Some(range) = ranges.get(&parent_record) else {
                 continue;
             };
-            for &(_, number, entry) in &pairs[range.clone()] {
+            for &(_, number, index) in &pairs[range.clone()] {
                 let slot = number as usize;
                 if slot >= placed_as.len() || placed_as[slot].is_some() {
                     continue;
                 }
-                let broken = self.is_unresolved(entry);
+                let Some(entry) = entries[index as usize].take() else {
+                    continue;
+                };
+                let broken = unresolved_entry(&seen, &entry);
                 if broken {
                     unresolved += 1;
                 }
@@ -243,17 +261,18 @@ impl Catalog {
                     let data = entry.data.unwrap_or_default();
                     (EntryKind::File, data.logical, Some(data.allocated))
                 };
+                let metadata = entry.metadata();
                 let node = tree.add_child(
                     parent_node,
                     NewEntry {
-                        name: OsString::from(&entry.name),
+                        name: OsString::from(entry.name),
                         kind,
                         logical_size: logical,
                         physical_size: allocated,
                         identity: None,
                         hardlink_duplicate: false,
                         unreadable: broken,
-                        metadata: entry.metadata(),
+                        metadata,
                     },
                 )?;
                 placed_as[slot] = Some(node);
@@ -265,32 +284,27 @@ impl Catalog {
         }
 
         tree.roll_up();
-        let candidates = self
-            .entries
-            .iter()
-            .filter(|(number, entry)| **number != ROOT_RECORD && entry.rank != NO_NAME)
-            .count() as u64;
         Ok((
             tree,
             BuildStats {
                 placed,
                 orphans: candidates - placed,
                 unresolved,
-                unverified_lists: self.unverified_lists,
+                unverified_lists,
             },
         ))
     }
+}
 
-    /// An entry is unresolved when a listed extension record never arrived, or when a
-    /// file has no VCN 0 `$DATA` piece, so its size is unknown.
-    fn is_unresolved(&self, entry: &CatalogEntry) -> bool {
-        let size_unknown = !entry.is_dir && !entry.sized;
-        let missing_piece = entry
-            .listed
-            .as_ref()
-            .is_some_and(|segments| segments.iter().any(|segment| !self.seen.contains(*segment)));
-        size_unknown || missing_piece
-    }
+/// An entry is unresolved when a listed extension record never arrived, or when a
+/// file has no VCN 0 `$DATA` piece, so its size is unknown.
+fn unresolved_entry(seen: &SeenBits, entry: &CatalogEntry) -> bool {
+    let size_unknown = !entry.is_dir && !entry.sized;
+    let missing_piece = entry
+        .listed
+        .as_ref()
+        .is_some_and(|segments| segments.iter().any(|segment| !seen.contains(*segment)));
+    size_unknown || missing_piece
 }
 
 /// Win32 and combined names first, then POSIX, then DOS 8.3 as a last resort.

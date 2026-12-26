@@ -5,7 +5,7 @@
 use std::{
     cmp::min,
     io::{Read, Seek, SeekFrom},
-    sync::{Mutex, mpsc},
+    sync::mpsc,
     thread,
 };
 
@@ -91,8 +91,15 @@ where
     let workers = thread::available_parallelism()
         .map_or(4, |cores| cores.get())
         .clamp(2, 16);
-    let (work_tx, work_rx) = mpsc::sync_channel::<Chunk>(workers * 2);
-    let work_rx = Mutex::new(work_rx);
+    // One queue per worker instead of one shared receiver behind a mutex: the reader hands
+    // each chunk to whichever worker has room, so parsing threads do not serialize on a lock.
+    let mut work_tx: Vec<mpsc::SyncSender<Chunk>> = Vec::with_capacity(workers);
+    let mut work_rx: Vec<mpsc::Receiver<Chunk>> = Vec::with_capacity(workers);
+    for _ in 0..workers {
+        let (tx, rx) = mpsc::sync_channel::<Chunk>(2);
+        work_tx.push(tx);
+        work_rx.push(rx);
+    }
     let (done_tx, done_rx) = mpsc::channel::<Parsed>();
     // Parsed chunk buffers go back to the reader, so a full MFT read does not allocate
     // and zero ten gigabytes of buffer one chunk at a time.
@@ -104,6 +111,7 @@ where
             let mut number: u64 = 0;
             let mut sparse_skipped: u64 = 0;
             let mut spare: Vec<Vec<u8>> = Vec::new();
+            let mut next_worker = 0usize;
             for run in runs {
                 let run_bytes = run.clusters * boot.cluster_size;
                 let mut done: u64 = 0;
@@ -131,14 +139,12 @@ where
                             };
                             source.seek(SeekFrom::Start(lcn * boot.cluster_size + done))?;
                             source.read_exact(&mut bytes)?;
-                            if work_tx
-                                .send(Chunk {
-                                    first: number,
-                                    records: count as usize,
-                                    bytes,
-                                })
-                                .is_err()
-                            {
+                            let chunk = Chunk {
+                                first: number,
+                                records: count as usize,
+                                bytes,
+                            };
+                            if !send_chunk(&work_tx, &mut next_worker, chunk) {
                                 break;
                             }
                         }
@@ -151,11 +157,10 @@ where
             Ok(sparse_skipped)
         });
 
-        for _ in 0..workers {
+        for rx in work_rx {
             let done = done_tx.clone();
             let recycle = recycle_tx.clone();
-            let work = &work_rx;
-            scope.spawn(move || worker(work, done, recycle, sector, record_size));
+            scope.spawn(move || worker(rx, done, recycle, sector, record_size));
         }
         drop(done_tx);
         drop(recycle_tx);
@@ -177,20 +182,40 @@ where
     })
 }
 
+/// Hands a chunk to the first worker with room, waiting only when every queue is full.
+fn send_chunk(work: &[mpsc::SyncSender<Chunk>], next: &mut usize, mut chunk: Chunk) -> bool {
+    let count = work.len();
+    for offset in 0..count {
+        let index = (*next + offset) % count;
+        match work[index].try_send(chunk) {
+            Ok(()) => {
+                *next = (index + 1) % count;
+                return true;
+            }
+            Err(mpsc::TrySendError::Full(unsent)) => chunk = unsent,
+            Err(mpsc::TrySendError::Disconnected(_)) => return false,
+        }
+    }
+    // Every worker is busy: wait on the next one in rotation.
+    let index = *next;
+    match work[index].send(chunk) {
+        Ok(()) => {
+            *next = (index + 1) % count;
+            true
+        }
+        Err(_) => false,
+    }
+}
+
 /// Parses chunks until the reader closes the queue. Only in-use records are sent back.
 fn worker(
-    work: &Mutex<mpsc::Receiver<Chunk>>,
+    work: mpsc::Receiver<Chunk>,
     done: mpsc::Sender<Parsed>,
     recycle: mpsc::Sender<Vec<u8>>,
     sector: usize,
     record_size: usize,
 ) {
-    loop {
-        let chunk = match work.lock() {
-            Ok(queue) => queue.recv(),
-            Err(_) => break,
-        };
-        let Ok(chunk) = chunk else { break };
+    while let Ok(chunk) = work.recv() {
         let Chunk {
             first,
             records,
