@@ -4,7 +4,7 @@
 
 use std::{collections::VecDeque, ffi::OsString, ops::Range, sync::Mutex};
 
-use timberstat_filesystem::{EntryKind, FileTree, Metadata, NewEntry, NodeId};
+use timberstat_filesystem::{EntryKind, FileIdentity, FileTree, Metadata, NewEntry, NodeId};
 
 use crate::{
     AttributeList, DataInfo, NtfsError, Record,
@@ -20,6 +20,8 @@ pub struct CatalogEntry {
     /// Directory record that holds the chosen name.
     pub parent: u64,
     pub name: String,
+    /// Sequence number of the base MFT record; forms the file reference with the key.
+    sequence: u16,
     rank: u8,
     /// Other directories that also hold a name for this file (hard links).
     /// Boxed in `Option` because almost no file has a second directory.
@@ -137,6 +139,7 @@ impl Shard {
         let entry = self.entries.entry(key).or_insert_with(|| CatalogEntry {
             parent: 0,
             name: String::new(),
+            sequence: 0,
             rank: NO_NAME,
             links: None,
             is_dir: false,
@@ -171,6 +174,7 @@ impl Shard {
             entry.sized = true;
         }
         if record.base == 0 {
+            entry.sequence = record.sequence;
             match record.attribute_list {
                 AttributeList::Absent => {}
                 AttributeList::NonResident => self.unverified_lists += 1,
@@ -263,6 +267,17 @@ impl Catalog {
     /// Consumes the catalog: each entry's name moves into its tree node instead of being
     /// cloned, which saves one allocation and copy per file on a ten-million-entry volume.
     pub fn into_tree(self, volume_name: &str) -> Result<(FileTree, BuildStats), NtfsError> {
+        self.into_tree_with_serial(volume_name, 0)
+    }
+
+    /// Like [`into_tree`](Self::into_tree), and tags every file with its NTFS file
+    /// reference (record number and sequence) under `volume_serial`, so a later USN
+    /// journal read can match changes to nodes. Pass 0 to leave identities unset.
+    pub fn into_tree_with_serial(
+        self,
+        volume_name: &str,
+        volume_serial: u64,
+    ) -> Result<(FileTree, BuildStats), NtfsError> {
         let shards: Vec<Shard> = match self.shards {
             Some(shards) => shards
                 .into_iter()
@@ -364,6 +379,10 @@ impl Catalog {
                     (EntryKind::File, data.logical, Some(data.allocated))
                 };
                 let metadata = entry.metadata();
+                let identity = (volume_serial != 0).then(|| FileIdentity {
+                    volume: volume_serial,
+                    file_id: (u64::from(entry.sequence) << 48) | number,
+                });
                 let node = tree.add_child(
                     parent_node,
                     NewEntry {
@@ -371,7 +390,7 @@ impl Catalog {
                         kind,
                         logical_size: logical,
                         physical_size: allocated,
-                        identity: None,
+                        identity,
                         hardlink_duplicate: false,
                         unreadable: broken,
                         metadata,
@@ -627,6 +646,23 @@ mod tests {
         }
         out.sort();
         out
+    }
+
+    #[test]
+    fn identities_carry_the_mft_file_reference_and_volume_serial() {
+        let mut record = file_record("tagged.txt", sized(10), 0);
+        record.sequence = 9;
+        let mut catalog = Catalog::new();
+        catalog.insert(14, record);
+        let (tree, _) = catalog.into_tree_with_serial("C:", 77).unwrap();
+        let child = tree.children(NodeId::ROOT).next().unwrap();
+        assert_eq!(
+            tree.node(child).unwrap().identity(),
+            Some(FileIdentity {
+                volume: 77,
+                file_id: (9u64 << 48) | 14,
+            })
+        );
     }
 
     #[test]

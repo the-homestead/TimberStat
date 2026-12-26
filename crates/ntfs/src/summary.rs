@@ -67,7 +67,7 @@ pub fn summarize_volume_with_progress<P: FnMut(SummaryProgress)>(
 
     progress(SummaryProgress::Building);
     let letter = volume.chars().rev().nth(1).unwrap_or('?');
-    let (tree, build) = catalog.into_tree(&format!("{letter}:"))?;
+    let (tree, build) = catalog.into_tree_with_serial(&format!("{letter}:"), boot.volume_serial)?;
     let totals = tree
         .node(NodeId::ROOT)
         .ok_or(NtfsError::Corrupt("empty tree"))?

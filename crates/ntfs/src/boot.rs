@@ -9,6 +9,8 @@ pub struct BootSector {
     /// First cluster of the MFT's first record.
     pub mft_lcn: u64,
     pub record_size: u64,
+    /// Volume serial number; the same value Windows puts in file identities.
+    pub volume_serial: u64,
 }
 
 pub fn parse_boot_sector(sector: &[u8]) -> Result<BootSector, NtfsError> {
@@ -27,6 +29,7 @@ pub fn parse_boot_sector(sector: &[u8]) -> Result<BootSector, NtfsError> {
     let cluster_size = bytes_per_sector * sectors_per_cluster;
 
     let mft_lcn = bytes::u64_at(sector, 0x30, "MFT location")?;
+    let volume_serial = bytes::u64_at(sector, 0x48, "volume serial")?;
 
     // Positive values count clusters; negative values are a power-of-two exponent.
     let raw = bytes::u8_at(sector, 0x40, "record size")? as i8;
@@ -46,6 +49,7 @@ pub fn parse_boot_sector(sector: &[u8]) -> Result<BootSector, NtfsError> {
         cluster_size,
         mft_lcn,
         record_size,
+        volume_serial,
     })
 }
 
@@ -60,6 +64,7 @@ mod tests {
         sector[0x0D] = spc;
         sector[0x30..0x38].copy_from_slice(&786_432u64.to_le_bytes());
         sector[0x40] = raw_record as u8;
+        sector[0x48..0x50].copy_from_slice(&0x1234_5678_9abc_def0u64.to_le_bytes());
         sector
     }
 
@@ -69,6 +74,7 @@ mod tests {
         assert_eq!(parsed.cluster_size, 4096);
         assert_eq!(parsed.record_size, 1024);
         assert_eq!(parsed.mft_lcn, 786_432);
+        assert_eq!(parsed.volume_serial, 0x1234_5678_9abc_def0);
     }
 
     #[test]
