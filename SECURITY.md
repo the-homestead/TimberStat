@@ -13,8 +13,9 @@ there are no backports.
 
 Do not open a public issue for a security problem.
 
-Report privately through GitHub private vulnerability reporting on
-`the-homestead/TimberStat` (Security tab, "Report a vulnerability").
+Report privately through GitHub private vulnerability reporting:
+<https://github.com/the-homestead/TimberStat/security/advisories/new>
+(or the repository's Security tab, "Report a vulnerability").
 
 Include:
 
@@ -120,6 +121,8 @@ describe what that means for each feature.
   Check one with `gh attestation verify <file> --repo the-homestead/TimberStat`.
 - Workflow actions are pinned to commit hashes. Only the job that publishes a release can write to the
   repository.
+- The parsers for NTFS records, saved folder trees and archive listings are fuzzed (`fuzz/`,
+  `.github/workflows/fuzz.yml`).
 
 ## Known limitations
 
