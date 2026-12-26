@@ -9,7 +9,7 @@ PackageName: TimberStat
 PackageUrl: https://github.com/the-homestead/TimberStat
 License: GPL-3.0-only
 LicenseUrl: https://github.com/the-homestead/TimberStat/blob/v0.5.2/LICENSE
-Copyright: Copyright (C) 2026 Homestead Systems
+Copyright: Copyright (C) 2026 ItzDabbzz (Homestead Systems)
 ShortDescription: Disk usage analyzer and file manager
 Description: Scans a drive and shows what fills it as a folder tree, treemap, sunburst and pie chart. Finds duplicate files, and deletes, moves, copies or renames right from the results.
 Moniker: timberstat
