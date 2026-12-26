@@ -26,7 +26,7 @@ fn recycle_worker_result_drives_memory_update_without_a_rescan() {
             &mut |_| {},
         )
         .unwrap();
-    let mut tree = output.tree;
+    let mut tree = Arc::new(output.tree);
     let doomed = tree
         .children(NodeId::ROOT)
         .find(|id| {
@@ -46,7 +46,7 @@ fn recycle_worker_result_drives_memory_update_without_a_rescan() {
     assert_eq!(control.done(), control.total());
     assert!(!temp.path().join("doomed").exists());
     assert!(temp.path().join("keep.txt").exists());
-    assert_eq!(apply_delete(&mut tree, &report), 2);
+    assert_eq!(apply_delete(Arc::make_mut(&mut tree), &report), 2);
     assert!(!tree.is_attached(doomed));
     assert!(tree.is_attached(NodeId::ROOT));
     assert_eq!(view_model::result_headline(&report), report.summary());

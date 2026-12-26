@@ -71,7 +71,8 @@ pub fn execute_delete_with(
     recycle: &dyn Fn(&Path) -> Result<(), trash::Error>,
 ) -> DeleteReport {
     let ConfirmedDelete { mode, plan } = confirmed;
-    let items = plan.items();
+    let (items, groups) = plan.expand();
+    let items = items.as_slice();
     let mut report = DeleteReport {
         mode: Some(mode),
         total_entries: items.len() as u64,
@@ -80,7 +81,7 @@ pub fn execute_delete_with(
     control.set_total(items.len() as u64);
     match mode {
         DeleteMode::RecycleBin => {
-            for group in plan.groups() {
+            for group in &groups {
                 let entries = &items[group.clone()];
                 let Some(root) = entries.last() else {
                     continue;
