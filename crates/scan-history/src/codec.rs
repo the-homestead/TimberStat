@@ -15,7 +15,9 @@ use std::{
 };
 
 use blake3::Hasher;
-use timberstat_filesystem::{EntryKind, FileIdentity, FileTree, ScanMethod, ScanProvenance};
+use timberstat_filesystem::{
+    EntryKind, FileIdentity, FileTree, Metadata, NewEntry, ScanMethod, ScanProvenance,
+};
 
 use crate::error::Error;
 use crate::record::{Scan, ScanEntry};
@@ -441,7 +443,7 @@ pub fn decode_summary(path: &Path) -> Result<(ScanProvenance, u32), Error> {
     Ok((decode_provenance(&provenance)?, header.schema_version))
 }
 
-pub fn decode_file(path: &Path) -> Result<RawScan, Error> {
+fn read_scan_file(path: &Path) -> Result<Vec<u8>, Error> {
     let mut file = File::open(path).map_err(|source| Error::Io {
         operation: "open scan file",
         path: path.to_path_buf(),
@@ -453,7 +455,11 @@ pub fn decode_file(path: &Path) -> Result<RawScan, Error> {
         path: path.to_path_buf(),
         source,
     })?;
+    Ok(buffer)
+}
 
+pub fn decode_file(path: &Path) -> Result<RawScan, Error> {
+    let buffer = read_scan_file(path)?;
     let Some(header) = buffer.first_chunk::<HEADER_SIZE>() else {
         return Err(corrupt_file(path, "invalid header"));
     };
@@ -475,6 +481,99 @@ pub fn decode_file(path: &Path) -> Result<RawScan, Error> {
         entries: decode_entries(header.schema_version, body)?,
         schema_version: header.schema_version,
     })
+}
+
+/// Decodes a current-schema scan file straight into a tree: no intermediate `ScanEntry`
+/// list is kept, and each decoded name moves into its node.
+///
+/// An older schema returns [`Error::UnsupportedVersion`] so the caller can load and
+/// migrate it through [`to_scan`].
+pub fn decode_file_to_tree(path: &Path) -> Result<(FileTree, ScanProvenance), Error> {
+    let buffer = read_scan_file(path)?;
+    let Some(header) = buffer.first_chunk::<HEADER_SIZE>() else {
+        return Err(corrupt_file(path, "invalid header"));
+    };
+    let header = decode_header(header, path)?;
+    let content = &buffer[HEADER_SIZE..];
+    let truncated = || corrupt_file(path, "file truncated");
+    let provenance_bytes = take(content, 0, header.provenance_len).ok_or_else(truncated)?;
+    let body = take(content, header.provenance_len, header.body_len).ok_or_else(truncated)?;
+
+    let mut hasher = Hasher::new();
+    hasher.update(provenance_bytes);
+    hasher.update(body);
+    if hasher.finalize().as_bytes() != &header.checksum {
+        return Err(corrupt_file(path, "checksum mismatch"));
+    }
+    if header.schema_version != CURRENT_SCHEMA {
+        return Err(Error::UnsupportedVersion {
+            path: path.to_path_buf(),
+            found: header.schema_version,
+            supported: CURRENT_SCHEMA,
+        });
+    }
+
+    let provenance = decode_provenance(provenance_bytes)?;
+    let mut pos = 0usize;
+    let mut ids: Vec<timberstat_filesystem::NodeId> = Vec::new();
+    let mut tree: Option<FileTree> = None;
+    let mut index = 0usize;
+    while pos < body.len() {
+        let ScanEntry {
+            parent,
+            name,
+            kind,
+            logical_size,
+            physical_size,
+            identity,
+            hardlink_duplicate,
+            unreadable,
+            modified_unix_secs,
+            readonly,
+            windows_attributes,
+        } = decode_entry(body, &mut pos, header.schema_version)?;
+        let new_entry = NewEntry {
+            name,
+            kind,
+            logical_size,
+            physical_size,
+            identity,
+            hardlink_duplicate,
+            unreadable,
+            metadata: Metadata {
+                modified_unix_secs,
+                readonly,
+                unix_mode: None,
+                windows_attributes,
+            },
+        };
+        if let Some(built) = tree.as_mut() {
+            let parent_index = parent
+                .map(|parent| parent as usize)
+                .filter(|&parent| parent < index)
+                .ok_or_else(|| {
+                    corrupt_file(path, &format!("scan entry {index} has no valid parent"))
+                })?;
+            let parent_id = ids[parent_index];
+            let id = built
+                .add_child(parent_id, new_entry)
+                .map_err(|error| corrupt_file(path, &format!("scan entry {index}: {error}")))?;
+            ids.push(id);
+        } else {
+            if parent.is_some() {
+                return Err(corrupt_file(path, "scan root entry has a parent"));
+            }
+            let built = FileTree::with_root(new_entry);
+            ids.push(built.root());
+            tree = Some(built);
+        }
+        index += 1;
+    }
+    let Some(mut tree) = tree else {
+        return Err(corrupt_file(path, "scan has no root entry"));
+    };
+    tree.roll_up();
+    Ok((tree, provenance))
 }
 
 fn decode_entries(schema_version: u32, bytes: &[u8]) -> Result<Vec<ScanEntry>, Error> {
@@ -555,6 +654,47 @@ mod tests {
             decode_summary(&path).unwrap(),
             (raw.provenance, CURRENT_SCHEMA)
         );
+    }
+
+    #[test]
+    fn tree_reader_loads_current_schema_and_defers_older_ones() {
+        let provenance = ScanProvenance {
+            method: ScanMethod::GenericTraversal,
+            timestamp_unix_secs: 9,
+            root: PathBuf::from("root"),
+        };
+        let entry = |name: &str, kind: EntryKind| NewEntry {
+            name: OsString::from(name),
+            kind,
+            logical_size: 5,
+            physical_size: Some(8),
+            identity: None,
+            hardlink_duplicate: false,
+            unreadable: false,
+            metadata: Metadata::default(),
+        };
+        let mut tree = FileTree::with_root(entry("root", EntryKind::Directory));
+        tree.add_child(tree.root(), entry("child.txt", EntryKind::File))
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("scan");
+        let bytes = encode_tree(&provenance, CURRENT_SCHEMA, &tree).unwrap();
+        std::fs::write(&path, bytes).unwrap();
+
+        let (loaded, loaded_provenance) = decode_file_to_tree(&path).unwrap();
+        assert_eq!(loaded_provenance, provenance);
+        assert_eq!(loaded.len(), 2);
+        let root = loaded.root();
+        let child = loaded.children(root).next().unwrap();
+        assert_eq!(loaded.node(child).unwrap().name(), OsStr::new("child.txt"));
+
+        let mut old = raw_with(&[EntryKind::Directory]);
+        old.schema_version = CURRENT_SCHEMA - 1;
+        std::fs::write(&path, encode(&old).unwrap()).unwrap();
+        assert!(matches!(
+            decode_file_to_tree(&path),
+            Err(Error::UnsupportedVersion { .. })
+        ));
     }
 
     #[test]

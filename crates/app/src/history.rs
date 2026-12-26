@@ -70,13 +70,11 @@ pub fn list_scans(dir: &Path) -> Result<Vec<SavedScan>, String> {
         .map_err(|error| error.to_string())
 }
 
-/// Loads one saved scan and rebuilds its tree.
+/// Loads one saved scan straight into its tree.
 pub fn open_scan(dir: &Path, id: &str) -> Result<(FileTree, ScanProvenance), String> {
-    let scan = ScanStore::new(dir)
-        .load(id)
-        .map_err(|error| error.to_string())?;
-    let tree = scan.to_tree().map_err(|error| error.to_string())?;
-    Ok((tree, scan.provenance))
+    ScanStore::new(dir)
+        .load_tree(id)
+        .map_err(|error| error.to_string())
 }
 
 /// The result-panel summary of a tree, computed the same way a live scan's is.
