@@ -167,7 +167,24 @@ fn excluded(dir: Option<&Path>, name: &OsStr, is_file: bool, options: &ScanOptio
     (dir.is_some_and(|dir| {
         !options.exclude.is_empty() && is_excluded(&dir.join(name), &options.exclude)
     })) || is_skipped_name(name, &options.skip_names)
-        || (is_file && is_excluded_extension(name, &options.exclude_extensions))
+        || (is_file && extension_excluded(name, &options.exclude_extensions))
+}
+
+/// Like [`is_excluded_extension`], for extension lists already normalized by
+/// `ScanOptions::normalized`: no leading dots and lowercase.
+fn extension_excluded(name: &OsStr, extensions: &[String]) -> bool {
+    if extensions.is_empty() {
+        return false;
+    }
+    let Some(ext) = Path::new(name).extension().and_then(|ext| ext.to_str()) else {
+        return false;
+    };
+    if ext.bytes().any(|byte| byte.is_ascii_uppercase()) {
+        let lower = ext.to_ascii_lowercase();
+        extensions.iter().any(|wanted| wanted == &lower)
+    } else {
+        extensions.iter().any(|wanted| wanted == ext)
+    }
 }
 
 #[cfg(windows)]

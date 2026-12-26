@@ -98,6 +98,18 @@ impl PauseToken {
 }
 
 impl ScanOptions {
+    /// Copy with file-extension exclusions stripped of leading dots and lowercased once,
+    /// so per-entry checks do not repeat that work for every file.
+    pub(crate) fn normalized(&self) -> Self {
+        let mut copy = self.clone();
+        copy.exclude_extensions = self
+            .exclude_extensions
+            .iter()
+            .map(|ext| ext.trim_start_matches('.').to_ascii_lowercase())
+            .collect();
+        copy
+    }
+
     /// Number of listing threads to use for this scan.
     ///
     /// Directory listing dominates the cost on large volumes and each call blocks
