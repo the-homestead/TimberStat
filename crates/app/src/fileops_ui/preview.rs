@@ -47,9 +47,15 @@ pub(super) fn body(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
         p,
     );
 
-    let mut paths = div().v_flex().gap_1().p_2();
+    // One line per path, scrolled sideways: wrapping broke long paths after the drive letter.
+    let mut paths = div().v_flex().items_start().gap_1().p_2();
     for path in &preview.paths_shown {
-        paths = paths.child(div().text_xs().child(path.display().to_string()));
+        paths = paths.child(
+            div()
+                .text_xs()
+                .whitespace_nowrap()
+                .child(path.display().to_string()),
+        );
     }
     if let Some(hidden) = view_model::hidden_paths_text(preview.paths_hidden) {
         paths = paths.child(
@@ -85,7 +91,7 @@ pub(super) fn body(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
                 .rounded(p.radius)
                 .border_1()
                 .border_color(p.border)
-                .child(div().size_full().overflow_y_scrollbar().child(paths)),
+                .child(div().size_full().overflow_scrollbar().child(paths)),
         )
         .child(
             div()
