@@ -4,7 +4,7 @@ use crate::error::Error;
 use crate::record::Scan;
 
 /// The schema version this binary writes and reads natively.
-pub const CURRENT_SCHEMA: u32 = 3;
+pub const CURRENT_SCHEMA: u32 = 4;
 /// The oldest schema version this binary can migrate in memory.
 pub const OLDEST_MIGRATABLE_SCHEMA: u32 = 1;
 
@@ -14,9 +14,10 @@ pub const OLDEST_MIGRATABLE_SCHEMA: u32 = 1;
 pub fn migrate(version: u32, scan: &mut Scan) -> Result<(), Error> {
     match version {
         CURRENT_SCHEMA => Ok(()),
-        // Schema 1 recorded no file identity and schema 2 no Windows attributes. The decoder
-        // leaves both `None` for those versions, so the only change is the version marker.
-        OLDEST_MIGRATABLE_SCHEMA..=2 => {
+        // Schema 1 recorded no file identity, schema 2 no Windows attributes, and schema 3
+        // no USN journal checkpoint. The decoder leaves those fields `None`, so the only
+        // change is the version marker.
+        OLDEST_MIGRATABLE_SCHEMA..=3 => {
             scan.schema_version = CURRENT_SCHEMA;
             Ok(())
         }
@@ -55,6 +56,7 @@ mod tests {
                 readonly: false,
                 windows_attributes: None,
             }],
+            journal: None,
             schema_version: 1,
         }
     }

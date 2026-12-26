@@ -23,12 +23,22 @@ pub struct ScanEntry {
     pub windows_attributes: Option<u32>,
 }
 
+/// Where a volume's USN change journal stood when its scan began. Changes logged from
+/// `next_usn` onward (same `journal_id`) can be applied to the saved tree.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JournalCheckpoint {
+    pub journal_id: u64,
+    pub next_usn: i64,
+}
+
 /// One persisted scan. Entries reference each other by index into [`Scan::entries`];
 /// a `None` parent means the entry is the scan root.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Scan {
     pub provenance: ScanProvenance,
     pub entries: Vec<ScanEntry>,
+    /// USN journal position at the start of the scan, when captured.
+    pub journal: Option<JournalCheckpoint>,
     pub(crate) schema_version: u32,
 }
 
@@ -37,8 +47,14 @@ impl Scan {
         Self {
             provenance,
             entries,
+            journal: None,
             schema_version: CURRENT_SCHEMA,
         }
+    }
+
+    /// Records the USN journal position this scan started from.
+    pub fn set_journal(&mut self, journal: Option<JournalCheckpoint>) {
+        self.journal = journal;
     }
 
     pub fn root_path(&self) -> &Path {

@@ -22,7 +22,7 @@ mod record;
 mod schema;
 mod store;
 
-pub use crate::record::{Scan, ScanEntry};
+pub use crate::record::{JournalCheckpoint, Scan, ScanEntry};
 pub use crate::schema::migrate;
 pub use crate::store::{Fault, ScanStore, ScanSummary};
 pub use timberstat_filesystem::{ScanMethod, ScanProvenance};
