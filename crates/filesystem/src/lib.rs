@@ -3,6 +3,7 @@
 //! The scanner fills this model once; every view (tree, treemap, search, exports)
 //! reads it. Nothing here depends on GPUI, on a platform API, or on the scanner.
 
+mod arena;
 mod node;
 mod provenance;
 #[cfg(test)]

@@ -1,6 +1,7 @@
 use std::{ffi::OsString, path::PathBuf};
 
 use crate::{
+    arena::NodeArena,
     node::{EntryKind, FileIdentity, Metadata, Node, NodeId, Totals},
     provenance::ScanProvenance,
 };
@@ -51,11 +52,11 @@ impl NewEntry {
 
 /// Arena-backed filesystem tree.
 ///
-/// Nodes live in one `Vec` and refer to each other by [`NodeId`], so a
-/// multi-million-entry tree needs no per-node heap allocation beyond its name.
+/// Nodes live in a chunked append-only arena and refer to each other by [`NodeId`],
+/// so a multi-million-entry tree needs no per-node heap allocation beyond its name.
 #[derive(Debug, Clone)]
 pub struct FileTree {
-    nodes: Vec<Node>,
+    nodes: NodeArena,
     rolled_up: bool,
     provenance: Option<ScanProvenance>,
 }
@@ -67,7 +68,7 @@ impl FileTree {
     pub fn with_root(root: NewEntry) -> Self {
         let node = make_node(None, root);
         Self {
-            nodes: vec![node],
+            nodes: NodeArena::new(node),
             rolled_up: false,
             provenance: None,
         }
@@ -113,13 +114,7 @@ impl FileTree {
 
         let id =
             NodeId::from_index(self.nodes.len()).ok_or(TreeError::Capacity(self.nodes.len()))?;
-
-        match parent_node.last_child {
-            Some(last) => self.nodes[last.index()].next_sibling = Some(id),
-            None => self.nodes[parent_index].first_child = Some(id),
-        }
-        self.nodes[parent_index].last_child = Some(id);
-
+        self.nodes.link_child(parent_index, id);
         self.nodes.push(make_node(Some(parent), entry));
         self.rolled_up = false;
         Ok(id)
@@ -230,7 +225,7 @@ impl FileTree {
         if self.rolled_up {
             return;
         }
-        for node in &mut self.nodes {
+        for node in self.nodes.iter_mut() {
             node.totals = Totals {
                 logical: node.logical_size,
                 physical: node.physical_size.unwrap_or(0),
