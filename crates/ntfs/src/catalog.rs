@@ -305,7 +305,6 @@ impl Catalog {
             }
         }
         let candidates = entries.len() as u64;
-        let mut entries: Vec<Option<CatalogEntry>> = entries.into_iter().map(Some).collect();
         pairs.sort_unstable_by_key(|a| (a.0, a.1));
         pairs.dedup_by(|a, b| a.0 == b.0 && a.1 == b.1);
 
@@ -353,10 +352,8 @@ impl Catalog {
                 if slot >= placed_as.len() || placed_as[slot].is_some() {
                     continue;
                 }
-                let Some(entry) = entries[index as usize].take() else {
-                    continue;
-                };
-                let broken = unresolved_entry(&seen, &entry);
+                let entry = &mut entries[index as usize];
+                let broken = unresolved_entry(&seen, entry);
                 if broken {
                     unresolved += 1;
                 }
@@ -370,7 +367,7 @@ impl Catalog {
                 let node = tree.add_child(
                     parent_node,
                     NewEntry {
-                        name: OsString::from(entry.name),
+                        name: OsString::from(std::mem::take(&mut entry.name)),
                         kind,
                         logical_size: logical,
                         physical_size: allocated,
