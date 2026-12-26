@@ -108,7 +108,11 @@ pub struct Listing {
 #[derive(Clone, Copy)]
 struct Location<'a> {
     dir: Option<&'a Path>,
+    /// Windows only: the parent handle and folder name open a child relative to its
+    /// parent instead of by path.
+    #[cfg_attr(not(windows), allow(dead_code))]
     name: Option<&'a OsStr>,
+    #[cfg_attr(not(windows), allow(dead_code))]
     parent: Option<&'a DirHandle>,
 }
 
