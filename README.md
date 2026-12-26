@@ -25,20 +25,24 @@ support in progress. Scan a drive, see what fills it as a folder tree, treemap, 
 pie chart, find duplicate files, and delete, move, copy or rename right from the results.
 Written in Rust with [GPUI](https://www.gpui.rs/) and [GPUI Kit](https://gpui-kit.com/).
 
+<a href="./assets/readme/overview-dark.webp">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/overview-dark.webp">
   <img src="./assets/readme/overview-light.webp" width="100%" alt="TimberStat after a scan: the folder tree on the left, a summary, and a treemap colored by what each file is.">
 </picture>
+</a>
 
 > **Early beta.** Windows is the main platform. Linux builds are best effort. Builds are not
 > code-signed, so Windows SmartScreen warns on first run: choose **More info**, then **Run anyway**.
 
 ## A quick look
 
+<a href="./assets/readme/folder-explorer-dark.webp">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/folder-explorer-dark.webp">
   <img src="./assets/readme/folder-explorer-light.webp" align="right" width="58%" alt="The Folder explorer workspace: folder tree, sunburst and icicle charts.">
 </picture>
+</a>
 
 ### Follow the space down
 
@@ -47,10 +51,12 @@ slice to open that folder.
 
 <br clear="both"><br>
 
+<a href="./assets/readme/file-types-dark.webp">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/file-types-dark.webp">
   <img src="./assets/readme/file-types-light.webp" align="left" width="58%" alt="The File types workspace with .mp4 selected: matching files stand out in the treemap and the rest is dimmed.">
 </picture>
+</a>
 
 ### See one file type at a time
 
@@ -58,10 +64,12 @@ Click a type, such as `.mp4`, and its files light up in the treemap while everyt
 
 <br clear="both"><br>
 
+<a href="./assets/readme/largest-files-dark.webp">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/largest-files-dark.webp">
   <img src="./assets/readme/largest-files-light.webp" align="right" width="58%" alt="The Largest files workspace: the biggest files with folder, date and share, beside a treemap.">
 </picture>
+</a>
 
 ### Go straight to the biggest files
 
@@ -70,10 +78,12 @@ find what you forgot about.
 
 <br clear="both"><br>
 
+<a href="./assets/readme/uninstall-dark.webp">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/uninstall-dark.webp">
   <img src="./assets/readme/uninstall-light.webp" align="left" width="58%" alt="The Uninstall programs window: a list sorted by size, and the selected program with its uninstall button.">
 </picture>
+</a>
 
 ### Uninstall programs properly
 
@@ -82,10 +92,12 @@ program's own uninstaller, then shows what it left behind so you choose what goe
 
 <br clear="both"><br>
 
+<a href="./assets/readme/workspaces-dark.webp">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="./assets/readme/workspaces-dark.webp">
   <img src="./assets/readme/workspaces-light.webp" align="right" width="58%" alt="The Workspaces window: a picture of each built-in layout, and three custom layouts below.">
 </picture>
+</a>
 
 ### Make the workspace yours
 
@@ -99,10 +111,10 @@ built-in workspaces and save as many layouts of your own as you like.
 Twenty themes, most with a light and a dark version, plus accent colors and a high-contrast mode.
 
 <p align="center">
-  <img src="./assets/readme/overview-dark.webp" width="49%" alt="TimberStat in the dark Neutral theme, the default.">
-  <img src="./assets/readme/overview-light.webp" width="49%" alt="TimberStat in the light Neutral theme.">
-  <img src="./assets/readme/theme-gruvbox-light.webp" width="49%" alt="TimberStat in the light Gruvbox theme.">
-  <img src="./assets/readme/theme-gruvbox-dark.webp" width="49%" alt="TimberStat in the dark Gruvbox theme.">
+  <a href="./assets/readme/overview-dark.webp"><img src="./assets/readme/overview-dark.webp" width="49%" alt="TimberStat in the dark Neutral theme, the default."></a>
+  <a href="./assets/readme/overview-light.webp"><img src="./assets/readme/overview-light.webp" width="49%" alt="TimberStat in the light Neutral theme."></a>
+  <a href="./assets/readme/theme-gruvbox-light.webp"><img src="./assets/readme/theme-gruvbox-light.webp" width="49%" alt="TimberStat in the light Gruvbox theme."></a>
+  <a href="./assets/readme/theme-gruvbox-dark.webp"><img src="./assets/readme/theme-gruvbox-dark.webp" width="49%" alt="TimberStat in the dark Gruvbox theme."></a>
 </p>
 
 ## Download
