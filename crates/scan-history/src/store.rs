@@ -97,6 +97,25 @@ impl ScanStore {
         Ok(path)
     }
 
+    /// Loads a saved scan straight into a tree when it uses the current schema; older
+    /// schemas load and migrate through [`load`] first.
+    pub fn load_tree(&self, id: &str) -> Result<(FileTree, ScanProvenance), Error> {
+        let path = self.scan_path(id);
+        match codec::decode_file_to_tree(&path) {
+            Ok(loaded) => Ok(loaded),
+            Err(Error::UnsupportedVersion { .. }) => {
+                let scan = self.load(id)?;
+                let provenance = scan.provenance.clone();
+                let tree = scan.to_tree().map_err(|error| Error::Invalid {
+                    path,
+                    reason: error.to_string(),
+                })?;
+                Ok((tree, provenance))
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     pub fn load(&self, id: &str) -> Result<Scan, Error> {
         let path = self.scan_path(id);
         let raw = codec::decode_file(&path)?;
