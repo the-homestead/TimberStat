@@ -4,7 +4,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use timberstat_filesystem::ScanProvenance;
+use timberstat_filesystem::{FileTree, ScanProvenance};
 
 use crate::codec;
 use crate::error::Error;
@@ -47,7 +47,27 @@ impl ScanStore {
     }
 
     pub(crate) fn save_with(&self, scan: &Scan, fault: Fault) -> Result<PathBuf, Error> {
-        let id = scan_id(&scan.provenance);
+        let file_bytes = codec::encode_scan(scan)?;
+        self.write_scan_bytes(&scan.provenance, &file_bytes, fault)
+    }
+
+    /// Saves a live tree straight to a scan file, without building a `Scan` entry list first.
+    pub fn save_tree(
+        &self,
+        provenance: &ScanProvenance,
+        tree: &FileTree,
+    ) -> Result<PathBuf, Error> {
+        let file_bytes = codec::encode_tree(provenance, crate::schema::CURRENT_SCHEMA, tree)?;
+        self.write_scan_bytes(provenance, &file_bytes, Fault::None)
+    }
+
+    fn write_scan_bytes(
+        &self,
+        provenance: &ScanProvenance,
+        file_bytes: &[u8],
+        fault: Fault,
+    ) -> Result<PathBuf, Error> {
+        let id = scan_id(provenance);
         let path = self.scan_path(&id);
         if path.try_exists().map_err(|source| Error::Io {
             operation: "inspect scan file",
@@ -57,9 +77,8 @@ impl ScanStore {
             // Refuse to overwrite an unreadable or unsupported-version scan.
             self.load(&id)?;
         }
-        let file_bytes = codec::encode(&codec::raw_from_scan(scan))?;
         let temporary = self.dir.join(format!("{id}{SCAN_FILE_EXTENSION}.tmp"));
-        if let Err(source) = write_temporary(&temporary, &file_bytes, fault) {
+        if let Err(source) = write_temporary(&temporary, file_bytes, fault) {
             let _ = fs::remove_file(&temporary);
             return Err(Error::Io {
                 operation: "replace scan file",

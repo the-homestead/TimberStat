@@ -9,7 +9,7 @@ use std::{
 
 use timberstat_filesystem::FileTree;
 use timberstat_scan_history::{
-    Scan, ScanMethod as HistoryMethod, ScanProvenance, ScanStore, ScanSummary as SavedScan,
+    ScanMethod as HistoryMethod, ScanProvenance, ScanStore, ScanSummary as SavedScan,
 };
 use timberstat_scanner::ScanMethod as ScannerMethod;
 
@@ -54,9 +54,8 @@ pub fn new_provenance(method: HistoryMethod, root: &Path) -> ScanProvenance {
 pub fn save_scan(dir: &Path, tree: &FileTree, provenance: &ScanProvenance) -> Result<(), String> {
     fs::create_dir_all(dir)
         .map_err(|error| format!("could not create {}: {error}", dir.display()))?;
-    let scan = Scan::from_tree(provenance.clone(), tree).map_err(|error| error.to_string())?;
     ScanStore::new(dir)
-        .save(&scan)
+        .save_tree(provenance, tree)
         .map(|_| ())
         .map_err(|error| error.to_string())
 }

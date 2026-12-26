@@ -212,9 +212,8 @@ impl Shell {
                 timestamp_unix_secs: timestamp,
                 root,
             };
-            let scan = Scan::from_tree(provenance, &files).map_err(|error| error.to_string())?;
             ScanStore::new(&dir)
-                .save(&scan)
+                .save_tree(&provenance, &files)
                 .map(|_| ())
                 .map_err(|error| error.to_string())
         });

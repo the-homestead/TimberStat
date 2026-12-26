@@ -8,14 +8,14 @@
 //! and timestamps use zigzag-encoded i64 varints with an explicit presence flag.
 
 use std::{
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     fs::File,
     io::Read,
     path::{Path, PathBuf},
 };
 
 use blake3::Hasher;
-use timberstat_filesystem::{EntryKind, ScanMethod, ScanProvenance};
+use timberstat_filesystem::{EntryKind, FileIdentity, FileTree, ScanMethod, ScanProvenance};
 
 use crate::error::Error;
 use crate::record::{Scan, ScanEntry};
@@ -32,14 +32,6 @@ pub struct RawScan {
     pub provenance: ScanProvenance,
     pub entries: Vec<ScanEntry>,
     pub schema_version: u32,
-}
-
-pub fn raw_from_scan(scan: &Scan) -> RawScan {
-    RawScan {
-        provenance: scan.provenance.clone(),
-        entries: scan.entries.clone(),
-        schema_version: scan.schema_version,
-    }
 }
 
 fn put_uvarint(mut n: u64, out: &mut Vec<u8>) {
@@ -132,29 +124,62 @@ fn decode_provenance(bytes: &[u8]) -> Result<ScanProvenance, Error> {
     })
 }
 
-fn encode_entry(entry: &ScanEntry, version: u32) -> Vec<u8> {
-    let mut out = Vec::new();
+/// Borrowed view of one entry's fields, so a scan file can be written straight from a
+/// persisted [`ScanEntry`] or from a live tree node without building a second entry list.
+struct EntryFields<'a> {
+    parent: Option<u32>,
+    name: &'a OsStr,
+    kind: EntryKind,
+    logical_size: u64,
+    physical_size: Option<u64>,
+    modified_unix_secs: Option<i64>,
+    readonly: bool,
+    hardlink_duplicate: bool,
+    unreadable: bool,
+    identity: Option<FileIdentity>,
+    windows_attributes: Option<u32>,
+}
+
+impl EntryFields<'_> {
+    fn from_scan(entry: &ScanEntry) -> EntryFields<'_> {
+        EntryFields {
+            parent: entry.parent,
+            name: &entry.name,
+            kind: entry.kind,
+            logical_size: entry.logical_size,
+            physical_size: entry.physical_size,
+            modified_unix_secs: entry.modified_unix_secs,
+            readonly: entry.readonly,
+            hardlink_duplicate: entry.hardlink_duplicate,
+            unreadable: entry.unreadable,
+            identity: entry.identity,
+            windows_attributes: entry.windows_attributes,
+        }
+    }
+}
+
+fn push_entry(out: &mut Vec<u8>, version: u32, entry: &EntryFields<'_>) {
     put_uvarint(
-        entry.parent.map(|p| p as u64).unwrap_or(PARENT_NONE as u64),
-        &mut out,
+        entry.parent.map(u64::from).unwrap_or(PARENT_NONE as u64),
+        out,
     );
     let encoded = entry.name.as_encoded_bytes();
-    put_uvarint(encoded.len() as u64, &mut out);
+    put_uvarint(encoded.len() as u64, out);
     out.extend_from_slice(encoded);
     out.push(kind_code(&entry.kind));
-    put_uvarint(entry.logical_size, &mut out);
+    put_uvarint(entry.logical_size, out);
     if version >= 3 {
-        put_optional_uvarint(entry.physical_size, &mut out);
+        put_optional_uvarint(entry.physical_size, out);
     } else {
-        put_uvarint(entry.physical_size.unwrap_or(0), &mut out);
+        put_uvarint(entry.physical_size.unwrap_or(0), out);
     }
     // Presence flag first, then the value: the decoder reads them in this order.
     match entry.modified_unix_secs {
         Some(timestamp) => {
-            put_uvarint(1, &mut out);
-            put_zigzag(timestamp, &mut out);
+            put_uvarint(1, out);
+            put_zigzag(timestamp, out);
         }
-        None => put_uvarint(0, &mut out),
+        None => put_uvarint(0, out),
     }
     out.push(
         entry.readonly as u8
@@ -163,17 +188,15 @@ fn encode_entry(entry: &ScanEntry, version: u32) -> Vec<u8> {
     );
     if version >= 2 {
         let has_identity = entry.identity.is_some();
-        put_uvarint(if has_identity { 1 } else { 0 }, &mut out);
-        if has_identity {
-            let identity = entry.identity.unwrap();
-            put_uvarint(identity.volume, &mut out);
-            put_uvarint(identity.file_id, &mut out);
+        put_uvarint(if has_identity { 1 } else { 0 }, out);
+        if let Some(identity) = entry.identity {
+            put_uvarint(identity.volume, out);
+            put_uvarint(identity.file_id, out);
         }
     }
     if version >= 3 {
-        put_optional_uvarint(entry.windows_attributes.map(u64::from), &mut out);
+        put_optional_uvarint(entry.windows_attributes.map(u64::from), out);
     }
-    out
 }
 
 /// Presence flag (0 or 1), then the value when present.
@@ -258,25 +281,91 @@ fn decode_entry(bytes: &[u8], pos: &mut usize, version: u32) -> Result<ScanEntry
     Ok(entry)
 }
 
-pub fn encode(raw: &RawScan) -> Result<Vec<u8>, Error> {
-    let provenance_bytes = encode_provenance(&raw.provenance);
-    let mut body = Vec::new();
-    for entry in &raw.entries {
-        body.extend_from_slice(&encode_entry(entry, raw.schema_version));
-    }
+/// Header, provenance and body in one allocation; the checksum covers provenance + body.
+fn assemble(provenance: &ScanProvenance, schema_version: u32, body: Vec<u8>) -> Vec<u8> {
+    let provenance_bytes = encode_provenance(provenance);
     let mut hasher = Hasher::new();
     hasher.update(&provenance_bytes);
     hasher.update(&body);
-    let checksum = hasher.finalize().as_bytes().to_vec();
-    let mut file_bytes = Vec::new();
-    file_bytes.extend_from_slice(&MAGIC);
-    file_bytes.extend_from_slice(&u32::to_le_bytes(raw.schema_version));
-    file_bytes.extend_from_slice(&(provenance_bytes.len() as u32).to_le_bytes());
-    file_bytes.extend_from_slice(&(body.len() as u64).to_le_bytes());
-    file_bytes.extend_from_slice(&checksum);
-    file_bytes.extend_from_slice(&provenance_bytes);
-    file_bytes.extend_from_slice(&body);
-    Ok(file_bytes)
+    let checksum = hasher.finalize();
+
+    let mut out = Vec::with_capacity(HEADER_SIZE + provenance_bytes.len() + body.len());
+    out.extend_from_slice(&[0u8; HEADER_SIZE]);
+    out.extend_from_slice(&provenance_bytes);
+    out.extend_from_slice(&body);
+    out[..8].copy_from_slice(&MAGIC);
+    out[8..12].copy_from_slice(&schema_version.to_le_bytes());
+    out[12..16].copy_from_slice(&(provenance_bytes.len() as u32).to_le_bytes());
+    out[16..24].copy_from_slice(&(body.len() as u64).to_le_bytes());
+    out[24..56].copy_from_slice(checksum.as_bytes());
+    out
+}
+
+#[cfg(test)]
+pub fn encode(raw: &RawScan) -> Result<Vec<u8>, Error> {
+    let mut body = Vec::with_capacity(raw.entries.len() * 48);
+    for entry in &raw.entries {
+        push_entry(
+            &mut body,
+            raw.schema_version,
+            &EntryFields::from_scan(entry),
+        );
+    }
+    Ok(assemble(&raw.provenance, raw.schema_version, body))
+}
+
+/// Encodes a persisted scan without cloning its entry list.
+pub fn encode_scan(scan: &Scan) -> Result<Vec<u8>, Error> {
+    let mut body = Vec::with_capacity(scan.entries.len() * 48);
+    for entry in &scan.entries {
+        push_entry(
+            &mut body,
+            scan.schema_version,
+            &EntryFields::from_scan(entry),
+        );
+    }
+    Ok(assemble(&scan.provenance, scan.schema_version, body))
+}
+
+/// Encodes a tree straight into the scan file format: no intermediate `ScanEntry` list.
+pub fn encode_tree(
+    provenance: &ScanProvenance,
+    schema_version: u32,
+    tree: &FileTree,
+) -> Result<Vec<u8>, Error> {
+    let mut index_of = vec![PARENT_NONE; tree.len()];
+    let mut body = Vec::with_capacity(tree.len() * 48);
+    for (count, id) in tree.attached_ids().enumerate() {
+        let node = tree
+            .node(id)
+            .ok_or_else(|| corrupt(&[], "scan history tree node is missing"))?;
+        let index = u32::try_from(count)
+            .map_err(|_| corrupt(&[], "scan history tree exceeds the index range"))?;
+        let parent = node
+            .parent()
+            .map(|parent| index_of[parent.index()])
+            .filter(|&value| value != PARENT_NONE);
+        index_of[id.index()] = index;
+        let metadata = node.metadata();
+        push_entry(
+            &mut body,
+            schema_version,
+            &EntryFields {
+                parent,
+                name: node.name(),
+                kind: node.kind(),
+                logical_size: node.logical_size(),
+                physical_size: node.physical_size(),
+                modified_unix_secs: metadata.modified_unix_secs,
+                readonly: metadata.readonly,
+                hardlink_duplicate: node.is_hardlink_duplicate(),
+                unreadable: node.is_unreadable(),
+                identity: node.identity(),
+                windows_attributes: metadata.windows_attributes,
+            },
+        );
+    }
+    Ok(assemble(provenance, schema_version, body))
 }
 
 /// The fixed-size start of a scan file.
