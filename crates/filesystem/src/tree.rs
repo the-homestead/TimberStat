@@ -286,7 +286,7 @@ fn make_node(parent: Option<NodeId>, entry: NewEntry) -> Node {
         kind: entry.kind,
         logical_size: entry.logical_size,
         physical_size: entry.physical_size,
-        identity: entry.identity.map(Box::new),
+        identity: entry.identity,
         hardlink_duplicate: entry.hardlink_duplicate,
         unreadable: entry.unreadable,
         metadata: entry.metadata,
@@ -342,10 +342,12 @@ mod tests {
     }
 
     /// A scan keeps one node per entry, so on millions of files each byte here counts.
+    /// The identity sits inline (24 bytes) instead of behind a pointer, which costs a
+    /// word of padding but saves one heap allocation for every file.
     #[test]
     fn a_node_stays_small() {
         assert_eq!(size_of::<Option<NodeId>>(), size_of::<NodeId>());
-        assert!(size_of::<Node>() <= 152, "{}", size_of::<Node>());
+        assert!(size_of::<Node>() <= 176, "{}", size_of::<Node>());
     }
 
     #[test]

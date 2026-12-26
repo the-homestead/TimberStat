@@ -87,6 +87,60 @@ fn thread_id() -> u32 {
     unsafe { windows_sys::Win32::System::Threading::GetCurrentThreadId() }
 }
 
+/// Same walk, but takes a batch of jobs per lock and pushes children in one lock.
+fn drain_batched(
+    queue: &Queue,
+    buffer: &mut ReadBuffer,
+    listed: &AtomicU64,
+    entries: &AtomicU64,
+    batch: usize,
+) {
+    let mut pending: Vec<(Arc<DirHandle>, OsString)> = Vec::new();
+    let mut children: Vec<(Arc<DirHandle>, OsString)> = Vec::new();
+    loop {
+        if pending.is_empty() {
+            let mut stack = queue.stack.lock().unwrap();
+            while pending.len() < batch {
+                match stack.pop() {
+                    Some(job) => pending.push(job),
+                    None => break,
+                }
+            }
+            drop(stack);
+            if pending.is_empty() {
+                if queue.done.load(Ordering::Relaxed) {
+                    return;
+                }
+                thread::sleep(std::time::Duration::from_millis(1));
+                continue;
+            }
+        }
+        let mut work = std::mem::take(&mut pending);
+        for (parent, name) in work.drain(..) {
+            children.clear();
+            let Ok(handle) = open_child(&parent, &name) else {
+                continue;
+            };
+            let handle = Arc::new(handle);
+            let result = read_dir_handle(&handle, buffer, |entry| {
+                entries.fetch_add(1, Ordering::Relaxed);
+                if entry.is_dir() {
+                    children.push((Arc::clone(&handle), entry.name));
+                }
+            });
+            listed.fetch_add(1, Ordering::Relaxed);
+            if result.is_ok() {
+                // Keep exploring what this folder found in the same batch.
+                pending.append(&mut children);
+                if pending.len() > batch {
+                    let extra: Vec<_> = pending.split_off(batch);
+                    queue.stack.lock().unwrap().extend(extra);
+                }
+            }
+        }
+    }
+}
+
 /// Walks one thread-private stack (no shared lock).
 fn drain_local(
     stack: &mut Vec<(Arc<DirHandle>, OsString)>,
@@ -125,6 +179,10 @@ fn walk_c_drive_without_building_a_tree() {
         .unwrap_or(32);
     let root_path = std::env::var("WALK_ROOT").unwrap_or_else(|_| "C:/".to_string());
     let shared = std::env::var_os("WALK_SHARED").is_some();
+    let batch: usize = std::env::var("WALK_BATCH")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0);
     let started = Instant::now();
     let root = Arc::new(open_root(Path::new(&root_path)).unwrap());
     let mut initial: Vec<OsString> = Vec::new();
@@ -154,7 +212,11 @@ fn walk_c_drive_without_building_a_tree() {
             let entries = Arc::clone(&entries);
             handles.push(thread::spawn(move || {
                 let mut buffer = ReadBuffer::new();
-                drain(&queue, &mut buffer, &listed, &entries);
+                if batch > 0 {
+                    drain_batched(&queue, &mut buffer, &listed, &entries, batch);
+                } else {
+                    drain(&queue, &mut buffer, &listed, &entries);
+                }
             }));
         }
         loop {

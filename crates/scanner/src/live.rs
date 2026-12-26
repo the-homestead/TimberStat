@@ -16,8 +16,9 @@ pub struct LiveHook<'a> {
 }
 
 /// A snapshot sums the whole tree, so its cost grows with the scan. Waiting this many times
-/// that cost before the next one keeps snapshots near a tenth of the scan's time.
-const COST_SHARE: u32 = 9;
+/// that cost before the next one keeps snapshots near a twentieth of the scan's time. On a
+/// ten-million-entry drive a full sum is tens of milliseconds, so a tenth would add seconds.
+const COST_SHARE: u32 = 19;
 
 /// Live-hook bookkeeping kept by the coordinator.
 pub(crate) struct LiveState<'a> {

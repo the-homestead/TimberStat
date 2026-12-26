@@ -102,8 +102,9 @@ pub struct Node {
     pub(crate) kind: EntryKind,
     pub(crate) logical_size: u64,
     pub(crate) physical_size: Option<u64>,
-    /// Boxed because few files have more than one link.
-    pub(crate) identity: Option<Box<FileIdentity>>,
+    /// Inline: a Windows scan records one for every file, so boxing would mean one heap
+    /// allocation per file on top of the name.
+    pub(crate) identity: Option<FileIdentity>,
     pub(crate) hardlink_duplicate: bool,
     pub(crate) unreadable: bool,
     pub(crate) metadata: Metadata,
@@ -137,7 +138,7 @@ impl Node {
     }
 
     pub fn identity(&self) -> Option<FileIdentity> {
-        self.identity.as_deref().copied()
+        self.identity
     }
 
     /// True when this path is a further hard link to a file already charged elsewhere.

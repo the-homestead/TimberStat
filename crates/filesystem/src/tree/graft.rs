@@ -46,7 +46,7 @@ impl FileTree {
         let target = &mut self.nodes[id.index()];
         target.logical_size = logical;
         target.physical_size = physical;
-        target.identity = identity.map(Box::new);
+        target.identity = identity;
         target.hardlink_duplicate = hardlink;
         target.unreadable = unreadable;
         target.metadata = metadata;
