@@ -7,15 +7,18 @@ use std::{
     io::{self, BufRead, BufWriter, Read, Write},
 };
 
-use timberstat_filesystem::{EntryKind, FileTree, Metadata, NewEntry, NodeId};
+use timberstat_filesystem::{EntryKind, FileIdentity, FileTree, Metadata, NewEntry, NodeId};
 
-const MAGIC: &[u8; 8] = b"HMSTDT01";
+const MAGIC_V1: &[u8; 8] = b"HMSTDT01";
+/// Version 2 adds an optional file identity (volume serial + file reference) per node.
+const MAGIC_V2: &[u8; 8] = b"HMSTDT02";
 /// Bytes of one node's fixed header: parent, kind, flags, logical, physical, name length.
 const HEADER_BYTES: usize = 26;
 const NO_PARENT: u32 = u32::MAX;
 const FLAG_PHYSICAL: u8 = 1;
 const FLAG_HARDLINK_DUPLICATE: u8 = 2;
 const FLAG_UNREADABLE: u8 = 4;
+const FLAG_IDENTITY: u8 = 8;
 
 fn kind_code(kind: EntryKind) -> u8 {
     match kind {
@@ -44,7 +47,7 @@ fn invalid(message: &'static str) -> io::Error {
 /// not valid Unicode is written with replacement characters. Returns the node count.
 pub fn write_tree<W: Write>(tree: &FileTree, output: W) -> io::Result<u64> {
     let mut out = BufWriter::with_capacity(1 << 20, output);
-    out.write_all(MAGIC)?;
+    out.write_all(MAGIC_V2)?;
     out.write_all(&(tree.len() as u64).to_le_bytes())?;
 
     let mut stack: Vec<(NodeId, u32)> = vec![(tree.root(), NO_PARENT)];
@@ -64,6 +67,10 @@ pub fn write_tree<W: Write>(tree: &FileTree, output: W) -> io::Result<u64> {
         if node.is_unreadable() {
             flags |= FLAG_UNREADABLE;
         }
+        let identity = node.identity();
+        if identity.is_some() {
+            flags |= FLAG_IDENTITY;
+        }
         let name = node.name().to_string_lossy();
 
         // One fixed header per node (26 bytes), then the name: two writes instead of six.
@@ -76,6 +83,10 @@ pub fn write_tree<W: Write>(tree: &FileTree, output: W) -> io::Result<u64> {
         header[22..26].copy_from_slice(&(name.len() as u32).to_le_bytes());
         out.write_all(&header)?;
         out.write_all(name.as_bytes())?;
+        if let Some(identity) = identity {
+            put_varint(&mut out, identity.volume)?;
+            put_varint(&mut out, identity.file_id)?;
+        }
 
         let me = written;
         written += 1;
@@ -96,9 +107,10 @@ pub fn write_tree<W: Write>(tree: &FileTree, output: W) -> io::Result<u64> {
 pub fn read_tree<R: BufRead>(mut input: R) -> io::Result<FileTree> {
     let mut magic = [0u8; 8];
     input.read_exact(&mut magic)?;
-    if &magic != MAGIC {
+    if &magic != MAGIC_V1 && &magic != MAGIC_V2 {
         return Err(invalid("not a saved folder tree"));
     }
+    let has_identities = &magic == MAGIC_V2;
     let count = read_u64(&mut input)?;
 
     let mut ids: Vec<NodeId> = Vec::new();
@@ -124,13 +136,23 @@ pub fn read_tree<R: BufRead>(mut input: R) -> io::Result<FileTree> {
             return Err(invalid("name is cut off"));
         }
         let name = String::from_utf8(name).map_err(|_| invalid("name is not UTF-8"))?;
+        let identity = if flags & FLAG_IDENTITY != 0 {
+            if !has_identities {
+                return Err(invalid("version 1 tree carries an identity"));
+            }
+            let volume = get_varint(&mut input)?;
+            let file_id = get_varint(&mut input)?;
+            Some(FileIdentity { volume, file_id })
+        } else {
+            None
+        };
 
         let entry = NewEntry {
             name: OsString::from(name),
             kind,
             logical_size: logical,
             physical_size: (flags & FLAG_PHYSICAL != 0).then_some(physical),
-            identity: None,
+            identity,
             hardlink_duplicate: flags & FLAG_HARDLINK_DUPLICATE != 0,
             unreadable: flags & FLAG_UNREADABLE != 0,
             metadata: Metadata::default(),
@@ -163,6 +185,42 @@ fn read_u64<R: Read>(input: &mut R) -> io::Result<u64> {
     let mut bytes = [0u8; 8];
     input.read_exact(&mut bytes)?;
     Ok(u64::from_le_bytes(bytes))
+}
+
+fn put_varint<W: Write>(out: &mut W, mut value: u64) -> io::Result<()> {
+    let mut buffer = [0u8; 10];
+    let mut used = 0;
+    loop {
+        let mut byte = (value & 0x7f) as u8;
+        value >>= 7;
+        if value != 0 {
+            byte |= 0x80;
+        }
+        buffer[used] = byte;
+        used += 1;
+        if value == 0 {
+            break;
+        }
+    }
+    out.write_all(&buffer[..used])
+}
+
+fn get_varint<R: Read>(input: &mut R) -> io::Result<u64> {
+    let mut value = 0u64;
+    let mut shift = 0u32;
+    loop {
+        let mut byte = [0u8; 1];
+        input.read_exact(&mut byte)?;
+        let bits = u64::from(byte[0] & 0x7f);
+        if shift >= 64 || (shift == 63 && bits > 1) {
+            return Err(invalid("identity number is too large"));
+        }
+        value |= bits << shift;
+        if byte[0] & 0x80 == 0 {
+            return Ok(value);
+        }
+        shift += 7;
+    }
 }
 
 #[cfg(test)]
@@ -213,8 +271,41 @@ mod tests {
     }
 
     #[test]
+    fn identities_survive_a_round_trip() {
+        let mut tree = FileTree::with_root(dir("C:"));
+        tree.add_child(
+            NodeId::ROOT,
+            NewEntry {
+                name: OsString::from("tagged.txt"),
+                kind: EntryKind::File,
+                logical_size: 12,
+                physical_size: Some(4096),
+                identity: Some(FileIdentity {
+                    volume: 0x1234_5678_9abc_def0,
+                    file_id: (7u64 << 48) | 42,
+                }),
+                hardlink_duplicate: false,
+                unreadable: false,
+                metadata: Metadata::default(),
+            },
+        )
+        .unwrap();
+        let mut bytes = Vec::new();
+        write_tree(&tree, &mut bytes).unwrap();
+        let back = read_tree(Cursor::new(bytes)).unwrap();
+        let child = back.children(NodeId::ROOT).next().unwrap();
+        assert_eq!(
+            back.node(child).unwrap().identity(),
+            Some(FileIdentity {
+                volume: 0x1234_5678_9abc_def0,
+                file_id: (7u64 << 48) | 42,
+            })
+        );
+    }
+
+    #[test]
     fn a_name_length_longer_than_the_data_is_rejected() {
-        let mut bytes = MAGIC.to_vec();
+        let mut bytes = MAGIC_V2.to_vec();
         bytes.extend(1u64.to_le_bytes());
         bytes.extend(NO_PARENT.to_le_bytes());
         bytes.extend([kind_code(EntryKind::Directory), 0]);

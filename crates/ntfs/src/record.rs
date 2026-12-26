@@ -58,6 +58,9 @@ pub enum AttributeList {
 pub struct Record {
     pub in_use: bool,
     pub is_dir: bool,
+    /// Record sequence number from the MFT header; with the record number it forms the
+    /// file reference the USN journal reports.
+    pub sequence: u16,
     /// Base record number for extension records; 0 for base records.
     pub base: u64,
     pub names: Vec<NameEntry>,
@@ -90,6 +93,7 @@ pub fn parse_record(buf: &mut [u8], bytes_per_sector: usize) -> Result<Option<Re
     let mut record = Record {
         in_use: flags & FLAG_IN_USE != 0,
         is_dir: flags & FLAG_DIRECTORY != 0,
+        sequence: bytes::u16_at(buf, 0x10, "sequence number")?,
         base: bytes::record_number(bytes::u64_at(buf, 0x20, "base record")?),
         ..Record::default()
     };
