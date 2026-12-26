@@ -33,6 +33,7 @@ const PARENT_NONE: u32 = u32::MAX;
 pub struct RawScan {
     pub provenance: ScanProvenance,
     pub entries: Vec<ScanEntry>,
+    pub journal: Option<crate::JournalCheckpoint>,
     pub schema_version: u32,
 }
 
@@ -99,17 +100,34 @@ fn kind_code(kind: &EntryKind) -> u8 {
     }
 }
 
-fn encode_provenance(provenance: &ScanProvenance) -> Vec<u8> {
+fn encode_provenance(
+    provenance: &ScanProvenance,
+    journal: Option<crate::JournalCheckpoint>,
+    version: u32,
+) -> Vec<u8> {
     let mut out = Vec::new();
     out.push(provenance.method.code());
     put_zigzag(provenance.timestamp_unix_secs, &mut out);
     let encoded = provenance.root.as_os_str().as_encoded_bytes();
     put_uvarint(encoded.len() as u64, &mut out);
     out.extend_from_slice(encoded);
+    if version >= 4 {
+        match journal {
+            Some(checkpoint) => {
+                out.push(1);
+                put_uvarint(checkpoint.journal_id, &mut out);
+                put_zigzag(checkpoint.next_usn, &mut out);
+            }
+            None => out.push(0),
+        }
+    }
     out
 }
 
-fn decode_provenance(bytes: &[u8]) -> Result<ScanProvenance, Error> {
+fn decode_provenance(
+    bytes: &[u8],
+    version: u32,
+) -> Result<(ScanProvenance, Option<crate::JournalCheckpoint>), Error> {
     let mut pos = 0usize;
     let method_code = get_uvarint(bytes, &mut pos)? as u8;
     let method =
@@ -118,12 +136,32 @@ fn decode_provenance(bytes: &[u8]) -> Result<ScanProvenance, Error> {
     let root_len = get_uvarint(bytes, &mut pos)? as usize;
     let root_bytes =
         take(bytes, pos, root_len).ok_or_else(|| corrupt(bytes, "truncated scan root"))?;
+    pos += root_len;
     let root = OsString::from(String::from_utf8_lossy(root_bytes).into_owned());
-    Ok(ScanProvenance {
-        method,
-        timestamp_unix_secs: timestamp,
-        root: root.into(),
-    })
+    let journal = if version >= 4 {
+        match get_uvarint(bytes, &mut pos)? {
+            0 => None,
+            1 => {
+                let journal_id = get_uvarint(bytes, &mut pos)?;
+                let next_usn = zigzag_decode(get_uvarint(bytes, &mut pos)?);
+                Some(crate::JournalCheckpoint {
+                    journal_id,
+                    next_usn,
+                })
+            }
+            _ => return Err(corrupt(bytes, "unknown journal checkpoint flag")),
+        }
+    } else {
+        None
+    };
+    Ok((
+        ScanProvenance {
+            method,
+            timestamp_unix_secs: timestamp,
+            root: root.into(),
+        },
+        journal,
+    ))
 }
 
 /// Borrowed view of one entry's fields, so a scan file can be written straight from a
@@ -284,8 +322,13 @@ fn decode_entry(bytes: &[u8], pos: &mut usize, version: u32) -> Result<ScanEntry
 }
 
 /// Header, provenance and body in one allocation; the checksum covers provenance + body.
-fn assemble(provenance: &ScanProvenance, schema_version: u32, body: Vec<u8>) -> Vec<u8> {
-    let provenance_bytes = encode_provenance(provenance);
+fn assemble(
+    provenance: &ScanProvenance,
+    journal: Option<crate::JournalCheckpoint>,
+    schema_version: u32,
+    body: Vec<u8>,
+) -> Vec<u8> {
+    let provenance_bytes = encode_provenance(provenance, journal, schema_version);
     let mut hasher = Hasher::new();
     hasher.update(&provenance_bytes);
     hasher.update(&body);
@@ -313,7 +356,12 @@ pub fn encode(raw: &RawScan) -> Result<Vec<u8>, Error> {
             &EntryFields::from_scan(entry),
         );
     }
-    Ok(assemble(&raw.provenance, raw.schema_version, body))
+    Ok(assemble(
+        &raw.provenance,
+        raw.journal,
+        raw.schema_version,
+        body,
+    ))
 }
 
 /// Encodes a persisted scan without cloning its entry list.
@@ -326,7 +374,12 @@ pub fn encode_scan(scan: &Scan) -> Result<Vec<u8>, Error> {
             &EntryFields::from_scan(entry),
         );
     }
-    Ok(assemble(&scan.provenance, scan.schema_version, body))
+    Ok(assemble(
+        &scan.provenance,
+        scan.journal,
+        scan.schema_version,
+        body,
+    ))
 }
 
 /// Encodes a tree straight into the scan file format: no intermediate `ScanEntry` list.
@@ -367,7 +420,7 @@ pub fn encode_tree(
             },
         );
     }
-    Ok(assemble(provenance, schema_version, body))
+    Ok(assemble(provenance, None, schema_version, body))
 }
 
 /// The fixed-size start of a scan file.
@@ -440,7 +493,10 @@ pub fn decode_summary(path: &Path) -> Result<(ScanProvenance, u32), Error> {
     if hasher.finalize().as_bytes() != &header.checksum {
         return Err(corrupt_file(path, "checksum mismatch"));
     }
-    Ok((decode_provenance(&provenance)?, header.schema_version))
+    Ok((
+        decode_provenance(&provenance, header.schema_version)?.0,
+        header.schema_version,
+    ))
 }
 
 fn read_scan_file(path: &Path) -> Result<Vec<u8>, Error> {
@@ -476,9 +532,11 @@ pub fn decode_file(path: &Path) -> Result<RawScan, Error> {
         return Err(corrupt_file(path, "checksum mismatch"));
     }
 
+    let (provenance, journal) = decode_provenance(provenance, header.schema_version)?;
     Ok(RawScan {
-        provenance: decode_provenance(provenance)?,
+        provenance,
         entries: decode_entries(header.schema_version, body)?,
+        journal,
         schema_version: header.schema_version,
     })
 }
@@ -513,7 +571,7 @@ pub fn decode_file_to_tree(path: &Path) -> Result<(FileTree, ScanProvenance), Er
         });
     }
 
-    let provenance = decode_provenance(provenance_bytes)?;
+    let provenance = decode_provenance(provenance_bytes, header.schema_version)?.0;
     let mut pos = 0usize;
     let mut ids: Vec<timberstat_filesystem::NodeId> = Vec::new();
     let mut tree: Option<FileTree> = None;
@@ -590,6 +648,7 @@ pub fn to_scan(raw: RawScan) -> Result<Scan, Error> {
     if scan.schema_version != CURRENT_SCHEMA {
         crate::schema::migrate(scan.schema_version, &mut scan)?;
     }
+    scan.set_journal(raw.journal);
     Ok(scan)
 }
 
@@ -605,9 +664,12 @@ mod tests {
                 timestamp_unix_secs: 0,
                 root: PathBuf::new(),
             };
-            let encoded = encode_provenance(&provenance);
+            let encoded = encode_provenance(&provenance, None, CURRENT_SCHEMA);
             assert_eq!(encoded.first(), Some(&code));
-            assert_eq!(decode_provenance(&encoded).unwrap(), provenance);
+            assert_eq!(
+                decode_provenance(&encoded, CURRENT_SCHEMA).unwrap().0,
+                provenance
+            );
         }
     }
 
@@ -634,8 +696,26 @@ mod tests {
                     windows_attributes: None,
                 })
                 .collect(),
+            journal: None,
             schema_version: CURRENT_SCHEMA,
         }
+    }
+
+    #[test]
+    fn journal_checkpoint_survives_a_round_trip() {
+        let mut raw = raw_with(&[EntryKind::File]);
+        let checkpoint = crate::JournalCheckpoint {
+            journal_id: 0x1122_3344_5566_7788,
+            next_usn: 123_456_789,
+        };
+        raw.journal = Some(checkpoint);
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("scan");
+        std::fs::write(&path, encode(&raw).unwrap()).unwrap();
+        let decoded = decode_file(&path).unwrap();
+        assert_eq!(decoded.journal, Some(checkpoint));
+        let scan = to_scan(decoded).unwrap();
+        assert_eq!(scan.journal, Some(checkpoint));
     }
 
     #[test]

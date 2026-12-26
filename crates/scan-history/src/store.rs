@@ -441,6 +441,7 @@ mod tests {
                 readonly: false,
                 windows_attributes: None,
             }],
+            journal: None,
             schema_version: 1,
         };
         let scan = codec::to_scan(v1_raw).unwrap();
