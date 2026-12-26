@@ -305,4 +305,7 @@ Keyboard: Tab moves through the treemap tiles and the sunburst legend rows. Ente
 
 ## License
 
-[GPL-3.0-only](LICENSE).
+Copyright (C) 2026 Homestead Systems
+
+TimberStat is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License, version 3 only. It comes with no warranty. See [LICENSE](LICENSE).
