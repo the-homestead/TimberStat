@@ -10,6 +10,16 @@
   <a href="RELEASE.md">Releases</a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/the-homestead/TimberStat/releases/latest"><img src="https://img.shields.io/github/v/release/the-homestead/TimberStat?label=release" alt="Latest release"></a>
+  <a href="https://github.com/the-homestead/TimberStat/releases"><img src="https://img.shields.io/github/downloads/the-homestead/TimberStat/total" alt="Downloads"></a>
+  <a href="https://github.com/the-homestead/TimberStat/actions/workflows/beta.yml"><img src="https://img.shields.io/github/actions/workflow/status/the-homestead/TimberStat/beta.yml?branch=main&label=build" alt="Build status"></a>
+  <a href="https://github.com/the-homestead/TimberStat/actions/workflows/fuzz.yml"><img src="https://img.shields.io/github/actions/workflow/status/the-homestead/TimberStat/fuzz.yml?branch=main&label=fuzz" alt="Fuzzing status"></a>
+  <a href="https://scorecard.dev/viewer/?uri=github.com/the-homestead/TimberStat"><img src="https://api.securityscorecards.dev/projects/github.com/the-homestead/TimberStat/badge" alt="OpenSSF Scorecard"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0--only-blue" alt="License: GPL-3.0-only"></a>
+  <a href="#build-from-source"><img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-lightgrey" alt="Platforms: Windows and Linux"></a>
+</p>
+
 TimberStat is a native disk analyzer and file manager for **Windows 10/11**, with **Linux**
 support in progress. Scan a drive, see what fills it as a folder tree, treemap, sunburst and
 pie chart, find duplicate files, and delete, move, copy or rename right from the results.
