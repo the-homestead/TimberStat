@@ -2,7 +2,7 @@ use gpui_kit::component::WindowExt;
 use gpui_kit::{AnyWindowHandle, AppContext, Entity, Pixels, TestAppContext, px};
 
 use super::super::render_tests::{new_shell, open, press, settle};
-use super::{CHANGELOG, ChangelogDialog, release_notes};
+use super::{CHANGELOG, ChangelogDialog, releases};
 
 fn changelog(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<ChangelogDialog>) {
     let shell = new_shell(cx);
@@ -50,11 +50,35 @@ fn escape_closes_the_changelog(cx: &mut TestAppContext) {
 }
 
 #[test]
-fn the_notes_start_at_the_newest_release() {
-    assert!(release_notes(CHANGELOG).starts_with("## ["));
-    assert_eq!(
-        release_notes("# Changelog\n\nAbout.\n\n## [1.0.0]\n"),
-        "## [1.0.0]\n"
-    );
-    assert_eq!(release_notes("no releases"), "no releases");
+fn releases_are_split_into_groups_and_changes() {
+    let text = "# Changelog\n\nAbout.\n\n\
+        ## [Unreleased]\n\n\
+        ## [1.0.0] - 2026-01-02\n\n\
+        ### Added\n\n\
+        - **app:** [**breaking**] Rename it (ab2b112)\n\
+        - Keep (this) note\n";
+    let found = releases(text);
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[0].date, None);
+    assert_eq!(found[1].version, "1.0.0");
+    assert_eq!(found[1].date.as_deref(), Some("2026-01-02"));
+    let changes = &found[1].groups[0].changes;
+    assert_eq!(changes[0].scope.as_deref(), Some("app"));
+    assert!(changes[0].breaking);
+    assert_eq!(changes[0].text, "Rename it");
+    assert_eq!(changes[1].text, "Keep (this) note");
+}
+
+#[test]
+fn every_change_in_the_changelog_is_shown() {
+    let shown: usize = releases(CHANGELOG)
+        .iter()
+        .flat_map(|release| &release.groups)
+        .map(|group| group.changes.len())
+        .sum();
+    let written = CHANGELOG
+        .lines()
+        .filter(|line| line.starts_with("- "))
+        .count();
+    assert_eq!(shown, written);
 }
