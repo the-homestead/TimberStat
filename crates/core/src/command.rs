@@ -31,10 +31,11 @@ pub enum CommandId {
     UninstallPrograms,
     OpenPlaces,
     StartTour,
+    OpenChangelog,
 }
 
 impl CommandId {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::StartScan,
         Self::StopScan,
         Self::RefreshScan,
@@ -54,6 +55,7 @@ impl CommandId {
         Self::UninstallPrograms,
         Self::OpenPlaces,
         Self::StartTour,
+        Self::OpenChangelog,
     ];
 
     pub const fn definition(self) -> CommandDefinition {
@@ -136,6 +138,11 @@ impl CommandId {
                 "Take the tour",
                 "Help",
                 &["onboarding", "getting started", "welcome", "introduction"],
+            ),
+            Self::OpenChangelog => (
+                "Show changelog",
+                "Help",
+                &["release notes", "what's new", "version history", "changes"],
             ),
         };
         CommandDefinition {
