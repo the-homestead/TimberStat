@@ -7,13 +7,16 @@ use gpui_kit::component::{
     input::Input,
     scroll::*,
     tag::Tag,
+    tooltip::Tooltip,
     *,
 };
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use timberstat_archive::OverwritePolicy;
+use timberstat_fileops::BinItem;
 use timberstat_hashing::Algorithm;
 
-use super::{Job, Prompt, Shell, properties::Props, restore};
+use super::{Job, Prompt, Shell, properties::Props, restore, uninstall_view::split_location};
 use crate::shell::{
     fileops_ui::dialog_frame,
     widgets::{Palette, message_block},
@@ -21,6 +24,10 @@ use crate::shell::{
 
 /// Lines listed in a result before the rest are counted.
 const LINES_SHOWN: usize = 200;
+/// A Restore row and its date column, and the room that keeps the scroll bar off the text.
+const ROW_PX: f32 = 48.;
+const DELETED_PX: f32 = 112.;
+const SCROLLBAR_PX: f32 = 18.;
 
 pub(in crate::shell) fn overlay(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Option<Div> {
     let tools = &shell.tools;
@@ -384,38 +391,24 @@ fn restore_dialog(ui: &restore::RestoreUi, p: Palette, handle: Entity<Shell>) ->
                 .child("The bin is empty."),
         );
     } else {
-        let mut list = div().v_flex().gap_1().p_2();
+        let header = div()
+            .h_flex()
+            .justify_between()
+            .pl_2()
+            .pr(px(SCROLLBAR_PX))
+            .text_xs()
+            .text_color(p.muted_foreground)
+            .child("Name and original folder")
+            .child("Deleted (UTC)");
+        let mut list = div().v_flex().p_1();
         for (index, item) in items.iter().take(restore::MAX_ROWS).enumerate() {
-            let tick = handle.clone();
-            let when = crate::copy_text::format_utc(item.time_deleted());
-            list = list.child(
-                div()
-                    .h_flex()
-                    .gap_2()
-                    .items_center()
-                    .child(
-                        Checkbox::new(("restore-item", index))
-                            .checked(ui.ticked.get(index).copied().unwrap_or(false))
-                            .accessibility_label(item.original_path().display().to_string())
-                            .on_click(move |on, _, cx| {
-                                let on = *on;
-                                tick.update(cx, |shell, cx| shell.tick_restore(index, on, cx))
-                            }),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_xs()
-                            .truncate()
-                            .child(item.original_path().display().to_string()),
-                    )
-                    .child(div().text_xs().text_color(p.muted_foreground).child(when)),
-            );
+            let on = ui.ticked.get(index).copied().unwrap_or(false);
+            list = list.child(restore_row(index, item, on, p, handle.clone()));
         }
         if items.len() > restore::MAX_ROWS {
             list = list.child(
                 div()
+                    .p_2()
                     .text_xs()
                     .text_color(p.muted_foreground)
                     .child(format!(
@@ -425,13 +418,15 @@ fn restore_dialog(ui: &restore::RestoreUi, p: Palette, handle: Entity<Shell>) ->
             );
         }
         body = body.child(
-            div()
-                .h(px(320.))
-                .w_full()
-                .rounded(p.radius)
-                .border_1()
-                .border_color(p.border)
-                .child(div().size_full().overflow_y_scrollbar().child(list)),
+            div().v_flex().gap_1().child(header).child(
+                div()
+                    .h(px(ROW_PX * 7.))
+                    .w_full()
+                    .rounded(p.radius)
+                    .border_1()
+                    .border_color(p.border)
+                    .child(div().size_full().overflow_y_scrollbar().child(list)),
+            ),
         );
     }
     let ticked = ui.ticked.iter().filter(|on| **on).count();
@@ -445,7 +440,11 @@ fn restore_dialog(ui: &restore::RestoreUi, p: Palette, handle: Entity<Shell>) ->
         let run = handle.clone();
         Button::new("restore-run")
             .primary()
-            .label(format!("Restore {ticked}"))
+            .label(if ticked == 0 {
+                "Restore".to_string()
+            } else {
+                format!("Restore {ticked}")
+            })
             .disabled(ticked == 0)
             .on_click(move |_, _, cx| run.update(cx, |shell, cx| shell.run_restore(cx)))
     };
@@ -459,4 +458,79 @@ fn restore_dialog(ui: &restore::RestoreUi, p: Palette, handle: Entity<Shell>) ->
         .child(buttons(vec![close_button("restore-close", "Close", handle), action]));
     let tag = Tag::secondary().child(format!("{} items", items.len()));
     dialog_frame(&title, tag, body, p)
+}
+
+/// One item in the bin: its name over the folder it came from, and when it was deleted. The
+/// whole path is in the tooltip.
+fn restore_row(
+    index: usize,
+    item: &BinItem,
+    ticked: bool,
+    p: Palette,
+    handle: Entity<Shell>,
+) -> Stateful<Div> {
+    let path = item.original_path().display().to_string();
+    let (name, folder) = split_location(&path);
+    let full = SharedString::from(path.clone());
+    div()
+        .id(("restore-row", index))
+        .h(px(ROW_PX))
+        .w_full()
+        .flex_none()
+        .pl_2()
+        .pr(px(SCROLLBAR_PX))
+        .h_flex()
+        .gap_2()
+        .items_center()
+        .rounded(p.radius_sm)
+        .when(ticked, |row| row.bg(p.border.opacity(0.5)))
+        .hover(|style| style.bg(p.border.opacity(0.35)))
+        .tooltip(move |window, cx| Tooltip::new(full.clone()).build(window, cx))
+        .child(
+            Checkbox::new(("restore-item", index))
+                .checked(ticked)
+                .accessibility_label(path.clone())
+                .on_click(move |on, _, cx| {
+                    let on = *on;
+                    handle.update(cx, |shell, cx| shell.tick_restore(index, on, cx))
+                }),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .v_flex()
+                .child(div().text_sm().truncate().child(name.to_string()))
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(p.muted_foreground)
+                        .truncate()
+                        .child(folder.to_string()),
+                ),
+        )
+        .child(
+            div()
+                .w(px(DELETED_PX))
+                .flex_none()
+                .text_right()
+                .text_xs()
+                .text_color(p.muted_foreground)
+                .child(deleted_at(item.time_deleted())),
+        )
+}
+
+/// `2026-12-26 05:28`: the column title says it is UTC, and seconds do not help pick an item.
+fn deleted_at(secs: i64) -> String {
+    let mut text = crate::copy_text::format_utc(secs);
+    text.truncate("YYYY-MM-DD HH:MM".len());
+    text
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_deletion_time_is_shown_to_the_minute() {
+        assert_eq!(super::deleted_at(90), "1970-01-01 00:01");
+    }
 }
