@@ -292,14 +292,15 @@ impl Coordinator<'_> {
             }
         };
 
+        check_cancel(cancel)?;
         for item in items {
-            check_cancel(cancel)?;
             self.report.entries_visited += 1;
             if self
                 .report
                 .entries_visited
                 .is_multiple_of(PROGRESS_INTERVAL)
             {
+                check_cancel(cancel)?;
                 progress(ScanProgress {
                     entries_visited: self.report.entries_visited,
                     directories_read: self.directories_read,
@@ -314,6 +315,7 @@ impl Coordinator<'_> {
                 }
             }
         }
+        check_cancel(cancel)?;
         Ok(())
     }
 
