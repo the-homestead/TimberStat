@@ -1,5 +1,6 @@
 //! Main window state. Rendering and interaction live in focused sibling modules.
 
+mod about;
 mod actions;
 mod analysis;
 mod archive_state;

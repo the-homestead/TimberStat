@@ -135,7 +135,7 @@ fn widget_menu_uses_titles_and_category_labels(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
-fn help_menu_offers_the_tour_and_the_changelog(cx: &mut TestAppContext) {
+fn help_menu_offers_the_tour_changelog_and_about(cx: &mut TestAppContext) {
     let shell = shell(cx);
     let help = cx
         .read(|cx| menus(shell.read(cx), false))
@@ -144,6 +144,11 @@ fn help_menu_offers_the_tour_and_the_changelog(cx: &mut TestAppContext) {
         .expect("Help menu");
     assert_eq!(
         action_names(&help),
-        ["Take the tour", "Changelog…", "Open log folder"]
+        [
+            "Take the tour",
+            "Changelog…",
+            "Open log folder",
+            "About TimberStat…"
+        ]
     );
 }

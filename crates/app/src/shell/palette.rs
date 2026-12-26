@@ -274,6 +274,7 @@ impl Shell {
             CommandId::OpenChangelog => {
                 self.open_changelog(window, cx);
             }
+            CommandId::OpenAbout => self.open_about(window, cx),
         }
     }
 }
