@@ -1,5 +1,6 @@
 //! The About dialog (Help → About TimberStat…): what this program is, its version and license,
-//! who publishes it and where its source is. Enter opens the repository; Escape closes.
+//! who publishes it and its links. Tab moves between the links, Enter opens one and Escape
+//! closes.
 
 use gpui_kit::component::{
     WindowExt,
@@ -13,7 +14,31 @@ use super::{Shell, widgets::*};
 // The same as `publisher` and `copyright` in Cargo.toml, under `package.metadata.packager`.
 const PUBLISHER: &str = "Homestead Systems";
 const COPYRIGHT: &str = "Copyright (C) 2026 Homestead Systems";
-const REPOSITORY: &str = "https://github.com/the-homestead/TimberStat";
+// The opening words of https://homestead.systems/.
+const ABOUT_US: &str = "Homestead is a relaxed, welcoming 18+ community for playing games, \
+    meeting people, and enjoying time together.";
+
+const WEBSITE: &str = "https://homestead.systems/";
+
+/// Each link's label, address and what a screen reader says for it.
+const LINKS: [(&str, &str, &str); 4] = [
+    ("Website", WEBSITE, "Open the Homestead Systems website"),
+    (
+        "TimberStat",
+        "https://homestead.systems/timberstat",
+        "Open the TimberStat web page",
+    ),
+    (
+        "M.U.L.E.",
+        "https://homestead.systems/mule",
+        "Open the M.U.L.E. Discord bot web page",
+    ),
+    (
+        "Source",
+        "https://github.com/the-homestead/TimberStat",
+        "Open the TimberStat source repository",
+    ),
+];
 
 /// The labelled lines of the dialog.
 fn details() -> [(&'static str, &'static str); 3] {
@@ -25,7 +50,7 @@ fn details() -> [(&'static str, &'static str); 3] {
 }
 
 impl Shell {
-    /// Opens the dialog with the keyboard on the repository link.
+    /// Opens the dialog with the keyboard on the website link.
     pub(super) fn open_about(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.menu = None;
         let view = cx.new(|cx| AboutDialog {
@@ -49,16 +74,28 @@ struct AboutDialog {
 impl Render for AboutDialog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::from_app(cx);
+        let line = |label: &'static str| {
+            div()
+                .h_flex()
+                .gap_3()
+                .text_sm()
+                .child(div().w(px(80.)).text_color(p.muted_foreground).child(label))
+        };
         let mut list = div().v_flex().gap_1();
         for (label, value) in details() {
-            list = list.child(
-                div()
-                    .h_flex()
-                    .gap_3()
-                    .text_sm()
-                    .child(div().w(px(80.)).text_color(p.muted_foreground).child(label))
-                    .child(value),
-            );
+            list = list.child(line(label).child(value));
+        }
+        let mut links = div().v_flex().gap_1();
+        for (index, (label, url, spoken)) in LINKS.into_iter().enumerate() {
+            let mut link = Button::new(("about-link", index))
+                .link()
+                .label(url)
+                .accessibility_label(spoken)
+                .on_click(move |_, _, cx| cx.open_url(url));
+            if index == 0 {
+                link = link.track_focus(&self.link);
+            }
+            links = links.child(line(label).child(link));
         }
         div()
             .v_flex()
@@ -71,15 +108,13 @@ impl Render for AboutDialog {
             )
             .child(list)
             .child(
-                div().h_flex().child(
-                    Button::new("about-repository")
-                        .link()
-                        .label(REPOSITORY)
-                        .accessibility_label("Open the TimberStat repository in the browser")
-                        .track_focus(&self.link)
-                        .on_click(|_, _, cx| cx.open_url(REPOSITORY)),
-                ),
+                div()
+                    .v_flex()
+                    .gap_1()
+                    .child(section_heading("Homestead Systems", p))
+                    .child(div().text_sm().child(ABOUT_US)),
             )
+            .child(links)
             .child(
                 div()
                     .pt_2()

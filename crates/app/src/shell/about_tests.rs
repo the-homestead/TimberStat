@@ -2,7 +2,7 @@ use gpui_kit::component::WindowExt;
 use gpui_kit::{AnyWindowHandle, AppContext, TestAppContext};
 
 use super::super::render_tests::{new_shell, open, press, settle, with_window};
-use super::{REPOSITORY, details};
+use super::{LINKS, WEBSITE, details};
 
 fn about(cx: &mut TestAppContext) -> AnyWindowHandle {
     let shell = new_shell(cx);
@@ -18,11 +18,19 @@ fn dialog_open(cx: &mut TestAppContext, window: AnyWindowHandle) -> bool {
 }
 
 #[gpui_kit::test]
-fn enter_opens_the_repository_and_keeps_the_dialog(cx: &mut TestAppContext) {
+fn enter_opens_the_website_and_keeps_the_dialog(cx: &mut TestAppContext) {
     let window = about(cx);
     press(cx, window, "enter");
-    assert_eq!(cx.opened_url().as_deref(), Some(REPOSITORY));
+    assert_eq!(cx.opened_url().as_deref(), Some(WEBSITE));
     assert!(dialog_open(cx, window));
+}
+
+#[gpui_kit::test]
+fn tab_reaches_the_next_link(cx: &mut TestAppContext) {
+    let window = about(cx);
+    press(cx, window, "tab");
+    press(cx, window, "enter");
+    assert_eq!(cx.opened_url().as_deref(), Some(LINKS[1].1));
 }
 
 #[gpui_kit::test]
