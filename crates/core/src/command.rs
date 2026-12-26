@@ -32,10 +32,11 @@ pub enum CommandId {
     OpenPlaces,
     StartTour,
     OpenChangelog,
+    OpenAbout,
 }
 
 impl CommandId {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 21] = [
         Self::StartScan,
         Self::StopScan,
         Self::RefreshScan,
@@ -56,6 +57,7 @@ impl CommandId {
         Self::OpenPlaces,
         Self::StartTour,
         Self::OpenChangelog,
+        Self::OpenAbout,
     ];
 
     pub const fn definition(self) -> CommandDefinition {
@@ -143,6 +145,11 @@ impl CommandId {
                 "Show changelog",
                 "Help",
                 &["release notes", "what's new", "version history", "changes"],
+            ),
+            Self::OpenAbout => (
+                "About TimberStat",
+                "Help",
+                &["version", "license", "homestead systems", "repository"],
             ),
         };
         CommandDefinition {
