@@ -1,11 +1,17 @@
 //! Bulk directory listing on Windows: one handle per folder, entries read in 64 KiB batches with
-//! `GetFileInformationByHandleEx(FileIdExtdDirectoryInfo)`. Each entry carries its size, on-disk
+//! `NtQueryDirectoryFile(FileIdExtdDirectoryInformation)`. Each entry carries its size, on-disk
 //! allocation, modified time, attributes, reparse tag and 128-bit file ID, so the walk never opens
 //! a file. Paths are passed with the `\\?\` prefix, so folders deeper than `MAX_PATH` list too.
 //!
+//! Child folders can be opened relative to their parent's handle ([`open_child`], via
+//! `NtOpenFile` and the parent as `RootDirectory`). Resolving a full path re-walks every component
+//! on every open, which on a drive with a million folders is measurable CPU time; a relative open
+//! resolves one name. The scanner keeps the parent handle alive while it uses it.
+//!
 //! Docs:
 //! <https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getfileinformationbyhandleex>
-//! and <https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-file_id_extd_dir_info>.
+//! <https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/nf-ntifs-ntcreatedirectoryobject>
+//! and <https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/nf-ntifs-ntquerydirectoryfile>.
 
 use std::{ffi::OsString, io, path::Path};
 
@@ -50,12 +56,78 @@ impl DirEntryInfo {
     }
 }
 
+/// Bytes per listing call. Room for several hundred entries, so a folder is one or two calls.
+const BATCH_BYTES: usize = 64 * 1024;
+
+/// Reusable scratch buffer for [`read_dir_with`] and [`read_dir_handle`].
+///
+/// One per listing thread: a walk over many folders then allocates and zeroes the
+/// 64 KiB buffer once per worker instead of once per folder.
+pub struct ReadBuffer {
+    // u64 storage keeps the buffer 8-byte aligned, which the directory record requires.
+    #[cfg_attr(not(windows), allow(dead_code))]
+    words: Vec<u64>,
+}
+
+impl ReadBuffer {
+    pub fn new() -> Self {
+        Self {
+            words: vec![0u64; BATCH_BYTES / 8],
+        }
+    }
+}
+
+impl Default for ReadBuffer {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Lists `dir`, calling `each` for every entry except `.` and `..`.
 ///
 /// Returns [`io::ErrorKind::Unsupported`] when the file system cannot answer this listing (for
 /// example FAT and exFAT); the caller then lists the folder another way.
 pub fn read_dir(dir: &Path, each: impl FnMut(DirEntryInfo)) -> io::Result<()> {
-    imp::read_dir(dir, each)
+    let mut buffer = ReadBuffer::new();
+    read_dir_with(dir, &mut buffer, each)
+}
+
+/// Same as [`read_dir`], reusing `buffer` across calls on one thread.
+pub fn read_dir_with(
+    dir: &Path,
+    buffer: &mut ReadBuffer,
+    each: impl FnMut(DirEntryInfo),
+) -> io::Result<()> {
+    imp::read_dir(dir, &mut buffer.words, each)
+}
+
+/// An open folder handle (Windows). Keeping it open lets child folders be opened relative to it
+/// with [`open_child`]. Thread-safe: several threads may open children through the same handle.
+#[cfg(windows)]
+pub use imp::DirHandle;
+
+/// Opens `dir` by full path. Used once per walk for the scan root (Windows).
+#[cfg(windows)]
+pub fn open_root(dir: &Path) -> io::Result<DirHandle> {
+    imp::open_root(dir)
+}
+
+/// Opens the folder `name` inside `parent` without resolving a full path (Windows).
+#[cfg(windows)]
+pub fn open_child(parent: &DirHandle, name: &std::ffi::OsStr) -> io::Result<DirHandle> {
+    imp::open_child(parent, name)
+}
+
+/// Lists an open folder handle, reusing `buffer` across calls (Windows).
+///
+/// Returns [`io::ErrorKind::Unsupported`] when the file system cannot answer the bulk listing.
+#[cfg(windows)]
+pub fn read_dir_handle(
+    handle: &DirHandle,
+    buffer: &mut ReadBuffer,
+    each: impl FnMut(DirEntryInfo),
+) -> io::Result<()> {
+    imp::read_dir_handle(handle, &mut buffer.words, each)
 }
 
 /// The serial number of the volume holding `path`, which with a file ID names a file uniquely.
@@ -65,17 +137,40 @@ pub fn volume_serial(path: &Path) -> io::Result<u64> {
 
 /// `path` with the `\\?\` prefix, so Windows does not cut it at `MAX_PATH`. Forward slashes are
 /// turned into backslashes, because the prefix turns off that conversion.
+///
+/// Built straight from the wide units, so no UTF-8 round trip and one allocation.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn verbatim(path: &Path) -> Vec<u16> {
-    let text = path.as_os_str().to_string_lossy().replace('/', "\\");
-    let prefixed = if text.starts_with(r"\\?\") {
-        text
-    } else if let Some(share) = text.strip_prefix(r"\\") {
-        format!(r"\\?\UNC\{share}")
+    use std::os::windows::ffi::OsStrExt;
+
+    const BACKSLASH: u16 = b'\\' as u16;
+    let units: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .map(|unit| {
+            if unit == u16::from(b'/') {
+                BACKSLASH
+            } else {
+                unit
+            }
+        })
+        .collect();
+    let verbatim = units.starts_with(&[BACKSLASH, BACKSLASH, b'?' as u16, BACKSLASH]);
+    let unc = !verbatim && units.starts_with(&[BACKSLASH, BACKSLASH]);
+    let mut wide = Vec::with_capacity(units.len() + 8);
+    // `\\?\UNC\` replaces the leading `\\`, so the share name follows the prefix directly.
+    let skip = if verbatim {
+        0
+    } else if unc {
+        wide.extend(r"\\?\UNC\".encode_utf16());
+        2
     } else {
-        format!(r"\\?\{text}")
+        wide.extend(r"\\?\".encode_utf16());
+        0
     };
-    prefixed.encode_utf16().chain(std::iter::once(0)).collect()
+    wide.extend_from_slice(&units[skip..]);
+    wide.push(0);
+    wide
 }
 
 /// Seconds since the Unix epoch for a `FILETIME` value (100 ns ticks since 1601).
@@ -88,46 +183,69 @@ fn filetime_to_unix(ticks: i64) -> Option<i64> {
 #[cfg(windows)]
 mod imp {
     use std::{
-        ffi::OsString,
+        ffi::{OsStr, OsString},
         io,
-        os::windows::ffi::OsStringExt,
+        mem::{size_of, zeroed},
+        os::windows::ffi::{OsStrExt, OsStringExt},
         path::Path,
         ptr::{null, null_mut},
     };
 
+    use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
+    use windows_sys::Wdk::Storage::FileSystem::{
+        FILE_DIRECTORY_FILE, FILE_ID_EXTD_DIR_INFORMATION, FILE_OPEN_FOR_BACKUP_INTENT,
+        FILE_SYNCHRONOUS_IO_NONALERT, FileIdExtdDirectoryInformation, NtOpenFile,
+        NtQueryDirectoryFile,
+    };
     use windows_sys::Win32::Foundation::{
-        CloseHandle, ERROR_INVALID_FUNCTION, ERROR_INVALID_PARAMETER, ERROR_NO_MORE_FILES,
-        ERROR_NOT_SUPPORTED, HANDLE, INVALID_HANDLE_VALUE,
+        CloseHandle, HANDLE, INVALID_HANDLE_VALUE, OBJ_CASE_INSENSITIVE, RtlNtStatusToDosError,
+        STATUS_BUFFER_OVERFLOW, STATUS_NO_MORE_FILES, UNICODE_STRING,
     };
     use windows_sys::Win32::Storage::FileSystem::{
-        CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_EXTD_DIR_INFO, FILE_LIST_DIRECTORY,
-        FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FileIdExtdDirectoryInfo,
-        GetFileInformationByHandleEx, GetVolumeInformationByHandleW, OPEN_EXISTING,
+        CreateFileW, FILE_FLAG_BACKUP_SEMANTICS, FILE_LIST_DIRECTORY, FILE_SHARE_DELETE,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, GetVolumeInformationByHandleW, OPEN_EXISTING,
+        SYNCHRONIZE,
     };
+    use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
 
     use super::{DirEntryInfo, filetime_to_unix, verbatim};
 
-    /// Bytes per listing call. Room for several hundred entries, so a folder is one or two calls.
-    const BATCH_BYTES: usize = 64 * 1024;
+    const STATUS_SUCCESS: i32 = 0;
+    const STATUS_INVALID_INFO_CLASS: i32 = 0xC000_0003_u32 as i32;
+    const STATUS_INVALID_PARAMETER: i32 = 0xC000_000D_u32 as i32;
+    const STATUS_NOT_SUPPORTED: i32 = 0xC000_00BB_u32 as i32;
 
-    /// Closes the handle when the listing ends, on every path.
-    struct Handle(HANDLE);
+    /// Closes the handle when dropped.
+    pub struct DirHandle(HANDLE);
 
-    impl Drop for Handle {
+    // SAFETY: a directory handle is a process-wide kernel object; lookups relative to it
+    // (NtCreateFile with it as RootDirectory) and directory queries on it are safe to use from
+    // any thread. A walk only ever queries a handle from the thread that opened it.
+    unsafe impl Send for DirHandle {}
+    unsafe impl Sync for DirHandle {}
+
+    impl Drop for DirHandle {
         fn drop(&mut self) {
-            // SAFETY: the handle came from a successful CreateFileW and is closed once, here.
+            // SAFETY: the handle came from a successful open and is closed once, here.
             unsafe { CloseHandle(self.0) };
         }
     }
 
-    fn open_dir(dir: &Path) -> io::Result<Handle> {
+    fn nt_error(status: i32) -> io::Error {
+        // SAFETY: plain ntdll call that maps an NTSTATUS to a Win32 error code.
+        let code = unsafe { RtlNtStatusToDosError(status) };
+        io::Error::from_raw_os_error(code as i32)
+    }
+
+    /// Opens a folder by full path. Used once per walk, for the root.
+    pub fn open_root(dir: &Path) -> io::Result<DirHandle> {
         let wide = verbatim(dir);
         // SAFETY: `wide` is NUL-terminated and outlives the call. Backup semantics are what lets
-        // CreateFileW open a folder; only listing access is asked for.
+        // CreateFileW open a folder; listing access plus SYNCHRONIZE is what the Nt query needs.
         let handle = unsafe {
             CreateFileW(
                 wide.as_ptr(),
-                FILE_LIST_DIRECTORY,
+                FILE_LIST_DIRECTORY | SYNCHRONIZE,
                 FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                 null(),
                 OPEN_EXISTING,
@@ -138,72 +256,161 @@ mod imp {
         if handle == INVALID_HANDLE_VALUE {
             return Err(io::Error::last_os_error());
         }
-        Ok(Handle(handle))
+        Ok(DirHandle(handle))
     }
 
-    pub fn read_dir(dir: &Path, mut each: impl FnMut(DirEntryInfo)) -> io::Result<()> {
-        let handle = open_dir(dir)?;
-        // u64 storage keeps the buffer 8-byte aligned, which FILE_ID_EXTD_DIR_INFO requires.
-        let mut buffer = vec![0u64; BATCH_BYTES / 8];
-        let size = u32::try_from(BATCH_BYTES).map_err(io::Error::other)?;
+    /// Opens `name` inside `parent` with one name lookup instead of a full-path resolve.
+    pub fn open_child(parent: &DirHandle, name: &OsStr) -> io::Result<DirHandle> {
+        let wide: Vec<u16> = name.encode_wide().collect();
+        let Some(byte_len) = u16::try_from(wide.len() * 2)
+            .ok()
+            .filter(|_| !wide.is_empty())
+        else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "folder name is empty or too long",
+            ));
+        };
+        let unicode = UNICODE_STRING {
+            Length: byte_len,
+            MaximumLength: byte_len,
+            Buffer: wide.as_ptr() as *mut u16,
+        };
+        // SAFETY: plain-old-data struct, then every pointer points at locals alive for the call.
+        let mut attributes: OBJECT_ATTRIBUTES = unsafe { zeroed() };
+        attributes.Length = size_of::<OBJECT_ATTRIBUTES>() as u32;
+        attributes.RootDirectory = parent.0;
+        attributes.ObjectName = &unicode;
+        attributes.Attributes = OBJ_CASE_INSENSITIVE;
+        let mut handle: HANDLE = null_mut();
+        // SAFETY: all pointers are valid for the duration of the call.
+        let mut iosb: IO_STATUS_BLOCK = unsafe { zeroed() };
+        // SAFETY: `wide` and `unicode` outlive the call; `handle` and `iosb` are writable locals.
+        let status = unsafe {
+            NtOpenFile(
+                &mut handle,
+                FILE_LIST_DIRECTORY | SYNCHRONIZE,
+                &attributes,
+                &mut iosb,
+                FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                FILE_DIRECTORY_FILE | FILE_OPEN_FOR_BACKUP_INTENT | FILE_SYNCHRONOUS_IO_NONALERT,
+            )
+        };
+        if status < 0 {
+            return Err(nt_error(status));
+        }
+        Ok(DirHandle(handle))
+    }
+
+    /// Lists `dir` through a fresh handle; kept for callers that only have a path.
+    pub fn read_dir(
+        dir: &Path,
+        buffer: &mut Vec<u64>,
+        each: impl FnMut(DirEntryInfo),
+    ) -> io::Result<()> {
+        let handle = open_root(dir)?;
+        read_dir_handle(&handle, buffer, each)
+    }
+
+    /// Lists an open folder handle with `NtQueryDirectoryFile`.
+    pub fn read_dir_handle(
+        handle: &DirHandle,
+        buffer: &mut Vec<u64>,
+        mut each: impl FnMut(DirEntryInfo),
+    ) -> io::Result<()> {
+        let bytes = size_of_val(buffer.as_slice());
+        let size = u32::try_from(bytes).map_err(io::Error::other)?;
+        let mut iosb: IO_STATUS_BLOCK = unsafe { zeroed() };
         let mut first = true;
         loop {
-            // SAFETY: the handle is live and `buffer` is a live, aligned region of `size` bytes.
-            let ok = unsafe {
-                GetFileInformationByHandleEx(
+            // SAFETY: the handle is live, `buffer` is a live aligned region of `size` bytes,
+            // and `iosb` is a live local.
+            let status = unsafe {
+                NtQueryDirectoryFile(
                     handle.0,
-                    FileIdExtdDirectoryInfo,
+                    null_mut(),
+                    None,
+                    null(),
+                    &mut iosb,
                     buffer.as_mut_ptr().cast(),
                     size,
+                    FileIdExtdDirectoryInformation,
+                    false,
+                    null(),
+                    first,
                 )
             };
-            if ok == 0 {
-                let error = io::Error::last_os_error();
-                let code = error.raw_os_error().map(|code| code as u32);
-                return match code {
-                    Some(ERROR_NO_MORE_FILES) => Ok(()),
-                    // Only the first call tells us whether the file system knows this class.
-                    Some(
-                        ERROR_INVALID_PARAMETER | ERROR_INVALID_FUNCTION | ERROR_NOT_SUPPORTED,
-                    ) if first => Err(io::Error::new(io::ErrorKind::Unsupported, error)),
-                    _ => Err(error),
-                };
+            if status == STATUS_NO_MORE_FILES {
+                return Ok(());
             }
-            first = false;
-            parse_batch(&buffer, &mut each);
+            if status == STATUS_SUCCESS || status == STATUS_BUFFER_OVERFLOW {
+                let returned = iosb.Information.min(bytes);
+                if returned == 0 {
+                    return Ok(());
+                }
+                parse_batch(buffer, returned, &mut each);
+                first = false;
+                continue;
+            }
+            if first
+                && matches!(
+                    status,
+                    STATUS_INVALID_INFO_CLASS | STATUS_INVALID_PARAMETER | STATUS_NOT_SUPPORTED
+                )
+            {
+                // Only the first call tells us whether the file system knows this class.
+                let error = nt_error(status);
+                return Err(io::Error::new(io::ErrorKind::Unsupported, error));
+            }
+            return Err(nt_error(status));
         }
     }
 
-    /// Walks the chained records one call filled in.
-    fn parse_batch(buffer: &[u64], each: &mut impl FnMut(DirEntryInfo)) {
+    /// UTF-16 units a name can occupy before the stack copy spills to the heap.
+    const INLINE_NAME_UNITS: usize = 64;
+
+    /// Walks the chained records one call filled in, up to `valid_bytes`.
+    fn parse_batch(buffer: &[u64], valid_bytes: usize, each: &mut impl FnMut(DirEntryInfo)) {
         let base = buffer.as_ptr().cast::<u8>();
-        let total = std::mem::size_of_val(buffer);
-        let header = std::mem::offset_of!(FILE_ID_EXTD_DIR_INFO, FileName);
+        let total = valid_bytes.min(size_of_val(buffer));
+        let header = std::mem::offset_of!(FILE_ID_EXTD_DIR_INFORMATION, FileName);
         let mut offset = 0usize;
         while offset + header <= total {
             // SAFETY: `offset` is inside the buffer and 8-byte aligned (the API aligns each
             // record); the header fits, checked above.
-            let record = unsafe { &*base.add(offset).cast::<FILE_ID_EXTD_DIR_INFO>() };
+            let record = unsafe { &*base.add(offset).cast::<FILE_ID_EXTD_DIR_INFORMATION>() };
             let name_units = record.FileNameLength as usize / 2;
             if offset + header + name_units * 2 > total {
                 break;
             }
             // SAFETY: the name's bytes lie inside the buffer, checked above; u16 reads may be
             // unaligned only in theory, so read them unaligned.
-            let name: Vec<u16> = (0..name_units)
-                .map(|index| unsafe {
-                    base.add(offset + header + index * 2)
-                        .cast::<u16>()
-                        .read_unaligned()
-                })
-                .collect();
-            let is_dot = name == [u16::from(b'.')] || name == [u16::from(b'.'), u16::from(b'.')];
+            let unit = |index: usize| unsafe {
+                base.add(offset + header + index * 2)
+                    .cast::<u16>()
+                    .read_unaligned()
+            };
+            let dot = u16::from(b'.');
+            let is_dot = (name_units == 1 && unit(0) == dot)
+                || (name_units == 2 && unit(0) == dot && unit(1) == dot);
             if !is_dot {
+                // Build the OsString in one allocation: short names (nearly all of them)
+                // copy through the stack, longer ones through a heap buffer.
+                let name = if name_units <= INLINE_NAME_UNITS {
+                    let mut inline = [0u16; INLINE_NAME_UNITS];
+                    for (index, slot) in inline.iter_mut().enumerate().take(name_units) {
+                        *slot = unit(index);
+                    }
+                    OsString::from_wide(&inline[..name_units])
+                } else {
+                    let wide: Vec<u16> = (0..name_units).map(unit).collect();
+                    OsString::from_wide(&wide)
+                };
                 let id = record.FileId.Identifier;
                 let low = u64::from_le_bytes(id[..8].try_into().unwrap_or_default());
                 let high = u64::from_le_bytes(id[8..].try_into().unwrap_or_default());
                 each(DirEntryInfo {
-                    name: OsString::from_wide(&name),
+                    name,
                     attributes: record.FileAttributes,
                     reparse_tag: record.ReparsePointTag,
                     size: u64::try_from(record.EndOfFile).unwrap_or(0),
@@ -221,7 +428,7 @@ mod imp {
     }
 
     pub fn volume_serial(path: &Path) -> io::Result<u64> {
-        let handle = open_dir(path)?;
+        let handle = open_root(path)?;
         let mut serial = 0u32;
         // SAFETY: the handle is live; only the serial is asked for, the other outputs are null.
         let ok = unsafe {
@@ -249,7 +456,11 @@ mod imp {
 
     use super::DirEntryInfo;
 
-    pub fn read_dir(_dir: &Path, _each: impl FnMut(DirEntryInfo)) -> io::Result<()> {
+    pub fn read_dir(
+        _dir: &Path,
+        _buffer: &mut Vec<u64>,
+        _each: impl FnMut(DirEntryInfo),
+    ) -> io::Result<()> {
         Err(io::Error::new(
             io::ErrorKind::Unsupported,
             "bulk listing is Windows only",
@@ -308,6 +519,23 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
+    fn a_child_handle_lists_the_same_entries_as_a_full_path() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        std::fs::write(dir.path().join("sub/x.bin"), b"x").unwrap();
+
+        let root = open_root(dir.path()).unwrap();
+        let child = open_child(&root, std::ffi::OsStr::new("sub")).unwrap();
+        let mut buffer = ReadBuffer::new();
+        let mut seen = Vec::new();
+        read_dir_handle(&child, &mut buffer, |entry| seen.push(entry.name)).unwrap();
+        assert_eq!(seen, ["x.bin"]);
+
+        assert!(open_child(&root, std::ffi::OsStr::new("absent")).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
     fn lists_a_folder_deeper_than_max_path() {
         let dir = tempfile::tempdir().unwrap();
         let mut deep = dir.path().to_path_buf();
@@ -328,5 +556,19 @@ mod tests {
     fn missing_folder_is_an_error() {
         let dir = tempfile::tempdir().unwrap();
         assert!(read_dir(&dir.path().join("absent"), |_| {}).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn read_dir_with_reuses_one_buffer_across_listings() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("a.bin"), b"x").unwrap();
+        let mut buffer = ReadBuffer::new();
+        let mut first = Vec::new();
+        read_dir_with(dir.path(), &mut buffer, |entry| first.push(entry.name)).unwrap();
+        let mut second = Vec::new();
+        read_dir_with(dir.path(), &mut buffer, |entry| second.push(entry.name)).unwrap();
+        assert_eq!(first, ["a.bin"]);
+        assert_eq!(first, second);
     }
 }

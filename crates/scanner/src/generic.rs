@@ -1,9 +1,10 @@
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::HashSet,
     ffi::OsStr,
     fs,
+    hash::{BuildHasher, Hasher},
     path::Path,
-    sync::{Mutex, mpsc},
+    sync::{Arc, Mutex, mpsc},
     thread,
     time::{Duration, Instant},
 };
@@ -18,7 +19,7 @@ use crate::{
         Cadence, CancelToken, ScanError, ScanMethod, ScanOptions, ScanOutput, ScanProgress,
         ScanReport,
     },
-    walk::{Item, Job, Listing, RawEntry, list_directory},
+    walk::{DirHandle, Item, Job, Listing, RawEntry, list_directory, listing_buffer},
 };
 
 /// Progress is reported every this many entries.
@@ -100,7 +101,7 @@ fn scan_generic(
     let mut coordinator = Coordinator {
         tree,
         report: ScanReport::new(),
-        seen_identities: HashSet::new(),
+        seen_identities: HashSet::with_hasher(FxBuildHasher),
         directories_read: 0,
         root_device: device_of(&root_meta),
         root_volume: root_volume(root, &root_meta),
@@ -128,10 +129,13 @@ fn scan_generic(
         drop(result_tx);
 
         // Jobs not yet accepted by the bounded job queue. Counted in `outstanding`.
-        let mut waiting: VecDeque<Job> = VecDeque::new();
-        waiting.push_back(Job {
+        // A stack: depth-first keeps the open parent-handle frontier at tree depth, where
+        // breadth-first would hold a handle for every folder of the current level.
+        let mut waiting: Vec<Job> = Vec::new();
+        waiting.push(Job {
             dir_id: NodeId::ROOT,
             path: root.to_path_buf(),
+            parent: None,
         });
         let mut outstanding: usize = 1;
         let mut queued: Vec<Job> = Vec::new();
@@ -174,7 +178,7 @@ fn scan_generic(
                 outstanding -= 1;
                 coordinator.apply(listing, cancel, progress, &mut queued)?;
                 outstanding += queued.len();
-                waiting.extend(queued.drain(..));
+                waiting.append(&mut queued);
                 note_folder(&mut live);
             }
             emit_if_due(&mut coordinator.tree, &mut live);
@@ -200,13 +204,13 @@ fn scan_generic(
 }
 
 /// Moves waiting jobs into the job queue until it is full. Never blocks: whatever does
-/// not fit stays in `waiting` for the next pass.
-fn dispatch(jobs: &mpsc::SyncSender<Job>, waiting: &mut VecDeque<Job>) -> Result<(), ScanError> {
-    while let Some(job) = waiting.pop_front() {
+/// not fit stays in `waiting` for the next pass. Pops from the back (depth-first).
+fn dispatch(jobs: &mpsc::SyncSender<Job>, waiting: &mut Vec<Job>) -> Result<(), ScanError> {
+    while let Some(job) = waiting.pop() {
         match jobs.try_send(job) {
             Ok(()) => {}
             Err(mpsc::TrySendError::Full(job)) => {
-                waiting.push_front(job);
+                waiting.push(job);
                 break;
             }
             Err(mpsc::TrySendError::Disconnected(_)) => return Err(ScanError::WorkersStopped),
@@ -223,13 +227,18 @@ fn worker(
     options: &ScanOptions,
     cancel: &CancelToken,
 ) {
+    // One reusable listing buffer per worker thread, not one per folder.
+    let mut buffer = listing_buffer();
     loop {
         let job = match jobs.lock() {
             Ok(receiver) => receiver.recv(),
             Err(_) => break,
         };
         let Ok(job) = job else { break };
-        if results.send(list_directory(job, options, cancel)).is_err() {
+        if results
+            .send(list_directory(job, options, cancel, &mut buffer))
+            .is_err()
+        {
             break;
         }
     }
@@ -240,7 +249,7 @@ fn worker(
 struct Coordinator<'a> {
     tree: FileTree,
     report: ScanReport,
-    seen_identities: HashSet<FileIdentity>,
+    seen_identities: HashSet<FileIdentity, FxBuildHasher>,
     directories_read: u64,
     root_device: Option<u64>,
     /// Names the volume in each file's identity. Unix entries carry their own device.
@@ -261,6 +270,7 @@ impl Coordinator<'_> {
             dir_id,
             dir_path,
             skipped,
+            handle,
             items,
         } = listing;
         self.report.entries_visited += skipped;
@@ -291,7 +301,7 @@ impl Coordinator<'_> {
                 });
             }
             match item {
-                Item::Entry(raw) => self.add_entry(dir_id, raw, queued)?,
+                Item::Entry(raw) => self.add_entry(dir_id, raw, queued, handle.as_ref())?,
                 Item::Failed { path, source } => {
                     // An entry we cannot see means this directory's totals are incomplete.
                     self.tree.mark_unreadable(dir_id)?;
@@ -307,6 +317,7 @@ impl Coordinator<'_> {
         dir_id: NodeId,
         raw: RawEntry,
         queued: &mut Vec<Job>,
+        parent_handle: Option<&Arc<DirHandle>>,
     ) -> Result<(), ScanError> {
         let mut physical = raw.physical;
         let mut identity = None;
@@ -352,6 +363,7 @@ impl Coordinator<'_> {
             queued.push(Job {
                 dir_id: child,
                 path: raw.path,
+                parent: parent_handle.cloned(),
             });
         }
         Ok(())
@@ -369,6 +381,55 @@ fn root_volume(root: &Path, root_meta: &fs::Metadata) -> u64 {
     {
         let _ = root;
         device_of(root_meta).unwrap_or(0)
+    }
+}
+
+/// FxHash: a small non-cryptographic hasher for the hard-link set. The coordinator
+/// inserts one identity per file, so the default SipHash cost is measurable on a
+/// million-file scan; these keys are local file IDs, not attacker-supplied.
+#[derive(Default)]
+struct FxBuildHasher;
+
+impl BuildHasher for FxBuildHasher {
+    type Hasher = FxHasher;
+
+    fn build_hasher(&self) -> FxHasher {
+        FxHasher::default()
+    }
+}
+
+#[derive(Default)]
+struct FxHasher {
+    hash: u64,
+}
+
+impl FxHasher {
+    const SEED: u64 = 0x51_7c_c1_b7_27_22_0a_95;
+
+    fn add(&mut self, word: u64) {
+        self.hash = (self.hash.rotate_left(5) ^ word).wrapping_mul(Self::SEED);
+    }
+}
+
+impl Hasher for FxHasher {
+    fn finish(&self) -> u64 {
+        self.hash
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for chunk in bytes.chunks(8) {
+            let mut word = [0u8; 8];
+            word[..chunk.len()].copy_from_slice(chunk);
+            self.add(u64::from_le_bytes(word));
+        }
+    }
+
+    fn write_u64(&mut self, value: u64) {
+        self.add(value);
+    }
+
+    fn write_usize(&mut self, value: usize) {
+        self.add(value as u64);
     }
 }
 
@@ -390,26 +451,27 @@ mod dispatch_tests {
         Job {
             dir_id: NodeId::ROOT,
             path: PathBuf::from(format!("job-{n}")),
+            parent: None,
         }
     }
 
     #[test]
     fn full_queue_leaves_the_rest_waiting_without_blocking() {
         let (tx, rx) = mpsc::sync_channel::<Job>(2);
-        let mut waiting: VecDeque<Job> = (0..5).map(job).collect();
+        let mut waiting: Vec<Job> = (0..5).map(job).collect();
         // Nothing receives here. A blocking send would hang this test, so returning at
-        // all is part of the check.
+        // all is part of the check. The stack pops from the back, so job-4 and job-3 go first.
         dispatch(&tx, &mut waiting).unwrap();
         assert_eq!(waiting.len(), 3, "two fit in the queue, three keep waiting");
-        assert_eq!(waiting.front().unwrap().path, PathBuf::from("job-2"));
-        assert_eq!(rx.try_recv().unwrap().path, PathBuf::from("job-0"));
-        assert_eq!(rx.try_recv().unwrap().path, PathBuf::from("job-1"));
+        assert_eq!(waiting.last().unwrap().path, PathBuf::from("job-2"));
+        assert_eq!(rx.try_recv().unwrap().path, PathBuf::from("job-4"));
+        assert_eq!(rx.try_recv().unwrap().path, PathBuf::from("job-3"));
     }
 
     #[test]
     fn dispatch_after_room_frees_sends_the_next_waiting_job_first() {
         let (tx, rx) = mpsc::sync_channel::<Job>(1);
-        let mut waiting: VecDeque<Job> = (0..3).map(job).collect();
+        let mut waiting: Vec<Job> = (0..3).map(job).collect();
         dispatch(&tx, &mut waiting).unwrap();
         assert_eq!(waiting.len(), 2);
         rx.try_recv().unwrap();
@@ -422,7 +484,7 @@ mod dispatch_tests {
     fn dispatch_reports_stopped_workers() {
         let (tx, rx) = mpsc::sync_channel::<Job>(2);
         drop(rx);
-        let mut waiting: VecDeque<Job> = VecDeque::from([job(0)]);
+        let mut waiting: Vec<Job> = vec![job(0)];
         assert!(matches!(
             dispatch(&tx, &mut waiting),
             Err(ScanError::WorkersStopped)

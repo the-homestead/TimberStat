@@ -3,14 +3,16 @@
 //! report, so nothing here needs locks.
 //!
 //! On Windows a folder is read in bulk (`diskprobe::dir_list`): one handle, batches of
-//! entries that already carry on-disk size and file ID, and no file is ever opened. File
-//! systems that cannot answer that listing, and every other platform, use `std::fs`.
+//! entries that already carry on-disk size and file ID, and no file is ever opened. Child
+//! folders are opened relative to their parent's handle instead of re-resolving the full
+//! path. File systems that cannot answer that listing, and every other platform, use `std::fs`.
 
 use std::ffi::OsStr;
 use std::{
     ffi::OsString,
     fs, io,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use timberstat_filesystem::{EntryKind, Metadata, NodeId};
@@ -20,10 +22,37 @@ use crate::{
     types::{CancelToken, ScanOptions},
 };
 
+/// Per-worker scratch for directory listings. On Windows it is the reusable 64 KiB
+/// buffer the bulk listing reads into; elsewhere it carries nothing.
+#[cfg(windows)]
+pub type ListingBuffer = timberstat_diskprobe::dir_list::ReadBuffer;
+#[cfg(not(windows))]
+pub type ListingBuffer = ();
+
+/// A fresh listing buffer for one worker thread.
+#[cfg(windows)]
+pub fn listing_buffer() -> ListingBuffer {
+    timberstat_diskprobe::dir_list::ReadBuffer::new()
+}
+
+/// A fresh listing buffer for one worker thread.
+#[cfg(not(windows))]
+pub fn listing_buffer() -> ListingBuffer {}
+
+/// An open folder handle (Windows), so child folders can be opened relative to their parent
+/// instead of resolving the full path again. Never constructed on other platforms.
+#[cfg(windows)]
+pub use timberstat_diskprobe::dir_list::DirHandle;
+#[cfg(not(windows))]
+#[derive(Debug)]
+pub enum DirHandle {}
+
 /// One directory to list, and the tree node its children will hang from.
 pub struct Job {
     pub dir_id: NodeId,
     pub path: PathBuf,
+    /// Open handle of the folder containing this one (Windows). `None` for the scan root.
+    pub parent: Option<Arc<DirHandle>>,
 }
 
 /// One entry from a directory listing, already reduced to what the tree stores.
@@ -58,25 +87,50 @@ pub struct Listing {
     pub dir_path: PathBuf,
     /// Entries dropped by an exclusion; counted so progress matches what was seen.
     pub skipped: u64,
+    /// Open handle of the listed folder (Windows), handed to its child jobs so they can open
+    /// relative to it. Dropped with the listing when it has no children in flight.
+    pub handle: Option<Arc<DirHandle>>,
     /// `Err` when the directory itself could not be opened.
     pub items: io::Result<Vec<Item>>,
 }
 
 /// Reads one directory. Always returns a `Listing`, even when cancelled, so the
 /// coordinator never waits on a result that will not come.
-pub fn list_directory(job: Job, options: &ScanOptions, cancel: &CancelToken) -> Listing {
-    let Job { dir_id, path } = job;
+///
+/// `buffer` is per-worker scratch owned by the caller and reused across listings,
+/// so a walk does not allocate per folder.
+pub fn list_directory(
+    job: Job,
+    options: &ScanOptions,
+    cancel: &CancelToken,
+    buffer: &mut ListingBuffer,
+) -> Listing {
+    let Job {
+        dir_id,
+        path,
+        parent,
+    } = job;
     let mut items = Vec::new();
     let mut skipped = 0;
+    let mut handle = None;
     let result = if cancel.is_cancelled() {
         Ok(())
     } else {
-        list_into(&path, options, &mut items, &mut skipped)
+        list_into(
+            &path,
+            parent.as_deref(),
+            options,
+            &mut items,
+            &mut skipped,
+            buffer,
+            &mut handle,
+        )
     };
     Listing {
         dir_id,
         dir_path: path,
         skipped,
+        handle: if result.is_ok() { handle } else { None },
         items: result.map(|()| items),
     }
 }
@@ -91,13 +145,28 @@ fn excluded(dir: &Path, name: &OsStr, is_file: bool, options: &ScanOptions) -> b
 #[cfg(windows)]
 fn list_into(
     dir: &Path,
+    parent: Option<&DirHandle>,
     options: &ScanOptions,
     items: &mut Vec<Item>,
     skipped: &mut u64,
+    buffer: &mut ListingBuffer,
+    handle_out: &mut Option<Arc<DirHandle>>,
 ) -> io::Result<()> {
     use timberstat_diskprobe::dir_list::{self, ATTRIBUTE_READONLY};
 
-    let bulk = dir_list::read_dir(dir, |entry| {
+    // A child opens relative to its parent's handle: one name lookup instead of a full-path
+    // resolve. The scan root, or a folder whose file system has no bulk listing, opens by path.
+    let handle = match parent {
+        Some(parent) => {
+            let name = dir.file_name().ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "folder path has no name")
+            })?;
+            dir_list::open_child(parent, name)?
+        }
+        None => dir_list::open_root(dir)?,
+    };
+    let mut has_child_dir = false;
+    let bulk = dir_list::read_dir_handle(&handle, buffer, |entry| {
         let kind = if entry.is_link() {
             EntryKind::Symlink
         } else if entry.is_dir() {
@@ -108,6 +177,9 @@ fn list_into(
         if excluded(dir, &entry.name, kind == EntryKind::File, options) {
             *skipped += 1;
             return;
+        }
+        if kind == EntryKind::Directory {
+            has_child_dir = true;
         }
         let is_file = kind == EntryKind::File;
         items.push(Item::Entry(RawEntry {
@@ -132,19 +204,33 @@ fn list_into(
         }));
     });
     match bulk {
+        Ok(()) => {
+            // Only a folder with child directories passes its handle on. A leaf closes its
+            // handle here on the worker thread: closing on the single coordinator thread
+            // would serialize a kernel call per folder.
+            if has_child_dir {
+                *handle_out = Some(Arc::new(handle));
+            }
+            Ok(())
+        }
         Err(error) if error.kind() == io::ErrorKind::Unsupported => {
+            // File systems without the bulk listing (FAT, exFAT) fall back to `std::fs`.
+            // No handle is kept, so folders beneath open by path rather than relative.
             list_std(dir, options, items, skipped)
         }
-        other => other,
+        Err(error) => Err(error),
     }
 }
 
 #[cfg(not(windows))]
 fn list_into(
     dir: &Path,
+    _parent: Option<&DirHandle>,
     options: &ScanOptions,
     items: &mut Vec<Item>,
     skipped: &mut u64,
+    _buffer: &mut ListingBuffer,
+    _handle_out: &mut Option<Arc<DirHandle>>,
 ) -> io::Result<()> {
     list_std(dir, options, items, skipped)
 }
