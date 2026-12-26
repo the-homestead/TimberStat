@@ -62,11 +62,61 @@ pub fn read_records_with_progress<R, F, P>(
     source: &mut R,
     boot: BootSector,
     mut on_record: F,
-    mut on_progress: P,
+    on_progress: P,
 ) -> Result<ReadStats, NtfsError>
 where
     R: Read + Seek + Send,
     F: FnMut(u64, Record),
+    P: FnMut(u64, u64),
+{
+    read_records_core(
+        source,
+        boot,
+        worker_collect,
+        move |parsed: Parsed| {
+            for (number, record) in parsed.records {
+                on_record(number, record);
+            }
+        },
+        on_progress,
+    )
+}
+
+/// Like [`read_records_with_progress`], but `on_record` runs on the parser workers
+/// themselves, so callers can fold records into a shared structure in parallel. The
+/// callback must be safe to call from several threads at once.
+pub fn read_records_shared_with_progress<R, H, P>(
+    source: &mut R,
+    boot: BootSector,
+    on_record: H,
+    on_progress: P,
+) -> Result<ReadStats, NtfsError>
+where
+    R: Read + Seek + Send,
+    H: Fn(u64, Record) + Sync,
+    P: FnMut(u64, u64),
+{
+    let worker_fn = |rx, done, recycle, sector, record_size| {
+        worker_emit(rx, done, recycle, sector, record_size, &on_record);
+    };
+    read_records_core(source, boot, worker_fn, |_: Parsed| {}, on_progress)
+}
+
+/// The shared MFT walk: one reader thread, a pool of parser workers, and the callback
+/// that consumes each finished chunk on the calling thread.
+fn read_records_core<R, W, C, P>(
+    source: &mut R,
+    boot: BootSector,
+    worker_fn: W,
+    mut consume: C,
+    mut on_progress: P,
+) -> Result<ReadStats, NtfsError>
+where
+    R: Read + Seek + Send,
+    W: Fn(mpsc::Receiver<Chunk>, mpsc::Sender<Parsed>, mpsc::Sender<Vec<u8>>, usize, usize)
+        + Clone
+        + Send,
+    C: FnMut(Parsed),
     P: FnMut(u64, u64),
 {
     let record_size =
@@ -160,7 +210,8 @@ where
         for rx in work_rx {
             let done = done_tx.clone();
             let recycle = recycle_tx.clone();
-            scope.spawn(move || worker(rx, done, recycle, sector, record_size));
+            let run = worker_fn.clone();
+            scope.spawn(move || run(rx, done, recycle, sector, record_size));
         }
         drop(done_tx);
         drop(recycle_tx);
@@ -169,9 +220,7 @@ where
         for parsed in done_rx {
             stats.slots += parsed.slots;
             stats.bad_records += parsed.bad_records;
-            for (number, record) in parsed.records {
-                on_record(number, record);
-            }
+            consume(parsed);
             on_progress(stats.slots, total_records);
         }
         let sparse_skipped = reader
@@ -207,8 +256,9 @@ fn send_chunk(work: &[mpsc::SyncSender<Chunk>], next: &mut usize, mut chunk: Chu
     }
 }
 
-/// Parses chunks until the reader closes the queue. Only in-use records are sent back.
-fn worker(
+/// Parses chunks until the reader closes the queue. In-use records are collected and
+/// sent to the calling thread.
+fn worker_collect(
     work: mpsc::Receiver<Chunk>,
     done: mpsc::Sender<Parsed>,
     recycle: mpsc::Sender<Vec<u8>>,
@@ -241,6 +291,48 @@ fn worker(
             }
         }
         let _ = recycle.send(bytes);
+        if done.send(parsed).is_err() {
+            break;
+        }
+    }
+}
+
+/// Parses chunks until the reader closes the queue, handing each in-use record straight
+/// to `on_record` on this worker thread. Only slot counts go back to the calling thread.
+fn worker_emit<H: Fn(u64, Record)>(
+    work: mpsc::Receiver<Chunk>,
+    done: mpsc::Sender<Parsed>,
+    recycle: mpsc::Sender<Vec<u8>>,
+    sector: usize,
+    record_size: usize,
+    on_record: &H,
+) {
+    while let Ok(chunk) = work.recv() {
+        let Chunk {
+            first,
+            records,
+            mut bytes,
+        } = chunk;
+
+        let mut slots = 0;
+        let mut bad_records = 0;
+        for (index, slot) in bytes[..records * record_size]
+            .chunks_exact_mut(record_size)
+            .enumerate()
+        {
+            slots += 1;
+            match parse_record(slot, sector) {
+                Ok(Some(record)) if record.in_use => on_record(first + index as u64, record),
+                Ok(_) => {}
+                Err(_) => bad_records += 1,
+            }
+        }
+        let _ = recycle.send(bytes);
+        let parsed = Parsed {
+            slots,
+            bad_records,
+            records: Vec::new(),
+        };
         if done.send(parsed).is_err() {
             break;
         }

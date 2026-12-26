@@ -11,7 +11,7 @@ use timberstat_filesystem::{FileTree, NodeId};
 
 use crate::{
     Catalog, ChangeCheck, ChangeJournal, NtfsError, journal::classify, parse_boot_sector,
-    read_records_with_progress,
+    read_records_shared_with_progress,
 };
 
 /// Totals for one NTFS volume, read from its Master File Table.
@@ -56,11 +56,11 @@ pub fn summarize_volume_with_progress<P: FnMut(SummaryProgress)>(
     file.read_exact(&mut sector)?;
     let boot = parse_boot_sector(&sector)?;
 
-    let mut catalog = Catalog::new();
-    let stats = read_records_with_progress(
+    let catalog = Catalog::sharded();
+    let stats = read_records_shared_with_progress(
         &mut file,
         boot,
-        |number, record| catalog.insert(number, record),
+        |number, record| catalog.insert_shared(number, record),
         |done, total| progress(SummaryProgress::Reading { done, total }),
     )?;
     let read_secs = started.elapsed().as_secs_f64();
