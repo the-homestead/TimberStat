@@ -213,7 +213,7 @@ impl FileTree {
             .nodes
             .get_mut(id.index())
             .ok_or(TreeError::UnknownNode(id))?;
-        node.name = name.into_boxed_os_str();
+        node.name = crate::node::NodeName::new(name);
         Ok(())
     }
 
@@ -254,7 +254,7 @@ impl FileTree {
         self.nodes.link_child(new_parent.index(), id);
         let node = &mut self.nodes[id.index()];
         node.parent = Some(new_parent);
-        node.name = name.into_boxed_os_str();
+        node.name = crate::node::NodeName::new(name);
         if new_parent.index() > id.index() {
             self.order_violated = true;
         }
@@ -356,7 +356,7 @@ impl FileTree {
         let mut current = Some(id);
         while let Some(node_id) = current {
             let node = self.node(node_id)?;
-            components.push(node.name.to_os_string());
+            components.push(node.name().to_os_string());
             current = node.parent;
         }
         let mut path = PathBuf::new();
@@ -386,7 +386,7 @@ fn make_node(parent: Option<NodeId>, entry: NewEntry) -> Node {
         complete: !entry.unreadable,
     };
     Node {
-        name: entry.name.into_boxed_os_str(),
+        name: crate::node::NodeName::new(entry.name),
         parent,
         first_child: None,
         last_child: None,
