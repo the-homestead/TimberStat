@@ -38,7 +38,12 @@ try {
 
     foreach ($name in $listed.Keys) {
         $file = Join-Path $dir $name
-        if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $listed[$name]) { throw "$name does not match SHA256SUMS.txt" }
+        # .NET directly: Get-FileHash is not always loaded in Windows PowerShell 5.1 (seen on a real machine).
+        $sha = [Security.Cryptography.SHA256]::Create()
+        $stream = [IO.File]::OpenRead($file)
+        try { $hash = [BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-', '').ToLowerInvariant() }
+        finally { $stream.Dispose(); $sha.Dispose() }
+        if ($hash -ne $listed[$name]) { throw "$name does not match SHA256SUMS.txt" }
         if ($name -like 'TimberStat-*') {
             # Built by the release workflow from the very commit this computer has tagged.
             gh.exe attestation verify $file --repo $repo --source-digest $commit `
