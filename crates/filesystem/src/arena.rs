@@ -176,7 +176,7 @@ mod tests {
 
     fn node(n: usize) -> Node {
         Node {
-            name: OsString::from(format!("n{n}")).into_boxed_os_str(),
+            name: crate::node::NodeName::new(OsString::from(format!("n{n}"))),
             parent: None,
             first_child: None,
             last_child: None,

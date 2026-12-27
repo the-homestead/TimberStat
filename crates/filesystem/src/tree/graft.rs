@@ -124,7 +124,7 @@ impl FileTree {
 
 fn entry_of(node: &Node) -> NewEntry {
     NewEntry {
-        name: node.name.to_os_string(),
+        name: node.name().to_os_string(),
         kind: node.kind,
         logical_size: node.logical_size,
         physical_size: node.physical_size,
