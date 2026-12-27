@@ -11,6 +11,7 @@ description = "Filesystem scanning for TimberStat: metadata-only traversal, canc
 name = "timberstat_scanner"
 
 [dependencies]
+tracing.workspace = true
 timberstat-filesystem = { path = "../filesystem" }
 thiserror.workspace = true
 

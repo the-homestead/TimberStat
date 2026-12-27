@@ -109,6 +109,9 @@ fn scan_generic(
         root_volume: root_volume(root, &root_meta),
         root_path: root.to_path_buf(),
         options,
+        slow_trace_ms: std::env::var("TIMBERSTAT_SLOW_MS")
+            .ok()
+            .and_then(|value| value.parse().ok()),
     };
 
     // Both queues are bounded. A full result queue parks the workers, so listings cannot
@@ -155,6 +158,11 @@ fn scan_generic(
             Some(Cadence::Interval(gap)) => Some(gap),
             _ => None,
         };
+        let mut wait_ns: u128 = 0;
+        let mut apply_ns: u128 = 0;
+        let mut live_ns: u128 = 0;
+        let mut list_ms_sum: u64 = 0;
+        let mut max_list_ms: u64 = 0;
         while outstanding > 0 {
             check_cancel(cancel)?;
             // Paused walks hand out no new work; listings already in flight still finish.
@@ -168,6 +176,7 @@ fn scan_generic(
                 continue;
             }
             // A clock-driven live hook wakes the loop even when no folder finishes.
+            let wait_started = Instant::now();
             let received = match tick {
                 Some(gap) => match result_rx.recv_timeout(gap) {
                     Ok(listing) => Some(listing),
@@ -178,14 +187,40 @@ fn scan_generic(
                 },
                 None => Some(result_rx.recv().map_err(|_| ScanError::WorkersStopped)?),
             };
+            wait_ns += wait_started.elapsed().as_nanos();
             if let Some(listing) = received {
+                list_ms_sum += listing.list_ms;
+                max_list_ms = max_list_ms.max(listing.list_ms);
                 outstanding -= 1;
+                let apply_started = Instant::now();
                 coordinator.apply(listing, cancel, progress, &mut queued)?;
                 outstanding += queued.len();
                 waiting.append(&mut queued);
                 note_folder(&mut live);
+                apply_ns += apply_started.elapsed().as_nanos();
             }
+            let live_started = Instant::now();
             emit_if_due(&mut coordinator.tree, &mut live);
+            live_ns += live_started.elapsed().as_nanos();
+        }
+        let wait_ms = wait_ns as f64 / 1e6;
+        let apply_ms = apply_ns as f64 / 1e6;
+        let live_ms = live_ns as f64 / 1e6;
+        tracing::info!(
+            entries = coordinator.report.entries_visited,
+            directories = coordinator.directories_read,
+            wait_ms = format_args!("{wait_ms:.1}"),
+            apply_ms = format_args!("{apply_ms:.1}"),
+            live_ms = format_args!("{live_ms:.1}"),
+            list_ms_sum = list_ms_sum,
+            max_list_ms = max_list_ms,
+            "walk breakdown"
+        );
+        if std::env::var_os("TIMBERSTAT_SCAN_STATS").is_some() {
+            eprintln!(
+                "STATS wait_ms={wait_ms:.1} apply_ms={apply_ms:.1} live_ms={live_ms:.1} list_ms_sum={list_ms_sum} max_list_ms={max_list_ms} dirs={}",
+                coordinator.directories_read,
+            );
         }
         progress(ScanProgress {
             entries_visited: coordinator.report.entries_visited,
@@ -239,10 +274,10 @@ fn worker(
             Err(_) => break,
         };
         let Ok(job) = job else { break };
-        if results
-            .send(list_directory(job, options, cancel, &mut buffer))
-            .is_err()
-        {
+        let started = Instant::now();
+        let mut listing = list_directory(job, options, cancel, &mut buffer);
+        listing.list_ms = started.elapsed().as_millis() as u64;
+        if results.send(listing).is_err() {
             break;
         }
     }
@@ -261,6 +296,8 @@ struct Coordinator<'a> {
     /// The scan root as it was given, so a failed folder below it can still report a path.
     root_path: PathBuf,
     options: &'a ScanOptions,
+    /// When set, slow folders are printed to stderr for profiling.
+    slow_trace_ms: Option<u64>,
 }
 
 impl Coordinator<'_> {
@@ -278,7 +315,27 @@ impl Coordinator<'_> {
             skipped,
             handle,
             items,
+            list_ms,
         } = listing;
+        let item_count = items.as_ref().map_or(0, Vec::len);
+        if list_ms >= 50 || self.slow_trace_ms.is_some_and(|limit| list_ms >= limit) {
+            let path = dir_path
+                .as_ref()
+                .cloned()
+                .unwrap_or_else(|| self.dir_path(dir_id));
+            tracing::debug!(
+                millis = list_ms,
+                entries = item_count,
+                path = %path.display(),
+                "slow directory listing"
+            );
+            if self.slow_trace_ms.is_some_and(|limit| list_ms >= limit) {
+                eprintln!(
+                    "SLOW millis={list_ms} entries={item_count} path={}",
+                    path.display()
+                );
+            }
+        }
         self.report.entries_visited += skipped;
 
         let items = match items {

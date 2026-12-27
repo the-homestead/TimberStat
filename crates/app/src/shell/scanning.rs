@@ -178,7 +178,14 @@ impl Shell {
             let split = timberstat_engine::probe::disk_space(&scan_root)
                 .map(|(capacity, free)| DriveSplit::new(capacity, free));
             let mut on_snapshot = |tree: &mut FileTree| {
+                let started = Instant::now();
                 let pruned = live::prune(tree, split);
+                tracing::debug!(
+                    prune_ms = started.elapsed().as_secs_f64() * 1_000.0,
+                    source_entries = tree.len(),
+                    pruned_entries = pruned.len(),
+                    "live snapshot pruned"
+                );
                 if let Ok(mut guard) = slot.lock() {
                     *guard = Some(pruned);
                 }

@@ -102,6 +102,8 @@ pub struct Listing {
     pub handle: Option<Arc<DirHandle>>,
     /// `Err` when the directory itself could not be opened.
     pub items: io::Result<Vec<Item>>,
+    /// How long the worker spent opening and listing this folder, in milliseconds.
+    pub list_ms: u64,
 }
 
 /// How to reach a folder: by path, or by parent handle + name.
@@ -159,6 +161,7 @@ pub fn list_directory(
         skipped,
         handle: if result.is_ok() { handle } else { None },
         items: result.map(|()| items),
+        list_ms: 0,
     }
 }
 

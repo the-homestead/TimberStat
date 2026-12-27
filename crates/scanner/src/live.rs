@@ -59,4 +59,10 @@ pub(crate) fn emit_if_due(tree: &mut FileTree, live: &mut Option<LiveState<'_>>)
     live.last = Instant::now();
     live.cost = live.last - started;
     live.dirty = false;
+    tracing::debug!(
+        cost_ms = live.cost.as_secs_f64() * 1_000.0,
+        gap_ms = live.gap().as_secs_f64() * 1_000.0,
+        entries = tree.len(),
+        "live snapshot"
+    );
 }
