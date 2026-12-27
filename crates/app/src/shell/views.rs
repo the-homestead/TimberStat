@@ -348,8 +348,8 @@ pub(super) fn ancestors(files: &FileTree, focus: NodeId) -> Vec<NodeId> {
 /// its path.
 fn crumb_name(files: &FileTree, node: NodeId) -> String {
     let name = files
-        .node(node)
-        .map(|entry| entry.name().to_string_lossy().into_owned())
+        .name(node)
+        .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
     if !name.is_empty() {
         return name;

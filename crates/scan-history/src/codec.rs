@@ -417,7 +417,7 @@ pub fn encode_tree_with_journal(
             schema_version,
             &EntryFields {
                 parent,
-                name: node.name(),
+                name: tree.name(id).unwrap_or(std::ffi::OsStr::new("")),
                 kind: node.kind(),
                 logical_size: node.logical_size(),
                 physical_size: node.physical_size(),
@@ -817,7 +817,7 @@ mod tests {
         assert_eq!(loaded.len(), 2);
         let root = loaded.root();
         let child = loaded.children(root).next().unwrap();
-        assert_eq!(loaded.node(child).unwrap().name(), OsStr::new("child.txt"));
+        assert_eq!(loaded.name(child).unwrap(), OsStr::new("child.txt"));
 
         let mut old = raw_with(&[EntryKind::Directory]);
         old.schema_version = CURRENT_SCHEMA - 1;

@@ -312,13 +312,14 @@ pub fn kind_of(tree: &FileTree, node: NodeId) -> Option<Kind> {
         }
         at = folder.parent();
     }
-    (entry.kind() != EntryKind::Directory).then(|| file_kind(&entry.name().to_string_lossy()))
+    (entry.kind() != EntryKind::Directory)
+        .then(|| file_kind(&tree.name(node).unwrap_or_default().to_string_lossy()))
 }
 
 /// The role a folder's name gives it, with the project check for generic names.
 fn role(tree: &FileTree, folder: NodeId) -> Option<Kind> {
     let entry = tree.node(folder)?;
-    let name = entry.name().to_string_lossy();
+    let name = tree.name(folder).unwrap_or_default().to_string_lossy();
     let kind = folder_kind(&name)?;
     if needs_project(&name)
         && !entry
@@ -379,8 +380,12 @@ fn needs_project(name: &str) -> bool {
 
 fn looks_like_project(tree: &FileTree, folder: NodeId) -> bool {
     tree.children(folder).any(|child| {
-        tree.node(child).is_some_and(|entry| {
-            let name = entry.name().to_string_lossy().to_ascii_lowercase();
+        tree.node(child).is_some_and(|_entry| {
+            let name = tree
+                .name(child)
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_ascii_lowercase();
             matches!(
                 name.as_str(),
                 "cargo.toml"

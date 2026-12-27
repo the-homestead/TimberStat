@@ -99,8 +99,12 @@ fn one_result_file_round_trips_summary_and_tree() {
     assert!(summary.complete);
     let names: Vec<String> = read
         .attached_ids()
-        .filter_map(|id| read.node(id))
-        .map(|node| node.name().to_string_lossy().into_owned())
+        .map(|id| {
+            read.name(id)
+                .unwrap_or(std::ffi::OsStr::new(""))
+                .to_string_lossy()
+                .into_owned()
+        })
         .collect();
     assert_eq!(names, vec!["root".to_string()]);
     std::fs::remove_dir_all(dir).unwrap();

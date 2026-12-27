@@ -87,7 +87,7 @@ pub(crate) fn collect_subtree(
             continue;
         };
         let path = match node.parent().and_then(|parent| folders.get(&parent)) {
-            Some(folder) => folder.join(node.name()),
+            Some(folder) => folder.join(tree.name(id).unwrap_or(std::ffi::OsStr::new(""))),
             None => base.join(tree.path_of(id).unwrap_or_default()),
         };
         if node.kind() == EntryKind::Directory {
@@ -184,7 +184,7 @@ fn first_paths(tree: &FileTree, roots: &[NodeId], base: &Path, cap: usize) -> Ve
         };
         let mut children: Vec<_> = tree
             .children(id)
-            .filter_map(|child| Some((tree.node(child)?.name(), child)))
+            .filter_map(|child| Some((tree.name(child)?, child)))
             .collect();
         children.sort_unstable_by_key(|&(name, _)| std::cmp::Reverse(name));
         stack.extend(

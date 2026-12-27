@@ -50,7 +50,8 @@ pub fn totals(tree: &FileTree, focus: NodeId, basis: Basis) -> Vec<ExtensionTota
                 pending.push(child);
                 continue;
             }
-            let entry = groups.entry(extension_of(node.name())).or_default();
+            let name = tree.name(child).unwrap_or_default();
+            let entry = groups.entry(extension_of(name)).or_default();
             entry.0 += bytes_of(tree, child, basis);
             entry.1 += 1;
         }
@@ -157,7 +158,7 @@ mod tests {
         let tree = scan(dir.path());
         let sub = tree
             .children(NodeId::ROOT)
-            .find(|id| tree.node(*id).is_some_and(|n| n.name() == "sub"))
+            .find(|id| tree.name(*id).is_some_and(|n| n == "sub"))
             .expect("sub folder");
         let rows = totals(&tree, sub, Basis::Logical);
         assert_eq!(rows.len(), 1);

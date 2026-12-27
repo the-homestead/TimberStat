@@ -25,7 +25,13 @@ pub(super) fn ensure_popup(shell: &mut Shell, window: &mut Window, cx: &mut Cont
         return;
     };
     let is_dir = entry.kind() == EntryKind::Directory;
-    let name = entry.name().to_string_lossy().into_owned();
+    let name = shell
+        .tree
+        .as_deref()
+        .and_then(|files| files.name(node))
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
     // A folder opens itself. A file opens the folder that holds it.
     let open_target = if is_dir { Some(node) } else { entry.parent() };
     // An imported snapshot's paths are not a live read of the disk: no reveal, no file operations.

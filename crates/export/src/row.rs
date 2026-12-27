@@ -113,8 +113,9 @@ pub(crate) fn row_from_tree(
     }
     let node = tree.node(id).ok_or(ExportError::MissingNode(id))?;
     let path = tree.path_of(id).ok_or(ExportError::MissingNode(id))?;
-    let name = node
-        .name()
+    let name = tree
+        .name(id)
+        .ok_or(ExportError::MissingNode(id))?
         .to_os_string()
         .into_string()
         .map_err(|name| ExportError::NonUnicodePath(PathBuf::from(name)))?;

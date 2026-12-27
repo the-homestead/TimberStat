@@ -187,8 +187,8 @@ fn child_named(
     name: &str,
 ) -> Option<timberstat_filesystem::NodeId> {
     tree.children(parent).find(|id| {
-        tree.node(*id)
-            .is_some_and(|node| node.name() == std::ffi::OsStr::new(name))
+        tree.name(*id)
+            .is_some_and(|node| node == std::ffi::OsStr::new(name))
     })
 }
 

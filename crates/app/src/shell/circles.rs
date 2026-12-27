@@ -87,8 +87,8 @@ pub fn circle_page(
     );
     for ((node, slot), bytes) in top.iter().take(8) {
         let name = files
-            .node(*node)
-            .map(|entry| entry.name().to_string_lossy().into_owned())
+            .name(*node)
+            .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default();
         let share = if focus_total > 0 {
             *bytes * 100.0 / focus_total as f64
@@ -176,7 +176,11 @@ fn circle_view(
         .node(node)
         .map(|entry| {
             (
-                entry.name().to_string_lossy().into_owned(),
+                files
+                    .name(node)
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
                 entry.kind() == EntryKind::Directory,
             )
         })

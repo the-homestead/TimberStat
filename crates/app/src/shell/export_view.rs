@@ -180,8 +180,8 @@ pub(super) fn csv_cell(value: &str) -> String {
 /// The focused folder's name, reduced to letters, digits and dashes, for the file name.
 fn file_slug(files: &FileTree, focus: NodeId) -> String {
     let name = files
-        .node(focus)
-        .map(|entry| entry.name().to_string_lossy().into_owned())
+        .name(focus)
+        .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
     let slug: String = name
         .chars()

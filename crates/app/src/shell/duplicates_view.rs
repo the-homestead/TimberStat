@@ -374,9 +374,9 @@ fn copy_row(
     p: Palette,
     handle: Entity<Shell>,
 ) -> Stateful<Div> {
-    let name = files.node(id).map_or_else(String::new, |entry| {
-        entry.name().to_string_lossy().into_owned()
-    });
+    let name = files
+        .name(id)
+        .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
     let folder = files
         .path_of(id)
         .and_then(|path| path.parent().map(|parent| parent.display().to_string()))

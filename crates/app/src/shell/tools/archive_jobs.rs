@@ -399,10 +399,14 @@ impl Shell {
     pub(in crate::shell) fn node_is_archive(&self, node: NodeId) -> bool {
         self.tree
             .as_deref()
-            .and_then(|tree| tree.node(node))
-            .is_some_and(|entry| {
-                entry.kind() == EntryKind::File && is_archive_name(&entry.name().to_string_lossy())
+            .and_then(|tree| {
+                let entry = tree.node(node)?;
+                Some(
+                    entry.kind() == EntryKind::File
+                        && is_archive_name(&tree.name(node)?.to_string_lossy()),
+                )
             })
+            .unwrap_or(false)
     }
 }
 

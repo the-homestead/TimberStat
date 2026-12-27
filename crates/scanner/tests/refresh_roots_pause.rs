@@ -29,7 +29,7 @@ fn scan(root: &Path, options: &ScanOptions) -> ScanOutput {
 
 fn child(tree: &FileTree, parent: NodeId, name: &str) -> Option<NodeId> {
     tree.children(parent)
-        .find(|id| tree.node(*id).is_some_and(|n| n.name() == name))
+        .find(|id| tree.name(*id).is_some_and(|n| n == name))
 }
 
 fn logical_total(tree: &FileTree) -> u64 {
@@ -184,7 +184,7 @@ fn subtree_refresh_picks_up_added_and_removed_files() {
     assert_eq!(logical_total(&out.tree), 4 + 7);
     assert!(child(&out.tree, sub, "old.bin").is_none());
     assert!(child(&out.tree, sub, "new.bin").is_some());
-    assert_eq!(out.tree.node(sub).unwrap().name(), "sub");
+    assert_eq!(out.tree.name(sub).unwrap(), "sub");
 }
 
 #[test]

@@ -109,7 +109,12 @@ fn modified_of(tree: &FileTree, node: NodeId) -> Option<i64> {
 /// starts with a dot. This is the same rule as `attr:hidden` in search.
 pub fn is_hidden(tree: &FileTree, node: NodeId) -> bool {
     tree.node(node).is_some_and(|entry| {
-        entry.metadata().is_hidden_attribute() || entry.name().to_string_lossy().starts_with('.')
+        entry.metadata().is_hidden_attribute()
+            || tree
+                .name(node)
+                .unwrap_or_default()
+                .to_string_lossy()
+                .starts_with('.')
     })
 }
 
@@ -189,7 +194,7 @@ pub fn name_chain(tree: &FileTree, node: NodeId) -> Vec<OsString> {
         let Some(entry) = tree.node(current) else {
             break;
         };
-        chain.push(entry.name().to_os_string());
+        chain.push(tree.name(current).unwrap_or_default().to_os_string());
         match entry.parent() {
             Some(parent) => current = parent,
             None => break,
@@ -203,8 +208,8 @@ pub fn name_chain(tree: &FileTree, node: NodeId) -> Vec<OsString> {
 pub fn resolve_chain(tree: &FileTree, chain: &[OsString]) -> Option<NodeId> {
     chain.iter().try_fold(NodeId::ROOT, |parent, name| {
         tree.children(parent).find(|&child| {
-            tree.node(child)
-                .is_some_and(|entry| entry.name() == name.as_os_str())
+            tree.name(child)
+                .is_some_and(|child_name| child_name == name.as_os_str())
         })
     })
 }
@@ -397,7 +402,7 @@ mod tests {
         let (_dir, tree) = sample();
         let inner = tree
             .children(NodeId::ROOT)
-            .find(|&id| tree.node(id).unwrap().name() == "big")
+            .find(|&id| tree.name(id).is_some_and(|n| n == "big"))
             .and_then(|big| tree.children(big).next())
             .unwrap();
         let chain = name_chain(&tree, inner);

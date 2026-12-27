@@ -73,7 +73,7 @@ pub fn apply_duplicate(
     while let Some((from, to)) = pending.pop() {
         let children: Vec<NodeId> = tree.children(from).collect();
         for child in children {
-            let name = tree.node(child)?.name().to_os_string();
+            let name = tree.name(child)?.to_os_string();
             let entry = copy_of(tree.node(child)?, name);
             let new_child = tree.add_child(to, entry).ok()?;
             pending.push((child, new_child));

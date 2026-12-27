@@ -113,7 +113,11 @@ impl FileTree {
                 let source_parent = node.parent.ok_or(TreeError::UnknownNode(member))?;
                 mapped[source_parent.index()].ok_or(TreeError::UnknownNode(source_parent))?
             };
-            let new_id = self.add_child(new_parent, entry_of(node))?;
+            let name = source
+                .name(member)
+                .ok_or(TreeError::UnknownNode(member))?
+                .to_os_string();
+            let new_id = self.add_child(new_parent, entry_of(node, name))?;
             mapped[member.index()] = Some(new_id);
         }
         tops.iter()
@@ -122,9 +126,9 @@ impl FileTree {
     }
 }
 
-fn entry_of(node: &Node) -> NewEntry {
+fn entry_of(node: &Node, name: std::ffi::OsString) -> NewEntry {
     NewEntry {
-        name: node.name().to_os_string(),
+        name,
         kind: node.kind,
         logical_size: node.logical_size,
         physical_size: node.physical_size,
@@ -171,7 +175,7 @@ mod tests {
         let grafted = merged.graft(merged.root(), &source).unwrap();
         merged.roll_up();
 
-        assert_eq!(merged.node(grafted).unwrap().name(), "src");
+        assert_eq!(merged.name(grafted).unwrap(), "src");
         assert_eq!(merged.node(merged.root()).unwrap().totals().logical, 10);
         assert_eq!(merged.node(grafted).unwrap().totals().files, 1);
         // The source is untouched.
@@ -214,7 +218,7 @@ mod tests {
         tree.roll_up();
 
         assert!(!tree.is_attached(old));
-        assert_eq!(tree.node(target).unwrap().name(), "target");
+        assert_eq!(tree.name(target).unwrap(), "target");
         assert_eq!(tree.node(tree.root()).unwrap().totals().logical, 7);
         assert_eq!(tree.node(target).unwrap().totals().files, 1);
     }

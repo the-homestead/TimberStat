@@ -169,8 +169,8 @@ pub fn compute(tree: &FileTree, focus: NodeId, basis: Basis, now: i64) -> Insigh
         .map(|id| HeatRow {
             node: *id,
             name: tree
-                .node(*id)
-                .map(|n| n.name().to_string_lossy().into_owned())
+                .name(*id)
+                .map(|name| name.to_string_lossy().into_owned())
                 .unwrap_or_default(),
             cells: [0; AGE_BUCKETS.len()],
             undated: 0,
@@ -194,7 +194,11 @@ pub fn compute(tree: &FileTree, focus: NodeId, basis: Basis, now: i64) -> Insigh
             let bytes = bytes_of(tree, id, basis);
             out.files += 1;
             out.bytes += bytes;
-            let name = node.name().to_string_lossy().to_lowercase();
+            let name = tree
+                .name(id)
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_lowercase();
             let ext = name
                 .rsplit_once('.')
                 .filter(|(stem, ext)| !stem.is_empty() && !ext.is_empty())
@@ -208,7 +212,12 @@ pub fn compute(tree: &FileTree, focus: NodeId, basis: Basis, now: i64) -> Insigh
                 .unwrap_or(SIZE_CLASSES.len() - 1);
             out.sizes[class].0 += 1;
             out.sizes[class].1 += bytes;
-            push_largest(&mut out.largest, id, bytes, node.name().to_string_lossy());
+            push_largest(
+                &mut out.largest,
+                id,
+                bytes,
+                tree.name(id).unwrap_or_default().to_string_lossy(),
+            );
             match node.metadata().modified_unix_secs {
                 Some(modified) => {
                     out.dated = true;

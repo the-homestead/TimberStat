@@ -49,10 +49,10 @@ pub fn analyse_with_locations(
         for child in index.children(id) {
             let node = index.node(child);
             match node.kind() {
-                EntryKind::Directory => pending.push((child, path.join(node.name()))),
+                EntryKind::Directory => pending.push((child, path.join(index.name(child)))),
                 kind => {
                     if node.is_unreadable() {
-                        found.unreadable(path.join(node.name()));
+                        found.unreadable(path.join(index.name(child)));
                     }
                     if kind == EntryKind::File {
                         classify_file(&index, child, &path, locations, &mut found);
@@ -168,7 +168,7 @@ fn classify_directory(
 
 fn directory_match(index: &TreeIndex<'_>, id: NodeId, path: &Path) -> Option<(Category, String)> {
     let node = index.node(id);
-    let name = node.name();
+    let name = index.name(id);
     if patterns::name_is(name, "node_modules") {
         return Some((
             Category::NodeModules,
@@ -228,7 +228,7 @@ fn classify_file(
     locations: &DevLocationSet,
     found: &mut Found,
 ) {
-    let name = index.node(id).name();
+    let name = index.name(id);
     if locations.may_name_file(name) || patterns::extension_in(name, &["vhdx"]) {
         let path = dir.join(name);
         if let Some((position, location)) = locations.file_match(&path) {
@@ -364,7 +364,7 @@ fn directory_distribution(index: &TreeIndex<'_>) -> Vec<DirectoryDistribution> {
             let node = index.node(id);
             let totals = node.totals();
             DirectoryDistribution {
-                path: index.scan_root().join(node.name()),
+                path: index.scan_root().join(index.name(id)),
                 logical_size: totals.logical,
                 allocated_size: totals.physical_known.then_some(totals.physical),
                 complete: totals.complete,

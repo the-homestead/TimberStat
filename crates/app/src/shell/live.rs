@@ -80,8 +80,8 @@ pub fn prune(src: &FileTree, split: Option<DriveSplit>) -> FileTree {
     let root = src.root();
     let kept = top_children(src, root);
     let root_name = src
-        .node(root)
-        .map_or_else(Default::default, |node| node.name().to_os_string());
+        .name(root)
+        .map_or_else(Default::default, |name| name.to_os_string());
     let mut out = FileTree::with_root(NewEntry {
         name: root_name,
         kind: EntryKind::Directory,
@@ -149,7 +149,7 @@ fn add_kid(src: &FileTree, out: &mut FileTree, to: NodeId, kid: NodeId, depth: u
     let Ok(new_id) = out.add_child(
         to,
         NewEntry {
-            name: node.name().to_os_string(),
+            name: src.name(kid).unwrap_or_default().to_os_string(),
             kind: node.kind(),
             logical_size: size.logical,
             physical_size: totals.physical_known.then_some(size.physical),
@@ -194,14 +194,14 @@ pub fn find_by_path(old: Option<&FileTree>, node: NodeId, new: &FileTree) -> Opt
     let mut current = node;
     while current != NodeId::ROOT {
         let entry = old.node(current)?;
-        names.push(entry.name().to_os_string());
+        names.push(old.name(current).unwrap_or_default().to_os_string());
         current = entry.parent()?;
     }
     let mut at = NodeId::ROOT;
     for name in names.iter().rev() {
         at = new.children(at).find(|child| {
-            new.node(*child)
-                .is_some_and(|entry| entry.name() == name.as_os_str())
+            new.name(*child)
+                .is_some_and(|child_name| child_name == name.as_os_str())
         })?;
     }
     Some(at)
@@ -217,7 +217,8 @@ pub fn remap_focus(old: Option<&FileTree>, focus: NodeId, new: &FileTree) -> Nod
 pub fn is_synthetic_node(files: &FileTree, node: NodeId) -> bool {
     files
         .node(node)
-        .is_some_and(|entry| is_synthetic(&entry.name().to_string_lossy()))
+        .and_then(|_| files.name(node))
+        .is_some_and(|name| is_synthetic(&name.to_string_lossy()))
 }
 
 /// The shown value of each pie slice this frame, tweened from its last value.
@@ -334,8 +335,12 @@ mod tests {
         );
         let names: Vec<String> = out
             .children(out.root())
-            .filter_map(|id| out.node(id))
-            .map(|node| node.name().to_string_lossy().into_owned())
+            .map(|id| {
+                out.name(id)
+                    .unwrap_or(std::ffi::OsStr::new(""))
+                    .to_string_lossy()
+                    .into_owned()
+            })
             .collect();
         assert!(names.iter().any(|name| name == FREE_NAME));
         assert!(names.iter().any(|name| name == UNSCANNED_NAME));
@@ -347,7 +352,7 @@ mod tests {
         let docs = old.children(old.root()).next().expect("docs");
         let new = prune(&sample(), None);
         let mapped = remap_focus(Some(&old), docs, &new);
-        assert_eq!(new.node(mapped).expect("mapped").name(), "docs");
+        assert_eq!(new.name(mapped).unwrap(), "docs");
         assert_eq!(remap_focus(None, docs, &new), NodeId::ROOT);
     }
 

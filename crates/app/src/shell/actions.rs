@@ -111,8 +111,8 @@ impl Shell {
         let text = self
             .tree
             .as_deref()
-            .and_then(|files| files.node(node))
-            .map(|entry| entry.name().to_string_lossy().into_owned());
+            .and_then(|files| files.name(node))
+            .map(|name| name.to_string_lossy().into_owned());
         self.put_text(text, cx);
     }
 
@@ -139,7 +139,11 @@ impl Shell {
         let entry = tree.node(node)?;
         let meta = entry.metadata();
         Some(EntryFacts {
-            name: entry.name().to_string_lossy().into_owned(),
+            name: tree
+                .name(node)
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned(),
             full_path: self.path_of_node(node)?.display().to_string(),
             kind: entry.kind(),
             logical_size: bytes_of(tree, node, Basis::Logical),

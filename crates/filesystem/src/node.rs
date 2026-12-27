@@ -1,7 +1,4 @@
-use std::{
-    ffi::{OsStr, OsString},
-    num::NonZeroU32,
-};
+use std::num::NonZeroU32;
 
 /// Stable index of a node inside a [`FileTree`](crate::FileTree).
 ///
@@ -94,50 +91,10 @@ pub struct Totals {
     pub complete: bool,
 }
 
-/// Longest valid-UTF-8 name stored inside the node without a heap allocation.
-const INLINE_NAME_BYTES: usize = 22;
-
-/// A node name: short valid UTF-8 names live inline; everything else is boxed.
-#[derive(Debug, Clone)]
-pub(crate) enum NodeName {
-    Inline {
-        bytes: [u8; INLINE_NAME_BYTES],
-        len: u8,
-    },
-    Heap(Box<OsStr>),
-}
-
-impl NodeName {
-    pub(crate) fn new(name: OsString) -> Self {
-        if let Some(text) = name.to_str() {
-            let bytes = text.as_bytes();
-            if bytes.len() <= INLINE_NAME_BYTES && bytes.len() <= u8::MAX as usize {
-                let mut inline = [0u8; INLINE_NAME_BYTES];
-                inline[..bytes.len()].copy_from_slice(bytes);
-                return Self::Inline {
-                    bytes: inline,
-                    len: bytes.len() as u8,
-                };
-            }
-        }
-        Self::Heap(name.into_boxed_os_str())
-    }
-
-    pub(crate) fn as_os_str(&self) -> &OsStr {
-        match self {
-            Self::Inline { bytes, len } => {
-                let slice = &bytes[..usize::from(*len)];
-                std::str::from_utf8(slice).map_or(OsStr::new(""), OsStr::new)
-            }
-            Self::Heap(name) => name,
-        }
-    }
-}
-
 /// One entry in the tree. Fields are read through accessors; only the tree mutates them.
 #[derive(Debug, Clone)]
 pub struct Node {
-    pub(crate) name: NodeName,
+    pub(crate) name: crate::names::NameRef,
     pub(crate) parent: Option<NodeId>,
     pub(crate) first_child: Option<NodeId>,
     pub(crate) last_child: Option<NodeId>,
@@ -157,10 +114,6 @@ pub struct Node {
 }
 
 impl Node {
-    pub fn name(&self) -> &OsStr {
-        self.name.as_os_str()
-    }
-
     pub fn parent(&self) -> Option<NodeId> {
         self.parent
     }
@@ -201,26 +154,5 @@ impl Node {
     /// Subtree aggregates. Valid only after [`FileTree::roll_up`](crate::FileTree::roll_up).
     pub fn totals(&self) -> Totals {
         self.totals
-    }
-}
-
-#[cfg(test)]
-mod name_tests {
-    use super::*;
-
-    #[test]
-    fn short_names_stay_inline_and_long_names_use_the_heap() {
-        let short = NodeName::new(OsString::from("readme.txt"));
-        assert!(matches!(short, NodeName::Inline { .. }));
-        assert_eq!(short.as_os_str(), OsStr::new("readme.txt"));
-
-        let long = NodeName::new(OsString::from(
-            "a-very-long-file-name-that-cannot-fit-inline.bin",
-        ));
-        assert!(matches!(long, NodeName::Heap(_)));
-        assert_eq!(
-            long.as_os_str(),
-            OsStr::new("a-very-long-file-name-that-cannot-fit-inline.bin")
-        );
     }
 }

@@ -136,8 +136,8 @@ impl Shell {
         let Some(old) = self
             .tree
             .as_deref()
-            .and_then(|files| files.node(node))
-            .map(|entry| entry.name().to_string_lossy().into_owned())
+            .and_then(|files| files.name(node))
+            .map(|name| name.to_string_lossy().into_owned())
         else {
             return;
         };

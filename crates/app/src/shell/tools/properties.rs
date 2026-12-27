@@ -41,7 +41,11 @@ impl Shell {
             return;
         };
         let logical = bytes_of(tree, node, Basis::Logical);
-        let name = entry.name().to_string_lossy().into_owned();
+        let name = tree
+            .name(node)
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned();
         let mut rows = vec![
             ("Name", name.clone()),
             (
