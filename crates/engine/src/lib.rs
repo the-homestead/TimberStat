@@ -109,8 +109,9 @@ pub fn volumes() -> std::io::Result<Vec<PathBuf>> {
 fn with_common_exclusions(root: &Path, options: &ScanOptions) -> ScanOptions {
     let mut effective = options.clone();
     if effective.skip_common_folders {
+        // Only an exclusion rule: the scanner compares paths and never probes this folder.
         let temp = root.join("Windows").join("WinSxS").join("Temp");
-        if temp.is_dir() && !effective.exclude.contains(&temp) {
+        if !effective.exclude.contains(&temp) {
             effective.exclude.push(temp);
         }
     }
