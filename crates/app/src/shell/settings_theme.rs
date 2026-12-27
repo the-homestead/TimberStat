@@ -282,7 +282,7 @@ fn primary_tile(
     cx: &App,
 ) -> AnyElement {
     let label = label.to_string();
-    let click_label = label.clone();
+    let click_id = id.to_string();
     let swatch_ring = if is_selected { ring } else { cx.theme().border };
     let label_color = if is_selected {
         cx.theme().foreground
@@ -308,7 +308,7 @@ fn primary_tile(
         .when(is_selected, |this| this.bg(cx.theme().muted.opacity(0.5)))
         .on_click(move |_, _, cx| {
             let mut sel = crate::theme::current_selection(cx);
-            sel.primary = Some(click_label.clone());
+            sel.primary = Some(click_id.clone());
             crate::theme::set_palette_accent(sel, cx);
         })
         .child(
