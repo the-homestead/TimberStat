@@ -221,7 +221,10 @@ fn parse_file_name(attr: &[u8]) -> Result<Option<NameEntry>, NtfsError> {
         .0
         .iter()
         .map(|pair| u16::from_le_bytes(*pair));
-    let mut name = String::with_capacity(name_len);
+    // A fixed small hint: the on-disk length is at most 255 UTF-16 units, and a constant
+    // capacity keeps the allocation from tracking untrusted metadata.
+    const NAME_CAPACITY_HINT: usize = 24;
+    let mut name = String::with_capacity(NAME_CAPACITY_HINT);
     for unit in char::decode_utf16(units) {
         name.push(unit.unwrap_or(char::REPLACEMENT_CHARACTER));
     }
