@@ -3,6 +3,117 @@
 All notable changes to TimberStat are documented here. This file is generated from
 Conventional Commits by git-cliff on each release; do not edit it by hand.
 
+## [0.6.0] - 2026-12-27
+
+### Added
+
+- **core:** Add a Show changelog command (1a7d60e)
+- **app:** Show the changelog from the Help menu (4def81f)
+- **core:** Add an About command (9b722af)
+- **app:** Add an About dialog to the Help menu (2cc492c)
+- **app:** Describe Homestead Systems and link its pages in About (23548cc)
+- **app:** Split the changelog into a card per release (6d488cd)
+- **app:** Enhance About dialog description with additional community details (03c318d)
+- **usn:** Parse change-journal records and expose a visiting reader (da51807)
+- **usn:** Merge change-journal record parsing (2fdc1d4)
+- **ntfs:** Tag MFT tree nodes with their file reference (ad133d6)
+- **ntfs:** Merge MFT file references on tree nodes (9cfa4fb)
+- **scan-history:** Persist a USN journal checkpoint per saved scan (be11c3f)
+- **scan-history:** Merge saved-scan journal checkpoints (dd7863b)
+- **usn:** Apply journal changes to a saved Fast baseline (a7802ff)
+- **usn:** Merge incremental journal refresh for Fast scans (32b2964)
+- **scanner:** Log slow folder listings and walk timing breakdown (b25b797)
+- **settings:** Add debug logging and scanner tuning controls (c3fd2bc)
+- **settings:** Add filters tab, folder picker and default skip lists (0a51002)
+- **settings:** Separate the exclusion tables with rules (2457987)
+
+### Fixed
+
+- **uninstall:** Offer an install folder as certain only when it holds the program (f91b44a)
+- **ntfs:** Reject a runlist offset past its attribute (dd1e820)
+- **ntfs:** Do not allocate a saved tree's claimed name length up front (2621490)
+- **app:** Keep each preview path on one line (facb62c)
+- **app:** Show the Restore list as names with their folders (c38cf31)
+- **app:** Name the copyright holder in the app details (83952bf)
+- **scanner:** Build the Windows path helper only on Windows (a836134)
+- **scanner:** Silence the Windows-only Location fields on other targets (89cf205)
+- **scanner:** Merge main's Linux clippy fix into dir-query branch (b172cbb)
+- **settings:** Show the palette accent in the custom accent picker (920954b)
+- **settings:** Pick exclusion folders without freezing the UI (3c475ba)
+- **themes:** Store the primary preset id when a swatch is clicked (c96689c)
+- **ntfs:** Bound the file-name capacity hint (18351d2)
+- **engine:** Keep the servicing-temp exclusion path-only (9762347)
+
+### Performance
+
+- **fileops:** Preview a delete without listing every entry (12c6547)
+- **bench:** Warm up scans, sweep threads, and gate regressions (a600e18)
+- **scanner:** Open folders relative to their parent handle (25669d5)
+- **scan:** Cap live snapshot cost and inline file identity (c5dc04b)
+- **tree:** Store nodes in fixed-size chunks instead of one growing Vec (b85bd8c)
+- **ntfs:** Trim the Fast scan's catalog, MFT read and tree IO (771ae5c)
+- **ntfs:** Move catalog names into the tree and unshare parser queues (a324b98)
+- **scan-history:** Encode scan files straight from the tree or scan (acf5cf6)
+- **walk:** Drop full paths from NTFS folder jobs and skip fresh roll-up reset (462fed2)
+- **scan:** Merge walk path and roll-up improvements (1dc9478)
+- **scan-history:** Decode saved scans straight into the tree (c4c42ca)
+- **scan-history:** Merge streamed saved-scan opening (c5432dd)
+- **ntfs:** Fold MFT records into the catalog from the parser workers (737357b)
+- **ntfs:** Merge sharded catalog inserts (2dd6f64)
+- **ntfs:** Reuse catalog entries in place while building the tree (f8aeae2)
+- **ntfs:** Merge in-place catalog tree building (6119a25)
+- **walk:** Compare skipped folder names without lossy copies (b915441)
+- **walk:** Merge lossless skipped-name comparison (ddc79c0)
+- **diskprobe:** Skip the empty-trailing directory query on NTFS (17a2d3c)
+- **diskprobe:** Merge skipped trailing directory query (4810f5a)
+- **walk:** Poll cancellation once per progress interval instead of every entry (2a8e050)
+- **walk:** Merge coordinator cancellation polling change (78b5339)
+- **walk:** Precompute normalized extension exclusions once per scan (51d8a78)
+- **walk:** Merge precomputed exclusion checks (ee3a9bc)
+- **filesystem:** Store short node names inline instead of boxing every name (4b6594e)
+- **filesystem:** Merge inline short node names (f63ae51)
+- **filesystem:** Store node names in a shared tree-name arena (da8fe1e)
+- **filesystem:** Merge shared tree-name arena and API sweep (d49fbd4)
+
+### Changed
+
+- **settings:** Use rfd for the native folder picker (d4e0efe)
+
+### Documentation
+
+- **security:** Link private reporting and mention fuzzing (4ad718b)
+- **readme:** Add the copyright notice (1df2644)
+- **readme:** Name the copyright holder (9c2c36a)
+- **readme:** Add release, build and license badges (4655d5d)
+- **readme:** Open each screenshot full size when clicked (94b811f)
+- **ideas:** Refresh open plans and add feature proposals (eef7ea3)
+
+### Tests
+
+- **fuzz:** Add targets for the NTFS and archive listing parsers (d0b67ab)
+
+### Build and CI
+
+- Bump the actions group across 1 directory with 3 updates (#1) (370f7c8)
+- **winget:** Update the manifests to 0.5.2 (5d2c587)
+- **winget:** Use the 1.28 manifest format (dbab08b)
+- **winget:** Add copyright and versioned license and README links (517f9de)
+- Add clippy results to code scanning (308ac64)
+- Add OpenSSF Scorecard analysis (f74893c)
+- Set the toolchain for clippy code scanning (1e3561a)
+- Run beta from the push instead of workflow_run (51a813f)
+- Stop storing git credentials after checkout (9d21faa)
+- **fuzz:** Run the fuzz targets on parser changes and weekly (41d794f)
+- **fuzz:** Build the targets for glibc, not musl (e54fe3a)
+- **winget:** Name the copyright holder (c4bdee7)
+- **deps:** Update rfd to 0.18 (93ba698)
+- **deps:** Update zbus 6.5 to 6.9 for RUSTSEC-2026-0724 (f2d2813)
+- **deny:** Ignore RUSTSEC-2026-0724 for zbus 5.x until a fix ships (ab94d87)
+
+### Maintenance
+
+- Stop tracking python bytecode caches (4d4cacb)
+
 ## [0.5.2] - 2026-12-25
 
 ### Fixed

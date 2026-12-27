@@ -7218,7 +7218,7 @@ dependencies = [
 
 [[package]]
 name = "timberstat-app"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "anyhow",
  "embed-resource",
@@ -7253,7 +7253,7 @@ dependencies = [
 
 [[package]]
 name = "timberstat-archive"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "tempfile",
  "thiserror 2.0.21",
@@ -7262,7 +7262,7 @@ dependencies = [
 
 [[package]]
 name = "timberstat-cli"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -7284,7 +7284,7 @@ dependencies = [
 
 [[package]]
 name = "timberstat-core"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "config",
  "directories",
@@ -7297,7 +7297,7 @@ dependencies = [
 
 [[package]]
 name = "timberstat-dev-storage"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "tempfile",
  "timberstat-filesystem",
@@ -7306,7 +7306,7 @@ dependencies = [
 
 [[package]]
 name = "timberstat-diskprobe"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "image",
  "tempfile",
@@ -7315,7 +7315,7 @@ dependencies = [
 
 [[package]]
 name = "timberstat-duplicates"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "blake3",
  "rayon",
@@ -7327,7 +7327,7 @@ dependencies = [
 
 [[package]]
 name = "timberstat-engine"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "timberstat-core",
  "timberstat-diskprobe",
@@ -7342,7 +7342,7 @@ dependencies = [
 
 [[package]]
 name = "timberstat-export"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -7356,7 +7356,7 @@ dependencies = [
 
 [[package]]
 name = "timberstat-fileops"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "tempfile",
  "thiserror 2.0.21",
@@ -7366,14 +7366,14 @@ dependencies = [
 
 [[package]]
 name = "timberstat-filesystem"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "timberstat-hashing"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "blake3",
  "crc32fast",
@@ -7387,7 +7387,7 @@ dependencies = [
 
 [[package]]
 name = "timberstat-ntfs"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "thiserror 2.0.21",
  "timberstat-filesystem",
@@ -7395,7 +7395,7 @@ dependencies = [
 
 [[package]]
 name = "timberstat-perf"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "criterion",
  "serde",
@@ -7408,7 +7408,7 @@ dependencies = [
 
 [[package]]
 name = "timberstat-scan-comparison"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "proptest",
  "thiserror 2.0.21",
@@ -7418,7 +7418,7 @@ dependencies = [
 
 [[package]]
 name = "timberstat-scan-history"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "blake3",
  "tempfile",
@@ -7428,7 +7428,7 @@ dependencies = [
 
 [[package]]
 name = "timberstat-scanner"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "tempfile",
  "thiserror 2.0.21",
@@ -7439,7 +7439,7 @@ dependencies = [
 
 [[package]]
 name = "timberstat-search"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "regex",
  "thiserror 2.0.21",
@@ -7448,7 +7448,7 @@ dependencies = [
 
 [[package]]
 name = "timberstat-storage-insights"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "directories",
  "tempfile",
@@ -7457,7 +7457,7 @@ dependencies = [
 
 [[package]]
 name = "timberstat-uninstall"
-version = "0.5.2"
+version = "0.6.0"
 dependencies = [
  "serde",
  "serde_json",
