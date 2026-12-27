@@ -152,7 +152,7 @@ Files built from now on also carry a GitHub build attestation:
 - **Highlight a file type.** Click one in Extensions and the charts dim everything else. Click it
   again to go back.
 - **Logical or on-disk size.** Switch every view between file size and space actually
-  allocated (on-disk sizes come from a Fast NTFS scan).
+  allocated (on Windows, on-disk sizes need a Fast NTFS scan; Linux scans report them directly).
 - **Duplicates.** Groups files of equal size, compares a sample, then a BLAKE3 hash, then the
   bytes. It only reports; nothing is deleted for you.
 - **File operations.** Right-click any item: delete to the Recycle Bin, delete permanently
@@ -171,7 +171,7 @@ Files built from now on also carry a GitHub build attestation:
   Store apps or entries whose uninstaller is gone. Remove one, then review the files and settings
   it left behind and choose what goes.
 - **More views.** Age heatmap, modification timeline and storage composition beside the treemap,
-  sunburst, pie, icicle and circle packing.
+  sunburst, pie, icicle, circle packing, slice-and-dice and binary treemap.
 - **Color by kind or age.** The treemap colors what data *is*: code, build output, caches,
   toolchains, Git, cloud-synced folders, video, images, documents, programs and more. Files take
   the color of the folder that defines them, so a whole `node_modules` reads as one cache.
@@ -193,10 +193,23 @@ Files built from now on also carry a GitHub build attestation:
   entry offers it. Confirming downloads the installer, checks it against `SHA256SUMS.txt`,
   installs it and restarts. A portable copy, or one installed for all users with the MSI, opens
   the download page instead.
-- **Command line.** `timberstat-cli` scans, lists large files, hashes, finds duplicates and
-  compares scans without opening the window. See [Command line](#command-line).
+- **Command line.** `timberstat-cli` scans, lists large files, hashes, finds duplicates,
+  compares scans, works with archives and manifests, and runs profiles without opening the window. See [Command line](#command-line).
 - **Themes.** Light, dark, high-contrast and color palettes, an accent color, a corner radius
   setting, and adjustable UI scale.
+
+## What it never does
+
+- **Delete anything on its own.** Insights and duplicates only report. Deletion happens when you
+  choose it, and it goes through a preview and a confirmation.
+- **Walk into symlinks or junctions.** They are listed as entries and never followed.
+- **Open devices, pipes or sockets.** Special entries are listed, never opened.
+- **Send your files or scan results anywhere.** The only network traffic is the update check against
+  GitHub, and a download starts only when you confirm an update.
+- **Show a complete total for an incomplete scan.** Unreadable folders are listed and their totals are
+  marked partial.
+- **Replace a file during extraction without asking,** or write outside the folder you chose.
+- **Ask for administrator rights on its own.** Fast NTFS asks only when you click it.
 
 ## Search
 
@@ -216,7 +229,7 @@ NOT attr:hidden (dup:yes)      not hidden, and part of a duplicate group
 | `path:Games` | full path contains |
 | `ext:iso,zip` | extension in the list |
 | `size:>1gb`, `size:1gb..2gb`, `size:empty` | size (binary units: 1 kb = 1024 bytes) |
-| `alloc:>500mb` | on-disk size (Fast NTFS scans) |
+| `alloc:>500mb` | on-disk size (Fast NTFS scans on Windows) |
 | `modified:<7d`, `modified:2024-01-01..2024-06-30` | age (`d` `w` `m` `y`) or UTC dates |
 | `type:file`, `type:dir`, `type:symlink` | entry kind |
 | `attr:hidden`, `attr:readonly`, `attr:reparse` | attributes |
@@ -324,6 +337,38 @@ Keyboard: Tab moves through the treemap tiles and the sunburst legend rows. Ente
 | `crates/dev-storage` | Developer storage detection and sizing |
 | `crates/core` | Configuration, logging, shared types |
 | `crates/perf` | Benchmark suite, not shipped |
+
+## FAQ
+
+**Why does Fast NTFS ask for administrator rights?**
+It reads the volume's master file table directly, and Windows allows that only for administrators.
+Walk scans need no rights.
+
+**Why does Fast NTFS say the volume is not NTFS?**
+Fast NTFS reads only NTFS volumes. For any other file system, use a Walk scan.
+
+**Why is a folder marked partial?**
+TimberStat could not read everything in it, usually because of permissions or files in use. The
+entries it could not read are listed, so you can see what was skipped.
+
+**Why don't the sizes match Explorer?**
+TimberStat totals follow the size basis you chose. Logical size is what a file says it holds. On-disk
+size is the space it takes, so compressed and sparse files differ, and hard links count once. Explorer
+uses its own rules, so its numbers can differ too.
+
+**Is it safe to delete what it finds?**
+Deletion goes to the Recycle Bin and asks first. Permanent delete also asks, and you type to confirm.
+
+**Which platforms are supported?**
+The platform badge lists Windows and Linux. Fast NTFS, uninstall and the Windows integrations are
+Windows only. macOS is not a listed platform.
+
+**Why does an archive say no handler is available?**
+TimberStat reads and writes archives through installed archive programs, such as 7-Zip. Install one,
+then open the archive again.
+
+**Can I change the keyboard shortcuts?**
+Yes. Press **?** to see every shortcut, and change any of them there.
 
 ## License
 
