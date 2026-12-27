@@ -200,6 +200,14 @@ pub struct Shell {
     exclude_extensions: Vec<String>,
     /// Folders every walk leaves out. Saved in config.json.
     exclude_paths: Vec<PathBuf>,
+    /// Folder names skipped wherever they appear. Saved in config.json.
+    exclude_folder_names: Vec<String>,
+    /// Directory-listing worker threads; 0 means automatic.
+    scan_threads: u32,
+    /// Leave out hidden and system entries.
+    skip_hidden: bool,
+    /// Count each hard-linked file once.
+    track_hardlinks: bool,
     ui_scale: f32,
     layout: WorkspaceLayout,
     workspaces: workspace_manager::WorkspaceUi,
@@ -265,6 +273,8 @@ pub struct Shell {
     tween_task: Option<Task<()>>,
     /// Live charts jump to each layout instead of animating. Saved in config.json.
     reduced_motion: bool,
+    /// Detailed debug logging is enabled (Settings > Diagnostics).
+    debug_logging: bool,
     /// What the treemap's colors mean. Saved in config.json.
     color_mode: timberstat_core::config::ColorMode,
     /// The palette and kind colors the user chose. Saved in config.json.
@@ -299,6 +309,14 @@ pub struct ScanSettings {
     pub exclude_extensions: Vec<String>,
     /// Folders every walk leaves out, with everything beneath them.
     pub exclude_paths: Vec<PathBuf>,
+    /// Folder names every walk leaves out wherever they appear.
+    pub exclude_folder_names: Vec<String>,
+    /// Directory-listing worker threads; 0 means automatic.
+    pub scan_threads: u32,
+    /// Leave out hidden and system entries.
+    pub skip_hidden: bool,
+    /// Count each hard-linked file once.
+    pub track_hardlinks: bool,
 }
 
 /// What a new window's shell starts from besides its layout.
@@ -311,6 +329,7 @@ pub struct ShellStart {
     pub bookmarks: Vec<PathBuf>,
     pub recent_locations: Vec<PathBuf>,
     pub reduced_motion: bool,
+    pub debug_logging: bool,
     pub color_mode: timberstat_core::config::ColorMode,
     pub treemap_colors: timberstat_core::config::TreemapColors,
     pub shortcuts: std::collections::BTreeMap<String, String>,
@@ -378,6 +397,10 @@ impl Shell {
             key_focus: start.key_focus,
             exclude_extensions: start.scan.exclude_extensions,
             exclude_paths: start.scan.exclude_paths,
+            exclude_folder_names: start.scan.exclude_folder_names,
+            scan_threads: start.scan.scan_threads,
+            skip_hidden: start.scan.skip_hidden,
+            track_hardlinks: start.scan.track_hardlinks,
             ui_scale: timberstat_core::config::clamp_ui_scale(ui_scale),
             layout,
             workspaces,
@@ -428,6 +451,7 @@ impl Shell {
             chart_tweens: RefCell::new(ChartTweens::default()),
             tween_task: None,
             reduced_motion: start.reduced_motion,
+            debug_logging: start.debug_logging,
             color_mode: start.color_mode,
             treemap_scheme: Arc::new(treemap::color::Scheme::from_config(&start.treemap_colors)),
             treemap_colors: start.treemap_colors,

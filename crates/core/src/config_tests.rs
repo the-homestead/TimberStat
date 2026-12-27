@@ -88,6 +88,11 @@ fn save_then_load_round_trips_every_theme() {
             bookmarks: Vec::new(),
             recent_locations: Vec::new(),
             reduced_motion: false,
+            debug_logging: false,
+            exclude_folder_names: Vec::new(),
+            scan_threads: 0,
+            scan_skip_hidden: false,
+            scan_track_hardlinks: true,
             color_mode: ColorMode::Kind,
             tree_column_widths: default_tree_column_widths(),
         };
@@ -139,6 +144,11 @@ fn save_replaces_existing_file_and_leaves_no_temporary_file() {
         bookmarks: Vec::new(),
         recent_locations: Vec::new(),
         reduced_motion: false,
+        debug_logging: false,
+        exclude_folder_names: Vec::new(),
+        scan_threads: 0,
+        scan_skip_hidden: false,
+        scan_track_hardlinks: true,
         color_mode: ColorMode::Kind,
         tree_column_widths: default_tree_column_widths(),
     };
@@ -387,4 +397,31 @@ fn accent_and_view_depths_round_trip_without_touching_other_fields() {
 
     store_accent_color(&path, None).unwrap();
     assert_eq!(layered_load(&path, no_env()).unwrap().accent_color, None);
+}
+
+#[test]
+fn debug_logging_defaults_off_and_round_trips() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = temp_path(&dir);
+    assert!(!layered_load(&path, no_env()).unwrap().debug_logging);
+    store_debug_logging(&path, true).unwrap();
+    assert!(layered_load(&path, no_env()).unwrap().debug_logging);
+    store_debug_logging(&path, false).unwrap();
+    assert!(!layered_load(&path, no_env()).unwrap().debug_logging);
+}
+
+#[test]
+fn scan_tuning_round_trips() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = temp_path(&dir);
+    let defaults = layered_load(&path, no_env()).unwrap();
+    assert!(!defaults.scan_skip_hidden);
+    assert!(defaults.scan_track_hardlinks);
+    assert_eq!(defaults.scan_threads, 0);
+    store_scan_tuning(&path, vec!["node_modules".into()], 12, true, false).unwrap();
+    let loaded = layered_load(&path, no_env()).unwrap();
+    assert_eq!(loaded.exclude_folder_names, ["node_modules"]);
+    assert_eq!(loaded.scan_threads, 12);
+    assert!(loaded.scan_skip_hidden);
+    assert!(!loaded.scan_track_hardlinks);
 }

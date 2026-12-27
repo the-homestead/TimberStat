@@ -24,7 +24,14 @@ use crate::{history, scan::summarize, search::Query};
 impl Shell {
     /// Walk options for the next scan: the saved exclusions and a fresh pause control.
     pub(super) fn scan_options(&self) -> ScanOptions {
-        timberstat_engine::options::scan_options(&self.exclude_extensions, &self.exclude_paths)
+        timberstat_engine::options::scan_options(
+            &self.exclude_extensions,
+            &self.exclude_paths,
+            &self.exclude_folder_names,
+            self.scan_threads as usize,
+            self.skip_hidden,
+            self.track_hardlinks,
+        )
     }
 
     /// Pauses a running walk, or resumes a paused one. Listings already in flight finish.
@@ -60,6 +67,56 @@ impl Shell {
                 tracing::error!(%error, "exclusions changed but no config path is available");
             }
         }
+        cx.notify();
+    }
+
+    /// Saves the scanner tuning fields to config.json and logs a failed write.
+    fn save_scan_tuning(&self) {
+        match config::default_config_path() {
+            Ok(path) => {
+                if let Err(error) = config::store_scan_tuning(
+                    &path,
+                    self.exclude_folder_names.clone(),
+                    self.scan_threads,
+                    self.skip_hidden,
+                    self.track_hardlinks,
+                ) {
+                    tracing::error!(%error, "scan settings changed but could not be saved");
+                }
+            }
+            Err(error) => tracing::error!(%error, "scan settings changed but no config path"),
+        }
+    }
+
+    /// Sets the folder names every scan skips wherever they appear, and saves them.
+    pub fn set_exclude_folder_names(&mut self, names: Vec<String>, cx: &mut Context<Self>) {
+        self.exclude_folder_names = names
+            .into_iter()
+            .map(|name| name.trim().to_owned())
+            .filter(|name| !name.is_empty())
+            .collect();
+        self.save_scan_tuning();
+        cx.notify();
+    }
+
+    /// Sets the directory-listing worker count (0 picks the automatic default), and saves it.
+    pub fn set_scan_threads(&mut self, threads: u32, cx: &mut Context<Self>) {
+        self.scan_threads = threads;
+        self.save_scan_tuning();
+        cx.notify();
+    }
+
+    /// Sets whether hidden and system entries are left out, and saves it.
+    pub fn set_scan_skip_hidden(&mut self, skip: bool, cx: &mut Context<Self>) {
+        self.skip_hidden = skip;
+        self.save_scan_tuning();
+        cx.notify();
+    }
+
+    /// Sets whether hard-linked files are counted once or by link, and saves it.
+    pub fn set_scan_track_hardlinks(&mut self, track: bool, cx: &mut Context<Self>) {
+        self.track_hardlinks = track;
+        self.save_scan_tuning();
         cx.notify();
     }
 

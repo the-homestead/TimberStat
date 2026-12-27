@@ -166,6 +166,23 @@ pub fn list_directory(
 }
 
 /// True when an exclusion drops this entry. `path` is built only when a path exclusion needs it.
+/// True for a hidden or system entry. Windows uses the file attributes; Unix treats a
+/// leading dot as hidden.
+fn hidden_or_system(name: &OsStr, metadata: &timberstat_filesystem::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        let _ = name;
+        metadata
+            .windows_attributes
+            .is_some_and(|attrs| attrs & 0x6 != 0)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = metadata;
+        name.as_encoded_bytes().starts_with(b".")
+    }
+}
+
 fn excluded(dir: Option<&Path>, name: &OsStr, is_file: bool, options: &ScanOptions) -> bool {
     (dir.is_some_and(|dir| {
         !options.exclude.is_empty() && is_excluded(&dir.join(name), &options.exclude)
@@ -227,6 +244,10 @@ fn list_into(
         } else {
             EntryKind::File
         };
+        if options.skip_hidden && entry.attributes & 0x6 != 0 {
+            *skipped += 1;
+            return;
+        }
         if excluded(dir, &entry.name, kind == EntryKind::File, options) {
             *skipped += 1;
             return;
@@ -337,6 +358,11 @@ fn list_std(
         } else {
             EntryKind::Other
         };
+        let metadata = metadata_of(&md);
+        if options.skip_hidden && hidden_or_system(&name, &metadata) {
+            *skipped += 1;
+            continue;
+        }
         if excluded(Some(dir), &name, kind == EntryKind::File, options) {
             *skipped += 1;
             continue;
@@ -351,7 +377,7 @@ fn list_std(
             // A symlink's own length is its target path, not file data, so it adds nothing.
             logical: if kind == EntryKind::File { md.len() } else { 0 },
             physical: physical_of(&md, kind),
-            metadata: metadata_of(&md),
+            metadata,
             file_id: file_id_of(&md, kind),
             device: device_of(&md),
             name,

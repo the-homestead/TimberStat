@@ -395,7 +395,7 @@ impl Coordinator<'_> {
             };
             identity = Some(id);
             // A later link to a file already charged takes no space of its own.
-            if !self.seen_identities.insert(id) {
+            if self.options.track_hardlinks && !self.seen_identities.insert(id) {
                 hardlink_duplicate = true;
                 physical = Some(0);
                 self.report.hardlink_duplicates += 1;

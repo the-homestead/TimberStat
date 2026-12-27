@@ -75,6 +75,9 @@ fn main() -> Result<()> {
             }
         }
     };
+    if !timberstat_core::logging::env_overrides() {
+        timberstat_core::logging::set_debug(app_config.debug_logging);
+    }
     tracing::info!(path = %config_path.display(), theme = ?app_config.theme, "starting TimberStat");
     let layout = app_config.workspace.clone().unwrap_or_default();
 
@@ -98,6 +101,10 @@ fn main() -> Result<()> {
             let scan = shell::ScanSettings {
                 exclude_extensions: app_config.exclude_extensions.clone(),
                 exclude_paths: app_config.exclude_paths.clone(),
+                exclude_folder_names: app_config.exclude_folder_names.clone(),
+                scan_threads: app_config.scan_threads,
+                skip_hidden: app_config.scan_skip_hidden,
+                track_hardlinks: app_config.scan_track_hardlinks,
             };
             let charts = shell::ChartConfig {
                 sunburst_rings: app_config.sunburst_rings,
@@ -133,6 +140,7 @@ fn main() -> Result<()> {
                                 bookmarks: app_config.bookmarks.clone(),
                                 recent_locations: app_config.recent_locations.clone(),
                                 reduced_motion: app_config.reduced_motion,
+                                debug_logging: app_config.debug_logging,
                                 color_mode: app_config.color_mode,
                                 treemap_colors: app_config.treemap_colors.clone(),
                                 shortcuts: app_config.shortcuts.clone(),

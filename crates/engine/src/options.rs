@@ -10,12 +10,34 @@ use timberstat_scanner::{ScanOptions, is_excluded_extension, is_skipped_name};
 /// Walk options for the folders and file types to leave out (as saved in Settings, see
 /// `timberstat_core::config::AppConfig`'s `exclude_paths` and `exclude_extensions`). Pause, thread count and
 /// the built-in skipped folders keep their defaults.
-pub fn scan_options(extensions: &[String], folders: &[PathBuf]) -> ScanOptions {
-    ScanOptions {
+pub fn scan_options(
+    extensions: &[String],
+    folders: &[PathBuf],
+    folder_names: &[String],
+    threads: usize,
+    skip_hidden: bool,
+    track_hardlinks: bool,
+) -> ScanOptions {
+    let mut options = ScanOptions {
         exclude: folders.to_vec(),
         exclude_extensions: normalize_extensions(extensions),
+        threads,
+        skip_hidden,
+        track_hardlinks,
         ..ScanOptions::default()
+    };
+    for name in folder_names {
+        let trimmed = name.trim();
+        if !trimmed.is_empty()
+            && !options
+                .skip_names
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(trimmed))
+        {
+            options.skip_names.push(std::ffi::OsString::from(trimmed));
+        }
     }
+    options
 }
 
 /// Extensions as the walk compares them: trimmed, without a leading dot, lowercase, no empty
@@ -106,11 +128,27 @@ mod tests {
         let config = AppConfig {
             exclude_extensions: vec![".ISO".to_string()],
             exclude_paths: vec![PathBuf::from("C:\\skip")],
+            exclude_folder_names: vec!["node_modules".to_string(), " cache ".to_string()],
+            scan_threads: 8,
+            scan_skip_hidden: true,
+            scan_track_hardlinks: false,
             ..AppConfig::default()
         };
-        let options = scan_options(&config.exclude_extensions, &config.exclude_paths);
+        let options = scan_options(
+            &config.exclude_extensions,
+            &config.exclude_paths,
+            &config.exclude_folder_names,
+            config.scan_threads as usize,
+            config.scan_skip_hidden,
+            config.scan_track_hardlinks,
+        );
         assert_eq!(options.exclude_extensions, ["iso"]);
         assert_eq!(options.exclude, [PathBuf::from("C:\\skip")]);
+        assert_eq!(options.threads, 8);
+        assert!(options.skip_hidden);
+        assert!(!options.track_hardlinks);
+        assert!(options.skip_names.iter().any(|name| name == "node_modules"));
+        assert!(options.skip_names.iter().any(|name| name == "cache"));
         assert!(!options.skip_names.is_empty(), "built-in skips stay");
     }
 

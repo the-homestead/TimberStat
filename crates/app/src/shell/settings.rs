@@ -95,7 +95,7 @@ impl Shell {
                     treemap_colors_page(&shell, &pickers),
                     charts_page(&shell),
                     shortcuts_page(&shell),
-                    diagnostics_page(log_dir.clone()),
+                    diagnostics_page(&shell, log_dir.clone()),
                 ]);
             dialog
                 .title("Settings")
@@ -230,6 +230,30 @@ impl Shell {
             self.tween_task = None;
             self.chart_tweens.borrow_mut().clear();
         }
+    }
+
+    /// Turns detailed debug logging on or off, applies it at once, and saves it.
+    pub fn set_debug_logging(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.debug_logging = on;
+        timberstat_core::logging::set_debug(on);
+        tracing::info!(enabled = on, "debug logging changed");
+        match config::default_config_path() {
+            Ok(path) => {
+                if let Err(error) = config::store_debug_logging(&path, on) {
+                    tracing::error!(%error, "debug logging changed but could not be saved");
+                }
+            }
+            Err(error) => {
+                tracing::error!(%error, "debug logging changed but no config path is available");
+            }
+        }
+        cx.notify();
+    }
+
+    /// Applies the debug-logging setting without saving (config reload).
+    pub(super) fn set_debug_logging_in_memory(&mut self, on: bool) {
+        self.debug_logging = on;
+        timberstat_core::logging::set_debug(on);
     }
 
     pub fn set_ui_scale(&mut self, scale: f32, cx: &mut Context<Self>) {
@@ -452,6 +476,14 @@ fn charts_page(shell: &Entity<Shell>) -> SettingPage {
     let exclude_types_write = shell.clone();
     let exclude_folders_read = shell.clone();
     let exclude_folders_write = shell.clone();
+    let folder_names_read = shell.clone();
+    let folder_names_write = shell.clone();
+    let threads_read = shell.clone();
+    let threads_write = shell.clone();
+    let hidden_read = shell.clone();
+    let hidden_write = shell.clone();
+    let hardlinks_read = shell.clone();
+    let hardlinks_write = shell.clone();
     let rings_read = shell.clone();
     let rings_write = shell.clone();
     let depth_read = shell.clone();
@@ -514,6 +546,94 @@ fn charts_page(shell: &Entity<Shell>) -> SettingPage {
                 .description(
                     "Full paths separated by semicolons: D:\\Games; C:\\Temp. Everything beneath \
                      them is left out. Applies from the next scan.",
+                ),
+                SettingItem::new(
+                    "Leave out folder names",
+                    SettingField::input(
+                        move |app: &App| {
+                            folder_names_read
+                                .read(app)
+                                .exclude_folder_names
+                                .join(", ")
+                                .into()
+                        },
+                        move |value: SharedString, cx: &mut App| {
+                            let names: Vec<String> = value
+                                .split(',')
+                                .map(str::trim)
+                                .filter(|part| !part.is_empty())
+                                .map(str::to_owned)
+                                .collect();
+                            folder_names_write.update(cx, |shell, cx| {
+                                shell.set_exclude_folder_names(names, cx)
+                            });
+                        },
+                    ),
+                )
+                .description(
+                    "Folder names skipped wherever they appear, separated by commas: node_modules, \
+                     target. System Volume Information is always skipped. Applies from the next scan.",
+                ),
+                SettingItem::new(
+                    "Worker threads",
+                    SettingField::dropdown(
+                        vec![
+                            ("0".into(), "Auto".into()),
+                            ("1".into(), "1".into()),
+                            ("2".into(), "2".into()),
+                            ("4".into(), "4".into()),
+                            ("8".into(), "8".into()),
+                            ("12".into(), "12".into()),
+                            ("16".into(), "16".into()),
+                            ("24".into(), "24".into()),
+                            ("32".into(), "32".into()),
+                            ("48".into(), "48".into()),
+                            ("64".into(), "64".into()),
+                        ],
+                        move |app: &App| threads_read.read(app).scan_threads.to_string().into(),
+                        move |value: SharedString, cx: &mut App| {
+                            if let Ok(threads) = value.parse::<u32>() {
+                                threads_write
+                                    .update(cx, |shell, cx| shell.set_scan_threads(threads, cx));
+                            }
+                        },
+                    ),
+                )
+                .description(
+                    "Folders listed at the same time. Auto uses twice the logical cores, capped at \
+                     32. Lower values reduce disk contention on a slow or busy drive. Applies from \
+                     the next scan.",
+                ),
+                SettingItem::new(
+                    "Skip hidden and system entries",
+                    SettingField::switch(
+                        move |app: &App| hidden_read.read(app).skip_hidden,
+                        move |on: bool, cx: &mut App| {
+                            hidden_write.update(cx, |shell, cx| {
+                                shell.set_scan_skip_hidden(on, cx)
+                            });
+                        },
+                    ),
+                )
+                .description(
+                    "Leaves hidden and system files and folders out of the scan and its totals. \
+                     On Unix a leading dot marks a hidden entry. Applies from the next scan.",
+                ),
+                SettingItem::new(
+                    "Count hard links once",
+                    SettingField::switch(
+                        move |app: &App| hardlinks_read.read(app).track_hardlinks,
+                        move |on: bool, cx: &mut App| {
+                            hardlinks_write.update(cx, |shell, cx| {
+                                shell.set_scan_track_hardlinks(on, cx)
+                            });
+                        },
+                    ),
+                )
+                .description(
+                    "Charges a file with several links to its space on disk only once. Turning \
+                     this off counts every link and skips the per-file identity set, which is \
+                     faster on drives with millions of files. Applies from the next scan.",
                 ),
             ]),
             SettingGroup::new().title("Charts").items(vec![
@@ -598,24 +718,39 @@ fn shortcuts_page(shell: &Entity<Shell>) -> SettingPage {
         .groups(groups)
 }
 
-fn diagnostics_page(log_dir: std::path::PathBuf) -> SettingPage {
-    SettingPage::new("Diagnostics").groups(vec![SettingGroup::new().title("Logs").item(
-        SettingItem::new(
-            "Log files",
-            SettingField::render(move |_, _, _| {
-                let log_dir = log_dir.clone();
-                Button::new("open-logs")
-                    .outline()
-                    .small()
-                    .label("Open folder")
-                    .on_click(move |_, _, _| {
-                        if let Err(error) = crate::open::open_folder(&log_dir) {
-                            tracing::error!(%error, "could not open the log folder");
-                        }
-                    })
-            }),
-        ),
-    )])
+fn diagnostics_page(shell: &Entity<Shell>, log_dir: std::path::PathBuf) -> SettingPage {
+    let read_shell = shell.clone();
+    let write_shell = shell.clone();
+    SettingPage::new("Diagnostics").groups(vec![SettingGroup::new().title("Logs").items(vec![
+            SettingItem::new(
+                "Detailed debug logs",
+                SettingField::switch(
+                    move |app: &App| read_shell.read(app).debug_logging,
+                    move |on: bool, cx: &mut App| {
+                        write_shell.update(cx, |shell, cx| shell.set_debug_logging(on, cx));
+                    },
+                ),
+            )
+            .description(
+                "Records slow folder listings, live snapshot timing and a per-walk breakdown in \
+                the log file. Applies immediately.",
+            ),
+            SettingItem::new(
+                "Log files",
+                SettingField::render(move |_, _, _| {
+                    let log_dir = log_dir.clone();
+                    Button::new("open-logs")
+                        .outline()
+                        .small()
+                        .label("Open folder")
+                        .on_click(move |_, _, _| {
+                            if let Err(error) = crate::open::open_folder(&log_dir) {
+                                tracing::error!(%error, "could not open the log folder");
+                            }
+                        })
+                }),
+            ),
+        ])])
 }
 
 #[cfg(test)]

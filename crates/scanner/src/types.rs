@@ -34,6 +34,11 @@ pub struct ScanOptions {
     pub exclude_extensions: Vec<String>,
     /// Unix only: descend into directories on other filesystems. Off by default.
     pub cross_mount_points: bool,
+    /// Leave out hidden and system entries (Windows attributes; dot-names on Unix).
+    pub skip_hidden: bool,
+    /// Count each hard-linked file once. When off, every link is counted separately and
+    /// the per-file identity set is skipped, which is faster on drives with millions of files.
+    pub track_hardlinks: bool,
     /// Directory-listing threads. `0` picks a default from the CPU count.
     pub threads: usize,
     /// Pause control shared with the caller. Unpaused by default. See [`PauseToken`].
@@ -47,6 +52,8 @@ impl Default for ScanOptions {
             skip_names: vec![OsString::from(SKIPPED_SYSTEM_FOLDER)],
             exclude_extensions: Vec::new(),
             cross_mount_points: false,
+            skip_hidden: false,
+            track_hardlinks: true,
             threads: 0,
             pause: PauseToken::new(),
         }

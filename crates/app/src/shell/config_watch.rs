@@ -1,7 +1,7 @@
 //! Reloads config.json while the app runs. The file is checked every two seconds; when its
 //! modification time or size changes, it is read again and every setting that can change in
 //! place is applied: theme and accent, UI scale, scan exclusions, chart depths, live-chart
-//! relayout, reduced motion, saved searches, bookmarks and recent folders.
+//! relayout, reduced motion, debug logging, saved searches, bookmarks and recent folders.
 //!
 //! Keyboard shortcuts apply on the next start: GPUI can only drop every binding at once, and
 //! that would also drop the text-editing keys the input fields need.
@@ -69,10 +69,15 @@ impl Shell {
         self.ui_scale = config::clamp_ui_scale(config.ui_scale);
         self.exclude_extensions = config.exclude_extensions;
         self.exclude_paths = config.exclude_paths;
+        self.exclude_folder_names = config.exclude_folder_names;
+        self.scan_threads = config.scan_threads;
+        self.skip_hidden = config.scan_skip_hidden;
+        self.track_hardlinks = config.scan_track_hardlinks;
         self.relayout = config.relayout;
         self.rings_base = clamp_view_depth(config.sunburst_rings);
         self.depth_base = clamp_view_depth(config.treemap_depth);
         self.set_reduced_motion_in_memory(config.reduced_motion);
+        self.set_debug_logging_in_memory(config.debug_logging);
         self.color_mode = config.color_mode;
         self.set_treemap_colors_in_memory(config.treemap_colors);
         self.shortcuts.overrides = config.shortcuts;

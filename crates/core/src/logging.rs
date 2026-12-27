@@ -7,11 +7,16 @@ use std::{
     fs::{self, OpenOptions},
     io,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Mutex, OnceLock},
     time::{SystemTime, UNIX_EPOCH},
 };
 
-use tracing_subscriber::{EnvFilter, fmt};
+use tracing_subscriber::{
+    EnvFilter, Registry, fmt, layer::SubscriberExt as _, reload, util::SubscriberInitExt as _,
+};
+
+/// Handle for changing the log level after startup, e.g. from the Settings dialog.
+static FILTER: OnceLock<reload::Handle<EnvFilter, Registry>> = OnceLock::new();
 
 /// Log files kept on disk, including the one written by the current run.
 pub const KEEP_LOG_FILES: usize = 20;
@@ -43,13 +48,36 @@ pub fn init(dir: &Path) -> Result<PathBuf, Box<dyn Error + Send + Sync>> {
     let file = OpenOptions::new().create(true).append(true).open(&path)?;
 
     let filter = EnvFilter::try_from_env("HMSTD_LOG").unwrap_or_else(|_| EnvFilter::new("info"));
-    fmt()
-        .with_env_filter(filter)
-        .with_target(false)
-        .with_ansi(false)
-        .with_writer(Mutex::new(file))
+    let (filter_layer, handle) = reload::Layer::new(filter);
+    let _ = FILTER.set(handle);
+    Registry::default()
+        .with(filter_layer)
+        .with(
+            fmt::layer()
+                .with_target(false)
+                .with_ansi(false)
+                .with_writer(Mutex::new(file)),
+        )
         .try_init()?;
     Ok(path)
+}
+
+/// True when `HMSTD_LOG` set the starting filter; Settings still overrides it when toggled.
+pub fn env_overrides() -> bool {
+    std::env::var_os("HMSTD_LOG").is_some()
+}
+
+/// Switches between the normal `info` log and detailed `debug` logging at runtime.
+///
+/// Debug logs name every folder whose listing takes 50 ms or more, each live snapshot and
+/// its pruning cost, and the per-walk timing breakdown.
+pub fn set_debug(enabled: bool) {
+    let level = if enabled { "debug" } else { "info" };
+    if let Some(handle) = FILTER.get()
+        && let Err(error) = handle.reload(EnvFilter::new(level))
+    {
+        eprintln!("could not change the log level: {error}");
+    }
 }
 
 /// Deletes the oldest `.log` files in `dir` so that at most `keep` remain.

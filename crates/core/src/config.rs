@@ -108,6 +108,18 @@ pub struct AppConfig {
     /// Folders every walk leaves out, with everything beneath them. Empty by default.
     #[serde(default)]
     pub exclude_paths: Vec<PathBuf>,
+    /// Folder names every walk leaves out wherever they appear. Empty by default.
+    #[serde(default)]
+    pub exclude_folder_names: Vec<String>,
+    /// Directory-listing worker threads. `0` chooses a default from the CPU count.
+    #[serde(default)]
+    pub scan_threads: u32,
+    /// Leave out hidden and system entries (Windows attributes; dot-names on Unix).
+    #[serde(default)]
+    pub scan_skip_hidden: bool,
+    /// Count each hard-linked file once. Off counts every link and skips the identity set.
+    #[serde(default = "default_true")]
+    pub scan_track_hardlinks: bool,
     /// Widths of the six columns of the Files tree row (in px). Set in config.json or with
     /// `HMSTD_TREE_COLUMN_WIDTHS`. Defaults to `[60., 72., 72., 56., 118., 56.]`.
     #[serde(default = "default_tree_column_widths")]
@@ -148,6 +160,10 @@ pub struct AppConfig {
     /// Live charts jump to each new layout instead of animating. Also `HMSTD_REDUCED_MOTION`.
     #[serde(default)]
     pub reduced_motion: bool,
+    /// Writes detailed debug logs: slow folder listings, live snapshot costs and a walk
+    /// timing breakdown. Toggled in Settings under Diagnostics.
+    #[serde(default)]
+    pub debug_logging: bool,
     /// What the treemap's colors mean. Also `HMSTD_COLOR_MODE`.
     #[serde(default)]
     pub color_mode: ColorMode,
@@ -303,6 +319,10 @@ pub fn parse_hex_color(text: &str) -> Option<(u8, u8, u8)> {
     Some((channel(0..2)?, channel(2..4)?, channel(4..6)?))
 }
 
+fn default_true() -> bool {
+    true
+}
+
 impl Default for AppConfig {
     fn default() -> Self {
         Self {
@@ -317,6 +337,10 @@ impl Default for AppConfig {
             relayout: RelayoutMode::default(),
             exclude_extensions: Vec::new(),
             exclude_paths: Vec::new(),
+            exclude_folder_names: Vec::new(),
+            scan_threads: 0,
+            scan_skip_hidden: false,
+            scan_track_hardlinks: true,
             tree_column_widths: default_tree_column_widths(),
             accent_color: None,
             theme_family: None,
@@ -329,6 +353,7 @@ impl Default for AppConfig {
             bookmarks: Vec::new(),
             recent_locations: Vec::new(),
             reduced_motion: false,
+            debug_logging: false,
             color_mode: ColorMode::Kind,
             treemap_colors: TreemapColors::default(),
             tour_seen: false,
@@ -530,6 +555,23 @@ pub fn store_exclusions(
     save_to(path, &config)
 }
 
+/// Saves the scanner tuning: folder names left out, worker threads, hidden/system skip and
+/// hard-link counting.
+pub fn store_scan_tuning(
+    path: &Path,
+    folder_names: Vec<String>,
+    threads: u32,
+    skip_hidden: bool,
+    track_hardlinks: bool,
+) -> Result<(), ConfigError> {
+    let mut config = layered_load(path, None)?;
+    config.exclude_folder_names = folder_names;
+    config.scan_threads = threads;
+    config.scan_skip_hidden = skip_hidden;
+    config.scan_track_hardlinks = track_hardlinks;
+    save_to(path, &config)
+}
+
 /// Saves the Files tree column widths. Reads the file without environment overrides, replaces
 /// only the widths, and saves, so a one-run resize is not persisted.
 pub fn store_tree_column_widths(path: &Path, widths: &[f32]) -> Result<(), ConfigError> {
@@ -595,6 +637,13 @@ pub fn store_tour_seen(path: &Path) -> Result<(), ConfigError> {
 pub fn store_reduced_motion(path: &Path, reduced: bool) -> Result<(), ConfigError> {
     let mut config = layered_load(path, None)?;
     config.reduced_motion = reduced;
+    save_to(path, &config)
+}
+
+/// Saves the detailed debug-logging toggle.
+pub fn store_debug_logging(path: &Path, enabled: bool) -> Result<(), ConfigError> {
+    let mut config = layered_load(path, None)?;
+    config.debug_logging = enabled;
     save_to(path, &config)
 }
 

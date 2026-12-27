@@ -132,8 +132,14 @@ fn load_settings() -> AppConfig {
 
 /// The engine's options from the saved settings, with the command line's exclusions added.
 fn options_for(settings: &AppConfig, filters: &Filters) -> ScanOptions {
-    let mut options =
-        shared::options::scan_options(&settings.exclude_extensions, &settings.exclude_paths);
+    let mut options = shared::options::scan_options(
+        &settings.exclude_extensions,
+        &settings.exclude_paths,
+        &settings.exclude_folder_names,
+        settings.scan_threads as usize,
+        settings.scan_skip_hidden,
+        settings.scan_track_hardlinks,
+    );
     options.exclude.extend(filters.exclude.iter().cloned());
     options
         .exclude_extensions
