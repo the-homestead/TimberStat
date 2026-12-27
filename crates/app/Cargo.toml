@@ -40,12 +40,10 @@ serde_json.workspace = true
 semver = "1"
 sha2 = "0.10"
 ureq = "2"
+rfd = "0.15"
 # Checks the signature on updates; no dependencies of its own.
 minisign-verify = "0.3.2"
 tempfile.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-timberstat-diskprobe = { path = "../diskprobe" }
 
 [dev-dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.15", features = ["test-support"] }
