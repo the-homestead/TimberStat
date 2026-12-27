@@ -208,6 +208,8 @@ pub struct Shell {
     skip_hidden: bool,
     /// Count each hard-linked file once.
     track_hardlinks: bool,
+    /// Skip common Windows system/junk folders.
+    skip_common_folders: bool,
     ui_scale: f32,
     layout: WorkspaceLayout,
     workspaces: workspace_manager::WorkspaceUi,
@@ -317,6 +319,8 @@ pub struct ScanSettings {
     pub skip_hidden: bool,
     /// Count each hard-linked file once.
     pub track_hardlinks: bool,
+    /// Skip common Windows system/junk folders.
+    pub skip_common_folders: bool,
 }
 
 /// What a new window's shell starts from besides its layout.
@@ -401,6 +405,7 @@ impl Shell {
             scan_threads: start.scan.scan_threads,
             skip_hidden: start.scan.skip_hidden,
             track_hardlinks: start.scan.track_hardlinks,
+            skip_common_folders: start.scan.skip_common_folders,
             ui_scale: timberstat_core::config::clamp_ui_scale(ui_scale),
             layout,
             workspaces,

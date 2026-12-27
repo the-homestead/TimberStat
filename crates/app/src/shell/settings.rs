@@ -14,8 +14,9 @@ use std::sync::Arc;
 
 use gpui_kit::component::{
     WindowExt as _,
-    button::Button,
+    button::{Button, ButtonVariants as _},
     color_picker::{ColorPicker, ColorPickerState},
+    input::{Input, InputState},
     setting::{SelectIndex, SettingField, SettingGroup, SettingItem, SettingPage, Settings},
     *,
 };
@@ -41,9 +42,11 @@ pub(super) const PAGE_THEMES: usize = 1;
 pub(super) const PAGE_TREEMAP_COLORS: usize = 2;
 #[cfg(test)]
 pub(super) const PAGE_CHARTS: usize = 3;
-pub(super) const PAGE_SHORTCUTS: usize = 4;
 #[cfg(test)]
-pub(super) const PAGE_DIAGNOSTICS: usize = 5;
+pub(super) const PAGE_FILTERS: usize = 4;
+pub(super) const PAGE_SHORTCUTS: usize = 5;
+#[cfg(test)]
+pub(super) const PAGE_DIAGNOSTICS: usize = 6;
 
 fn ui_scale_choices() -> Vec<(SharedString, SharedString)> {
     let steps = ((UI_SCALE_MAX - UI_SCALE_MIN) / 0.05).round() as usize;
@@ -94,12 +97,13 @@ impl Shell {
                     super::settings_theme::themes_page(shell.clone(), pickers.clone()),
                     treemap_colors_page(&shell, &pickers),
                     charts_page(&shell),
+                    filters_page(&shell),
                     shortcuts_page(&shell),
                     diagnostics_page(&shell, log_dir.clone()),
                 ]);
             dialog
                 .title("Settings")
-                .w(px(820.))
+                .w(px(1220.))
                 .h(px(640.))
                 .child(panel)
         });
@@ -205,6 +209,61 @@ impl Shell {
     pub(super) fn set_treemap_colors_in_memory(&mut self, colors: TreemapColors) {
         self.treemap_scheme = Arc::new(Scheme::from_config(&colors));
         self.treemap_colors = colors;
+    }
+
+    /// Adds one value to an exclusion list and saves the change.
+    fn add_exclusion(&mut self, kind: ExclusionKind, value: String, cx: &mut Context<Self>) {
+        match kind {
+            ExclusionKind::FileTypes => {
+                let mut extensions = self.exclude_extensions.clone();
+                extensions.push(value);
+                let folders = self.exclude_paths.clone();
+                self.set_exclusions(extensions, folders, cx);
+            }
+            ExclusionKind::FolderNames => {
+                let mut names = self.exclude_folder_names.clone();
+                names.push(value);
+                self.set_exclude_folder_names(names, cx);
+            }
+            ExclusionKind::FolderPaths => {
+                let extensions = self.exclude_extensions.clone();
+                let mut folders = self.exclude_paths.clone();
+                folders.push(std::path::PathBuf::from(value));
+                self.set_exclusions(extensions, folders, cx);
+            }
+        }
+    }
+
+    /// Removes one value from an exclusion list by row and saves the change.
+    fn remove_exclusion(&mut self, kind: ExclusionKind, index: usize, cx: &mut Context<Self>) {
+        match kind {
+            ExclusionKind::FileTypes => {
+                let mut extensions = self.exclude_extensions.clone();
+                if index >= extensions.len() {
+                    return;
+                }
+                extensions.remove(index);
+                let folders = self.exclude_paths.clone();
+                self.set_exclusions(extensions, folders, cx);
+            }
+            ExclusionKind::FolderNames => {
+                let mut names = self.exclude_folder_names.clone();
+                if index >= names.len() {
+                    return;
+                }
+                names.remove(index);
+                self.set_exclude_folder_names(names, cx);
+            }
+            ExclusionKind::FolderPaths => {
+                let extensions = self.exclude_extensions.clone();
+                let mut folders = self.exclude_paths.clone();
+                if index >= folders.len() {
+                    return;
+                }
+                folders.remove(index);
+                self.set_exclusions(extensions, folders, cx);
+            }
+        }
     }
 
     /// Turns chart animation off or on, and saves it.
@@ -472,16 +531,8 @@ fn reset_colors_item(shell: &Entity<Shell>, pickers: &ColorPickers) -> SettingIt
 
 /// Charts and scanning: what a scan leaves out, and how the charts draw while it runs.
 fn charts_page(shell: &Entity<Shell>) -> SettingPage {
-    let exclude_types_read = shell.clone();
-    let exclude_types_write = shell.clone();
-    let exclude_folders_read = shell.clone();
-    let exclude_folders_write = shell.clone();
-    let folder_names_read = shell.clone();
-    let folder_names_write = shell.clone();
     let threads_read = shell.clone();
     let threads_write = shell.clone();
-    let hidden_read = shell.clone();
-    let hidden_write = shell.clone();
     let hardlinks_read = shell.clone();
     let hardlinks_write = shell.clone();
     let rings_read = shell.clone();
@@ -492,88 +543,9 @@ fn charts_page(shell: &Entity<Shell>) -> SettingPage {
     let relayout_write = shell.clone();
 
     SettingPage::new("Charts and scanning")
-        .description("What a scan leaves out, and how the charts are drawn.")
+        .description("How a scan runs and how the charts are drawn.")
         .groups(vec![
             SettingGroup::new().title("Scanning").items(vec![
-                SettingItem::new(
-                    "Leave out file types",
-                    SettingField::input(
-                        move |app: &App| {
-                            exclude_types_read
-                                .read(app)
-                                .exclude_extensions
-                                .join(", ")
-                                .into()
-                        },
-                        move |value: SharedString, cx: &mut App| {
-                            exclude_types_write.update(cx, |shell, cx| {
-                                let folders = shell.exclude_paths.clone();
-                                shell.set_exclusions(vec![value.to_string()], folders, cx);
-                            });
-                        },
-                    ),
-                )
-                .description(
-                    "Comma-separated, without dots: iso, tmp, log. Every walk and Fast scan leaves \
-                     these files out. Applies from the next scan.",
-                ),
-                SettingItem::new(
-                    "Leave out folders",
-                    SettingField::input(
-                        move |app: &App| {
-                            let folders: Vec<String> = exclude_folders_read
-                                .read(app)
-                                .exclude_paths
-                                .iter()
-                                .map(|path| path.display().to_string())
-                                .collect();
-                            folders.join("; ").into()
-                        },
-                        move |value: SharedString, cx: &mut App| {
-                            let folders: Vec<std::path::PathBuf> = value
-                                .split(';')
-                                .map(str::trim)
-                                .filter(|part| !part.is_empty())
-                                .map(std::path::PathBuf::from)
-                                .collect();
-                            exclude_folders_write.update(cx, |shell, cx| {
-                                let types = shell.exclude_extensions.clone();
-                                shell.set_exclusions(types, folders, cx);
-                            });
-                        },
-                    ),
-                )
-                .description(
-                    "Full paths separated by semicolons: D:\\Games; C:\\Temp. Everything beneath \
-                     them is left out. Applies from the next scan.",
-                ),
-                SettingItem::new(
-                    "Leave out folder names",
-                    SettingField::input(
-                        move |app: &App| {
-                            folder_names_read
-                                .read(app)
-                                .exclude_folder_names
-                                .join(", ")
-                                .into()
-                        },
-                        move |value: SharedString, cx: &mut App| {
-                            let names: Vec<String> = value
-                                .split(',')
-                                .map(str::trim)
-                                .filter(|part| !part.is_empty())
-                                .map(str::to_owned)
-                                .collect();
-                            folder_names_write.update(cx, |shell, cx| {
-                                shell.set_exclude_folder_names(names, cx)
-                            });
-                        },
-                    ),
-                )
-                .description(
-                    "Folder names skipped wherever they appear, separated by commas: node_modules, \
-                     target. System Volume Information is always skipped. Applies from the next scan.",
-                ),
                 SettingItem::new(
                     "Worker threads",
                     SettingField::dropdown(
@@ -603,21 +575,6 @@ fn charts_page(shell: &Entity<Shell>) -> SettingPage {
                     "Folders listed at the same time. Auto uses twice the logical cores, capped at \
                      32. Lower values reduce disk contention on a slow or busy drive. Applies from \
                      the next scan.",
-                ),
-                SettingItem::new(
-                    "Skip hidden and system entries",
-                    SettingField::switch(
-                        move |app: &App| hidden_read.read(app).skip_hidden,
-                        move |on: bool, cx: &mut App| {
-                            hidden_write.update(cx, |shell, cx| {
-                                shell.set_scan_skip_hidden(on, cx)
-                            });
-                        },
-                    ),
-                )
-                .description(
-                    "Leaves hidden and system files and folders out of the scan and its totals. \
-                     On Unix a leading dot marks a hidden entry. Applies from the next scan.",
                 ),
                 SettingItem::new(
                     "Count hard links once",
@@ -687,6 +644,50 @@ fn charts_page(shell: &Entity<Shell>) -> SettingPage {
         ])
 }
 
+/// Filters: everything scans leave out.
+fn filters_page(shell: &Entity<Shell>) -> SettingPage {
+    let hidden_read = shell.clone();
+    let hidden_write = shell.clone();
+    let common_read = shell.clone();
+    let common_write = shell.clone();
+    SettingPage::new("Filters")
+        .description("What walks and Fast scans leave out.")
+        .groups(vec![SettingGroup::new().title("Leave out").items(vec![
+            exclusions_table(shell, ExclusionKind::FileTypes),
+            exclusions_table(shell, ExclusionKind::FolderPaths),
+            exclusions_table(shell, ExclusionKind::FolderNames),
+            SettingItem::new(
+                "Skip hidden and system entries",
+                SettingField::switch(
+                    move |app: &App| hidden_read.read(app).skip_hidden,
+                    move |on: bool, cx: &mut App| {
+                        hidden_write.update(cx, |shell, cx| shell.set_scan_skip_hidden(on, cx));
+                    },
+                ),
+            )
+            .description(
+                "Leaves hidden and system files and folders out of the scan and its totals. \
+                 On Unix a leading dot marks a hidden entry. Applies from the next scan.",
+            ),
+            SettingItem::new(
+                "Skip common system folders",
+                SettingField::switch(
+                    move |app: &App| common_read.read(app).skip_common_folders,
+                    move |on: bool, cx: &mut App| {
+                        common_write
+                            .update(cx, |shell, cx| shell.set_scan_skip_common_folders(on, cx));
+                    },
+                ),
+            )
+            .description(
+                "On Windows leaves out System Volume Information, $Recycle.Bin, $WinREAgent, \
+                 Recovery, Config.Msi, PerfLogs, MSOCache, WinSxS, CSC and Windows\\WinSxS\\Temp. \
+                 On Linux leaves out .snapshots, timeshift and the system mount paths /proc, \
+                 /sys, /dev, /run, /mnt, /media. Applies from the next scan.",
+            ),
+        ])])
+}
+
 fn shortcuts_page(shell: &Entity<Shell>) -> SettingPage {
     let mut groups = Vec::with_capacity(super::shortcuts::GROUPS.len());
     for (index, (title, _)) in super::shortcuts::GROUPS.iter().enumerate() {
@@ -716,6 +717,241 @@ fn shortcuts_page(shell: &Entity<Shell>) -> SettingPage {
              key and Esc cancels. Changes save at once and apply the next time TimberStat starts.",
         )
         .groups(groups)
+}
+
+/// The three exclusion lists rendered as editable tables instead of comma-separated text boxes.
+#[derive(Clone, Copy)]
+enum ExclusionKind {
+    FileTypes,
+    FolderNames,
+    FolderPaths,
+}
+
+impl ExclusionKind {
+    fn key(self) -> &'static str {
+        match self {
+            Self::FileTypes => "types",
+            Self::FolderNames => "names",
+            Self::FolderPaths => "paths",
+        }
+    }
+
+    fn title(self) -> &'static str {
+        match self {
+            Self::FileTypes => "Leave out file types",
+            Self::FolderNames => "Leave out folder names",
+            Self::FolderPaths => "Leave out folders",
+        }
+    }
+
+    fn description(self) -> &'static str {
+        match self {
+            Self::FileTypes => {
+                "Files with these extensions are left out of every walk and Fast scan. Write them without dots."
+            }
+            Self::FolderNames => {
+                "Folder names left out wherever they appear. System Volume Information is always skipped."
+            }
+            Self::FolderPaths => "Full folder paths left out with everything beneath them.",
+        }
+    }
+
+    fn placeholder(self) -> &'static str {
+        match self {
+            Self::FileTypes => "Add a file type, e.g. iso",
+            Self::FolderNames => "Add a folder name, e.g. node_modules",
+            Self::FolderPaths => "Add a folder path, e.g. C:\\Windows\\WinSxS\\Temp",
+        }
+    }
+}
+
+/// Common file extensions offered as one-click badges. A lit badge is already excluded.
+const QUICK_TYPES: &[&str] = &[
+    "iso", "img", "vhd", "vhdx", "tmp", "temp", "log", "bak", "dmp", "cache", "obj", "pdb", "pyc",
+    "class", "zip", "7z", "rar", "tar", "gz", "xz", "mp4", "mkv", "avi", "mov", "webm", "mp3",
+    "flac", "wav", "jpg", "jpeg", "png", "gif", "webp", "pdf", "exe", "msi",
+];
+
+fn quick_type_badges(shell: &Entity<Shell>, excluded: &[String]) -> impl IntoElement {
+    let mut row = h_flex().w_full().gap_2().flex_wrap();
+    for extension in QUICK_TYPES {
+        let active = excluded
+            .iter()
+            .any(|current| current.eq_ignore_ascii_case(extension));
+        let shell = shell.clone();
+        let button = Button::new(format!("quick-type-{extension}")).small();
+        let button = if active {
+            button.primary()
+        } else {
+            button.outline()
+        };
+        row = row.child(button.label(*extension).on_click(move |_, _, cx| {
+            let shell = shell.clone();
+            shell.update(cx, |shell, cx| {
+                if active {
+                    if let Some(index) = shell
+                        .exclude_extensions
+                        .iter()
+                        .position(|current| current.eq_ignore_ascii_case(extension))
+                    {
+                        shell.remove_exclusion(ExclusionKind::FileTypes, index, cx);
+                    }
+                } else {
+                    shell.add_exclusion(ExclusionKind::FileTypes, (*extension).to_owned(), cx);
+                }
+            });
+        }));
+    }
+    row
+}
+
+fn exclusions_table(shell: &Entity<Shell>, kind: ExclusionKind) -> SettingItem {
+    let shell_for_render = shell.clone();
+    SettingItem::render(move |_, window, cx| {
+        let shell = shell_for_render.clone();
+        let input = window.use_keyed_state(
+            SharedString::from(format!("exclude-add-{}", kind.key())),
+            cx,
+            move |window, cx| InputState::new(window, cx).placeholder(kind.placeholder()),
+        );
+        let rows: Vec<String> = match kind {
+            ExclusionKind::FileTypes => shell.read(cx).exclude_extensions.clone(),
+            ExclusionKind::FolderNames => shell.read(cx).exclude_folder_names.clone(),
+            ExclusionKind::FolderPaths => shell
+                .read(cx)
+                .exclude_paths
+                .iter()
+                .map(|path| path.display().to_string())
+                .collect(),
+        };
+        let border = cx.theme().border;
+        let muted = cx.theme().muted_foreground;
+        let remove_shell = shell.clone();
+        let add_shell = shell.clone();
+        let add_state = input.clone();
+        let mut table = div()
+            .w_full()
+            .rounded_md()
+            .border_1()
+            .border_color(border)
+            .overflow_hidden()
+            .child(
+                h_flex()
+                    .w_full()
+                    .px_3()
+                    .py_2()
+                    .gap_2()
+                    .text_xs()
+                    .text_color(muted)
+                    .border_b_1()
+                    .border_color(border)
+                    .child(div().flex_1().child("Value"))
+                    .child(div().w(px(76.)).child("")),
+            );
+        if rows.is_empty() {
+            table = table.child(
+                div()
+                    .w_full()
+                    .px_3()
+                    .py_3()
+                    .text_sm()
+                    .text_color(muted)
+                    .child("Nothing excluded yet."),
+            );
+        } else {
+            for (index, value) in rows.iter().enumerate() {
+                let label = value.clone();
+                let remove_shell = remove_shell.clone();
+                table = table.child(
+                    h_flex()
+                        .w_full()
+                        .px_3()
+                        .py_2()
+                        .gap_2()
+                        .items_center()
+                        .border_b_1()
+                        .border_color(border)
+                        .child(div().flex_1().min_w(px(0.)).text_sm().child(label))
+                        .child(
+                            Button::new(format!("exclude-remove-{}-{index}", kind.key()))
+                                .outline()
+                                .small()
+                                .label("Remove")
+                                .on_click(move |_, _, cx| {
+                                    remove_shell.update(cx, |shell, cx| {
+                                        shell.remove_exclusion(kind, index, cx)
+                                    });
+                                }),
+                        ),
+                );
+            }
+        }
+        let mut add_row = h_flex()
+            .w_full()
+            .gap_2()
+            .items_center()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .child(Input::new(&input).small().aria_label(kind.placeholder())),
+            )
+            .child(
+                Button::new(format!("exclude-add-{}", kind.key()))
+                    .outline()
+                    .small()
+                    .label("Add")
+                    .on_click(move |_, window, cx| {
+                        let value = add_state.read(cx).value().trim().to_owned();
+                        if value.is_empty() {
+                            return;
+                        }
+                        add_shell.update(cx, |shell, cx| shell.add_exclusion(kind, value, cx));
+                        add_state.update(cx, |input, cx| {
+                            input.set_value("", window, cx);
+                        });
+                    }),
+            );
+        if let ExclusionKind::FolderPaths = kind {
+            let browse_shell = shell.clone();
+            add_row = add_row.child(
+                Button::new("exclude-browse-folder-paths")
+                    .outline()
+                    .small()
+                    .label("Browse…")
+                    .on_click(move |_, _, cx| {
+                        if let Some(chosen) = crate::open::pick_folder(None) {
+                            browse_shell.update(cx, |shell, cx| {
+                                shell.add_exclusion(
+                                    ExclusionKind::FolderPaths,
+                                    chosen.display().to_string(),
+                                    cx,
+                                );
+                            });
+                        }
+                    }),
+            );
+        }
+        let mut body = v_flex()
+            .w_full()
+            .gap_2()
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(kind.title()),
+            )
+            .child(div().text_sm().text_color(muted).child(kind.description()))
+            .child(table)
+            .child(add_row);
+        if let ExclusionKind::FileTypes = kind {
+            body = body
+                .child(div().text_xs().text_color(muted).child("Quick add"))
+                .child(quick_type_badges(&shell, &rows));
+        }
+        body
+    })
+    .keywords(["exclude", "leave out", kind.key()])
 }
 
 fn diagnostics_page(shell: &Entity<Shell>, log_dir: std::path::PathBuf) -> SettingPage {

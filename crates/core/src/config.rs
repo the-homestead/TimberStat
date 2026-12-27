@@ -120,6 +120,10 @@ pub struct AppConfig {
     /// Count each hard-linked file once. Off counts every link and skips the identity set.
     #[serde(default = "default_true")]
     pub scan_track_hardlinks: bool,
+    /// Leave out common Windows system/junk folders: $Recycle.Bin, $WinREAgent, Config.Msi,
+    /// PerfLogs and MSOCache.
+    #[serde(default = "default_true")]
+    pub scan_skip_common_folders: bool,
     /// Widths of the six columns of the Files tree row (in px). Set in config.json or with
     /// `HMSTD_TREE_COLUMN_WIDTHS`. Defaults to `[60., 72., 72., 56., 118., 56.]`.
     #[serde(default = "default_tree_column_widths")]
@@ -341,6 +345,7 @@ impl Default for AppConfig {
             scan_threads: 0,
             scan_skip_hidden: false,
             scan_track_hardlinks: true,
+            scan_skip_common_folders: true,
             tree_column_widths: default_tree_column_widths(),
             accent_color: None,
             theme_family: None,
@@ -563,12 +568,14 @@ pub fn store_scan_tuning(
     threads: u32,
     skip_hidden: bool,
     track_hardlinks: bool,
+    skip_common_folders: bool,
 ) -> Result<(), ConfigError> {
     let mut config = layered_load(path, None)?;
     config.exclude_folder_names = folder_names;
     config.scan_threads = threads;
     config.scan_skip_hidden = skip_hidden;
     config.scan_track_hardlinks = track_hardlinks;
+    config.scan_skip_common_folders = skip_common_folders;
     save_to(path, &config)
 }
 

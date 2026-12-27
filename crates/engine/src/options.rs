@@ -5,7 +5,10 @@
 use std::path::{Path, PathBuf};
 
 use timberstat_filesystem::{EntryKind, FileTree, NodeId};
-use timberstat_scanner::{ScanOptions, is_excluded_extension, is_skipped_name};
+use timberstat_scanner::{
+    COMMON_SKIPPED_FOLDERS, COMMON_SKIPPED_PATHS, ScanOptions, is_excluded_extension,
+    is_skipped_name,
+};
 
 /// Walk options for the folders and file types to leave out (as saved in Settings, see
 /// `timberstat_core::config::AppConfig`'s `exclude_paths` and `exclude_extensions`). Pause, thread count and
@@ -17,6 +20,7 @@ pub fn scan_options(
     threads: usize,
     skip_hidden: bool,
     track_hardlinks: bool,
+    skip_common_folders: bool,
 ) -> ScanOptions {
     let mut options = ScanOptions {
         exclude: folders.to_vec(),
@@ -24,8 +28,20 @@ pub fn scan_options(
         threads,
         skip_hidden,
         track_hardlinks,
+        skip_common_folders,
         ..ScanOptions::default()
     };
+    if skip_common_folders {
+        for name in COMMON_SKIPPED_FOLDERS {
+            options.skip_names.push(std::ffi::OsString::from(name));
+        }
+        for path in COMMON_SKIPPED_PATHS {
+            let path = PathBuf::from(path);
+            if !options.exclude.contains(&path) {
+                options.exclude.push(path);
+            }
+        }
+    }
     for name in folder_names {
         let trimmed = name.trim();
         if !trimmed.is_empty()
@@ -132,6 +148,7 @@ mod tests {
             scan_threads: 8,
             scan_skip_hidden: true,
             scan_track_hardlinks: false,
+            scan_skip_common_folders: false,
             ..AppConfig::default()
         };
         let options = scan_options(
@@ -141,15 +158,70 @@ mod tests {
             config.scan_threads as usize,
             config.scan_skip_hidden,
             config.scan_track_hardlinks,
+            config.scan_skip_common_folders,
         );
         assert_eq!(options.exclude_extensions, ["iso"]);
         assert_eq!(options.exclude, [PathBuf::from("C:\\skip")]);
         assert_eq!(options.threads, 8);
         assert!(options.skip_hidden);
         assert!(!options.track_hardlinks);
+        assert!(!options.skip_common_folders);
         assert!(options.skip_names.iter().any(|name| name == "node_modules"));
         assert!(options.skip_names.iter().any(|name| name == "cache"));
         assert!(!options.skip_names.is_empty(), "built-in skips stay");
+        assert!(!options.skip_names.iter().any(|name| name == "$Recycle.Bin"));
+    }
+
+    #[test]
+    fn common_system_folders_follow_the_platform_lists() {
+        let config = AppConfig::default();
+        let options = scan_options(
+            &config.exclude_extensions,
+            &config.exclude_paths,
+            &config.exclude_folder_names,
+            config.scan_threads as usize,
+            config.scan_skip_hidden,
+            config.scan_track_hardlinks,
+            config.scan_skip_common_folders,
+        );
+        #[cfg(target_os = "windows")]
+        {
+            for name in [
+                "System Volume Information",
+                "$Recycle.Bin",
+                "$WinREAgent",
+                "Recovery",
+                "Config.Msi",
+                "PerfLogs",
+                "MSOCache",
+                "WinSxS",
+                "CSC",
+            ] {
+                assert!(
+                    options.skip_names.iter().any(|current| current == name),
+                    "missing {name}"
+                );
+            }
+            assert!(
+                options
+                    .skip_names
+                    .iter()
+                    .any(|current| current == "System Volume Information")
+            );
+        }
+        #[cfg(target_os = "linux")]
+        {
+            for name in [".snapshots", "timeshift"] {
+                assert!(options.skip_names.iter().any(|current| current == name));
+            }
+            assert!(
+                !options.skip_names.iter().any(|current| current == "dev"),
+                "bare dev must not be skipped"
+            );
+            for path in ["/proc", "/sys", "/dev", "/run", "/mnt", "/media"] {
+                assert!(options.exclude.iter().any(|current| current == path));
+            }
+        }
     }
 
     #[test]

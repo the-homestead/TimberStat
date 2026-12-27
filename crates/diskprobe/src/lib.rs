@@ -10,6 +10,7 @@
 pub mod dir_list;
 pub mod elevate;
 pub mod file_stat;
+pub mod folder_dialog;
 pub mod helper_folder;
 pub mod icon;
 pub mod process;
@@ -17,6 +18,8 @@ pub mod usn;
 
 /// `Some(true)` for a spinning disk, `Some(false)` for a device without seek penalty (SSD),
 /// `None` when the drive cannot be asked, or on systems without this query.
+pub use folder_dialog::pick_folder;
+
 pub fn seek_penalty(letter: char) -> Option<bool> {
     imp::seek_penalty(letter)
 }

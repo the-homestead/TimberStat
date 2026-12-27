@@ -1,6 +1,10 @@
 //! Opens a folder in the system file manager.
 
-use std::{io, path::Path, process::Command};
+use std::{
+    io,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 /// Opens Explorer with `path` selected inside its folder. Windows only; other systems open
 /// the containing folder.
@@ -87,4 +91,74 @@ pub fn open_folder(path: &Path) -> io::Result<()> {
     #[cfg(all(unix, not(target_os = "macos")))]
     Command::new("xdg-open").arg(path).spawn()?;
     Ok(())
+}
+
+/// Opens the system folder chooser and returns the selected folder, or `None` when cancelled.
+///
+/// Windows uses the Explorer folder browse dialog on its own single-threaded COM apartment;
+/// Linux tries zenity then kdialog; macOS uses the Finder chooser through osascript.
+pub fn pick_folder(initial: Option<&Path>) -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        timberstat_diskprobe::pick_folder(initial)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut script = String::from(
+            "POSIX path of (choose folder with prompt \"Select a folder to leave out\"",
+        );
+        if let Some(initial) = initial {
+            script.push_str(&format!(
+                " default location (POSIX file \"{}\")",
+                initial.display().to_string().replace('"', "\\\"")
+            ));
+        }
+        script.push(')');
+        let output = Command::new("osascript")
+            .args(["-e", &script])
+            .output()
+            .ok()?;
+        if !output.status.success() {
+            return None;
+        }
+        let chosen = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        (!chosen.is_empty()).then(|| PathBuf::from(chosen))
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        pick_folder_linux(initial)
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn pick_folder_linux(initial: Option<&Path>) -> Option<PathBuf> {
+    let initial_text = initial.map(|path| path.display().to_string());
+    let mut zenity = Command::new("zenity");
+    zenity
+        .arg("--file-selection")
+        .arg("--directory")
+        .arg("--title=Select a folder to leave out");
+    if let Some(text) = initial_text.as_deref() {
+        zenity.arg(format!("--filename={text}/"));
+    }
+    if let Ok(output) = zenity.output()
+        && output.status.success()
+    {
+        let chosen = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        if !chosen.is_empty() {
+            return Some(PathBuf::from(chosen));
+        }
+    }
+    let mut kdialog = Command::new("kdialog");
+    kdialog
+        .arg("--title")
+        .arg("Select a folder to leave out")
+        .arg("--getexistingdirectory")
+        .arg(initial_text.as_deref().unwrap_or("."));
+    let output = kdialog.output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let chosen = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    (!chosen.is_empty()).then(|| PathBuf::from(chosen))
 }

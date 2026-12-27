@@ -317,7 +317,7 @@ fn dialogs_and_overlays_draw(cx: &mut TestAppContext) {
     with_window(cx, window, &shell, |s, _, cx| s.toggle_searches_menu(cx));
     with_window(cx, window, &shell, |s, _, cx| s.toggle_searches_menu(cx));
     use super::settings::{
-        PAGE_APPEARANCE, PAGE_CHARTS, PAGE_DIAGNOSTICS, PAGE_SHORTCUTS, PAGE_THEMES,
+        PAGE_APPEARANCE, PAGE_CHARTS, PAGE_DIAGNOSTICS, PAGE_FILTERS, PAGE_SHORTCUTS, PAGE_THEMES,
         PAGE_TREEMAP_COLORS,
     };
     for page in [
@@ -325,6 +325,7 @@ fn dialogs_and_overlays_draw(cx: &mut TestAppContext) {
         PAGE_THEMES,
         PAGE_TREEMAP_COLORS,
         PAGE_CHARTS,
+        PAGE_FILTERS,
         PAGE_SHORTCUTS,
         PAGE_DIAGNOSTICS,
     ] {

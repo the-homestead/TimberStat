@@ -93,6 +93,7 @@ fn save_then_load_round_trips_every_theme() {
             scan_threads: 0,
             scan_skip_hidden: false,
             scan_track_hardlinks: true,
+            scan_skip_common_folders: true,
             color_mode: ColorMode::Kind,
             tree_column_widths: default_tree_column_widths(),
         };
@@ -149,6 +150,7 @@ fn save_replaces_existing_file_and_leaves_no_temporary_file() {
         scan_threads: 0,
         scan_skip_hidden: false,
         scan_track_hardlinks: true,
+        scan_skip_common_folders: true,
         color_mode: ColorMode::Kind,
         tree_column_widths: default_tree_column_widths(),
     };
@@ -417,11 +419,13 @@ fn scan_tuning_round_trips() {
     let defaults = layered_load(&path, no_env()).unwrap();
     assert!(!defaults.scan_skip_hidden);
     assert!(defaults.scan_track_hardlinks);
+    assert!(defaults.scan_skip_common_folders);
     assert_eq!(defaults.scan_threads, 0);
-    store_scan_tuning(&path, vec!["node_modules".into()], 12, true, false).unwrap();
+    store_scan_tuning(&path, vec!["node_modules".into()], 12, true, false, false).unwrap();
     let loaded = layered_load(&path, no_env()).unwrap();
     assert_eq!(loaded.exclude_folder_names, ["node_modules"]);
     assert_eq!(loaded.scan_threads, 12);
     assert!(loaded.scan_skip_hidden);
     assert!(!loaded.scan_track_hardlinks);
+    assert!(!loaded.scan_skip_common_folders);
 }

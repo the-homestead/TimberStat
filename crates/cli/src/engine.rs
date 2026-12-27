@@ -139,6 +139,7 @@ fn options_for(settings: &AppConfig, filters: &Filters) -> ScanOptions {
         settings.scan_threads as usize,
         settings.scan_skip_hidden,
         settings.scan_track_hardlinks,
+        settings.scan_skip_common_folders,
     );
     options.exclude.extend(filters.exclude.iter().cloned());
     options

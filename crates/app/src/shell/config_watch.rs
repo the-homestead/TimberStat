@@ -73,6 +73,7 @@ impl Shell {
         self.scan_threads = config.scan_threads;
         self.skip_hidden = config.scan_skip_hidden;
         self.track_hardlinks = config.scan_track_hardlinks;
+        self.skip_common_folders = config.scan_skip_common_folders;
         self.relayout = config.relayout;
         self.rings_base = clamp_view_depth(config.sunburst_rings);
         self.depth_base = clamp_view_depth(config.treemap_depth);

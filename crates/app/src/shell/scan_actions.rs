@@ -31,6 +31,7 @@ impl Shell {
             self.scan_threads as usize,
             self.skip_hidden,
             self.track_hardlinks,
+            self.skip_common_folders,
         )
     }
 
@@ -80,6 +81,7 @@ impl Shell {
                     self.scan_threads,
                     self.skip_hidden,
                     self.track_hardlinks,
+                    self.skip_common_folders,
                 ) {
                     tracing::error!(%error, "scan settings changed but could not be saved");
                 }
@@ -116,6 +118,13 @@ impl Shell {
     /// Sets whether hard-linked files are counted once or by link, and saves it.
     pub fn set_scan_track_hardlinks(&mut self, track: bool, cx: &mut Context<Self>) {
         self.track_hardlinks = track;
+        self.save_scan_tuning();
+        cx.notify();
+    }
+
+    /// Sets whether common Windows system/junk folders are skipped, and saves it.
+    pub fn set_scan_skip_common_folders(&mut self, skip: bool, cx: &mut Context<Self>) {
+        self.skip_common_folders = skip;
         self.save_scan_tuning();
         cx.notify();
     }

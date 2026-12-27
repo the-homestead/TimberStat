@@ -17,8 +17,8 @@ pub use generic::{GenericScanner, scan_live};
 pub use live::LiveHook;
 pub use multi::{MERGED_ROOT_NAME, rescan_subtree, scan_roots};
 pub use types::{
-    Cadence, CancelToken, PauseToken, ScanError, ScanIssue, ScanMethod, ScanOptions, ScanOutput,
-    ScanProgress, ScanProvenance, ScanReport,
+    COMMON_SKIPPED_FOLDERS, COMMON_SKIPPED_PATHS, Cadence, CancelToken, PauseToken, ScanError,
+    ScanIssue, ScanMethod, ScanOptions, ScanOutput, ScanProgress, ScanProvenance, ScanReport,
 };
 pub use volumes::{SystemVolumes, VolumeEnumerator};
 

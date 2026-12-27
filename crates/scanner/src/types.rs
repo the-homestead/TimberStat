@@ -19,6 +19,37 @@ pub const MAX_RECORDED_ISSUES: usize = 10_000;
 /// What the scan does and what it was asked to skip.
 /// Windows system folder the scan never enters. It holds volume metadata, not user files.
 pub const SKIPPED_SYSTEM_FOLDER: &str = "System Volume Information";
+/// Common system/junk folders left out by default when "skip common system folders" is on.
+/// Windows matches these names case-insensitively anywhere in the tree.
+#[cfg(target_os = "windows")]
+pub const COMMON_SKIPPED_FOLDERS: &[&str] = &[
+    // System & Recovery
+    "System Volume Information",
+    "$Recycle.Bin",
+    "$WinREAgent",
+    "Recovery",
+    "Config.Msi",
+    "PerfLogs",
+    "MSOCache",
+    // Hard-linked / Protected OS directories
+    "WinSxS",
+    "CSC",
+];
+
+/// Linux bare folder names skipped anywhere: snapshot folders.
+#[cfg(target_os = "linux")]
+pub const COMMON_SKIPPED_FOLDERS: &[&str] = &[".snapshots", "timeshift"];
+
+#[cfg(all(not(target_os = "windows"), not(target_os = "linux")))]
+pub const COMMON_SKIPPED_FOLDERS: &[&str] = &[];
+
+/// Linux paths skipped only when they are the scan root's own path, not a user folder
+/// that happens to share the name (for example `~/project/dev`).
+#[cfg(target_os = "linux")]
+pub const COMMON_SKIPPED_PATHS: &[&str] = &["/proc", "/sys", "/dev", "/run", "/mnt", "/media"];
+
+#[cfg(not(target_os = "linux"))]
+pub const COMMON_SKIPPED_PATHS: &[&str] = &[];
 
 #[derive(Debug, Clone)]
 pub struct ScanOptions {
@@ -39,6 +70,9 @@ pub struct ScanOptions {
     /// Count each hard-linked file once. When off, every link is counted separately and
     /// the per-file identity set is skipped, which is faster on drives with millions of files.
     pub track_hardlinks: bool,
+    /// Leave out common Windows system/junk folders and the Windows servicing temp folder
+    /// (`Windows\WinSxS\Temp`) under a drive root.
+    pub skip_common_folders: bool,
     /// Directory-listing threads. `0` picks a default from the CPU count.
     pub threads: usize,
     /// Pause control shared with the caller. Unpaused by default. See [`PauseToken`].
@@ -54,6 +88,7 @@ impl Default for ScanOptions {
             cross_mount_points: false,
             skip_hidden: false,
             track_hardlinks: true,
+            skip_common_folders: true,
             threads: 0,
             pause: PauseToken::new(),
         }

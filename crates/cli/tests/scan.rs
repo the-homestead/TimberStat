@@ -140,7 +140,9 @@ fn scan_leaves_out_excluded_types_and_folders() {
         !names.iter().any(|path| path.contains("skipme")),
         "{names:?}"
     );
-    assert!(stderr(&output).contains("leaving out 1 folder(s) and 1 file type(s)"));
+    let report = stderr(&output);
+    assert!(report.contains("leaving out "), "{report}");
+    assert!(report.contains("folder(s) and 1 file type(s)"), "{report}");
 }
 
 #[test]

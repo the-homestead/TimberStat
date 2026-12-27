@@ -105,6 +105,7 @@ fn main() -> Result<()> {
                 scan_threads: app_config.scan_threads,
                 skip_hidden: app_config.scan_skip_hidden,
                 track_hardlinks: app_config.scan_track_hardlinks,
+                skip_common_folders: app_config.scan_skip_common_folders,
             };
             let charts = shell::ChartConfig {
                 sunburst_rings: app_config.sunburst_rings,

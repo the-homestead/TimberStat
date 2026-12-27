@@ -105,6 +105,18 @@ pub fn volumes() -> std::io::Result<Vec<PathBuf>> {
     timberstat_scanner::SystemVolumes.volumes()
 }
 
+/// Adds the per-root common exclusions (Windows Update staging temp) when the setting is on.
+fn with_common_exclusions(root: &Path, options: &ScanOptions) -> ScanOptions {
+    let mut effective = options.clone();
+    if effective.skip_common_folders {
+        let temp = root.join("Windows").join("WinSxS").join("Temp");
+        if temp.is_dir() && !effective.exclude.contains(&temp) {
+            effective.exclude.push(temp);
+        }
+    }
+    effective
+}
+
 /// Walks a folder tree. `options` carries the exclusions (see [`options::scan_options`]) and
 /// the pause control; `progress` gets a snapshot as the walk runs.
 pub fn scan_walk(
@@ -113,7 +125,8 @@ pub fn scan_walk(
     cancel: &CancelToken,
     progress: &mut dyn FnMut(ScanProgress),
 ) -> Result<ScanOutput, EngineError> {
-    Ok(GenericScanner.scan(root, options, cancel, progress)?)
+    let effective = with_common_exclusions(root, options);
+    Ok(GenericScanner.scan(root, &effective, cancel, progress)?)
 }
 
 /// Walks several folders as one tree under a synthetic root. Roots must not overlap.
@@ -124,10 +137,19 @@ pub fn scan_walk_roots(
     cancel: &CancelToken,
     progress: &mut dyn FnMut(ScanProgress),
 ) -> Result<ScanOutput, EngineError> {
+    let mut effective = options.clone();
+    for root in roots {
+        let extra = with_common_exclusions(root, options);
+        for path in extra.exclude {
+            if !effective.exclude.contains(&path) {
+                effective.exclude.push(path);
+            }
+        }
+    }
     Ok(scan_roots(
         &GenericScanner,
         roots,
-        options,
+        &effective,
         cancel,
         progress,
     )?)
@@ -143,12 +165,13 @@ pub fn refresh_subtree(
     cancel: &CancelToken,
     progress: &mut dyn FnMut(ScanProgress),
 ) -> Result<ScanReport, EngineError> {
+    let effective = with_common_exclusions(scan_root, options);
     Ok(rescan_subtree(
         &GenericScanner,
         tree,
         node,
         scan_root,
-        options,
+        &effective,
         cancel,
         progress,
     )?)
@@ -165,8 +188,9 @@ pub fn scan_walk_live(
     snapshot: &mut dyn FnMut(&mut FileTree),
 ) -> Result<ScanOutput, EngineError> {
     let hook = timberstat_scanner::LiveHook { cadence, snapshot };
+    let effective = with_common_exclusions(root, options);
     Ok(timberstat_scanner::scan_live(
-        root, options, cancel, progress, hook,
+        root, &effective, cancel, progress, hook,
     )?)
 }
 
@@ -204,7 +228,8 @@ pub fn scan_mft_with_summary_and_baseline(
         .ok_or_else(|| EngineError::Failed("the file table needs a drive letter".to_string()))?;
     let (summary, mut tree, checkpoint) =
         fast::run_elevated(&volume, paths, baseline).map_err(EngineError::Failed)?;
-    options::prune_excluded(&mut tree, root, options);
+    let effective = with_common_exclusions(root, options);
+    options::prune_excluded(&mut tree, root, &effective);
     tree.set_provenance(ScanProvenance::now(ScanMethod::NtfsMft, root));
     let mut report = ScanReport::new();
     report.entries_visited = u64::try_from(tree.attached_ids().count()).unwrap_or(u64::MAX);
