@@ -212,6 +212,26 @@ impl Shell {
         self.treemap_colors = colors;
     }
 
+    /// Opens the folder chooser on a background thread and adds the chosen folder when it closes.
+    fn pick_exclusion_folder(&mut self, cx: &mut Context<Self>) {
+        let job = cx
+            .background_executor()
+            .spawn(async move { crate::open::pick_folder(None) });
+        cx.spawn(async move |this, cx| {
+            if let Some(chosen) = job.await {
+                this.update(cx, |shell, cx| {
+                    shell.add_exclusion(
+                        ExclusionKind::FolderPaths,
+                        chosen.display().to_string(),
+                        cx,
+                    );
+                })
+                .ok();
+            }
+        })
+        .detach();
+    }
+
     /// Adds one value to an exclusion list and saves the change.
     fn add_exclusion(&mut self, kind: ExclusionKind, value: String, cx: &mut Context<Self>) {
         match kind {
@@ -933,15 +953,7 @@ fn exclusions_table(shell: &Entity<Shell>, kind: ExclusionKind) -> SettingItem {
                     .small()
                     .label("Browse…")
                     .on_click(move |_, _, cx| {
-                        if let Some(chosen) = crate::open::pick_folder(None) {
-                            browse_shell.update(cx, |shell, cx| {
-                                shell.add_exclusion(
-                                    ExclusionKind::FolderPaths,
-                                    chosen.display().to_string(),
-                                    cx,
-                                );
-                            });
-                        }
+                        browse_shell.update(cx, |shell, cx| shell.pick_exclusion_folder(cx));
                     }),
             );
         }
