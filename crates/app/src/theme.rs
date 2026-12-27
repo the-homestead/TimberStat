@@ -139,7 +139,9 @@ pub fn current_accent(cx: &App) -> Option<(u8, u8, u8)> {
 /// Applies and persists a custom accent. `None` restores the theme's own accent.
 pub fn set_accent_color(accent: Option<(u8, u8, u8)>, cx: &mut App) {
     let preference = current_preference(cx);
-    let selection = current_selection(cx);
+    let mut selection = current_selection(cx);
+    selection.custom_primary = accent
+        .map(|(r, g, b)| (u32::from(r) << 24) | (u32::from(g) << 16) | (u32::from(b) << 8) | 0xff);
     apply_theme(preference, &selection, accent, cx);
     match config::default_config_path() {
         Ok(path) => {
@@ -149,6 +151,27 @@ pub fn set_accent_color(accent: Option<(u8, u8, u8)>, cx: &mut App) {
         }
         Err(error) => {
             tracing::error!(%error, "accent color changed but no config path is available")
+        }
+    }
+}
+
+/// Applies and persists a palette selection that carries its own accent, dropping any custom
+/// accent so the palette's primary color takes effect.
+pub fn set_palette_accent(mut selection: ThemeSelection, cx: &mut App) {
+    let preference = current_preference(cx);
+    selection.custom_primary = None;
+    apply_theme(preference, &selection, None, cx);
+    match config::default_config_path() {
+        Ok(path) => {
+            if let Err(error) = config::store_theme_selection(&path, &selection) {
+                tracing::error!(%error, "theme selection changed but could not be saved");
+            }
+            if let Err(error) = config::store_accent_color(&path, None) {
+                tracing::error!(%error, "accent color could not be cleared");
+            }
+        }
+        Err(error) => {
+            tracing::error!(%error, "theme selection changed but no config path is available")
         }
     }
 }

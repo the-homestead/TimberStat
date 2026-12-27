@@ -253,7 +253,7 @@ fn accent_tile(
             let mut sel = crate::theme::current_selection(cx);
             sel.family = Some(format!("catppuccin-{}", flavour_id));
             sel.accent = Some(click_label.clone());
-            crate::theme::set_theme_selection(sel, cx);
+            crate::theme::set_palette_accent(sel, cx);
         })
         .child(
             div()
@@ -309,7 +309,7 @@ fn primary_tile(
         .on_click(move |_, _, cx| {
             let mut sel = crate::theme::current_selection(cx);
             sel.primary = Some(click_label.clone());
-            crate::theme::set_theme_selection(sel, cx);
+            crate::theme::set_palette_accent(sel, cx);
         })
         .child(
             div()
@@ -394,7 +394,10 @@ fn accent_item(shell: &Entity<Shell>, pickers: &ColorPickers) -> SettingItem {
                 )
         }),
     )
-    .description("Color for focus rings, selection and links. Empty uses the palette's accent.")
+    .description(
+        "Shows the accent in use. Pick a color to override the palette's accent; use the button \
+         to return to the palette's own.",
+    )
 }
 
 /// The color section: one section whose contents follow the chosen theme.

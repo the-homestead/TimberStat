@@ -7,6 +7,7 @@
 //! edit). Each time Settings is built, [`sync_color_pickers`] moves every picker to the saved
 //! value.
 
+use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::color_picker::{ColorPickerEvent, ColorPickerState};
 use gpui_kit::*;
 use timberstat_core::config::TreemapColors;
@@ -121,8 +122,11 @@ pub(super) fn sync_color_pickers(
 ) {
     let colors: TreemapColors = shell.read(cx).treemap_colors.clone();
 
+    // A custom accent wins; without one the picker shows the palette's primary, which is the
+    // accent actually in use.
     let accent = crate::theme::current_accent(cx)
-        .and_then(|(r, g, b)| color::hsla_from_hex(&format!("#{r:02x}{g:02x}{b:02x}")));
+        .and_then(|(r, g, b)| color::hsla_from_hex(&format!("#{r:02x}{g:02x}{b:02x}")))
+        .or_else(|| Some(cx.theme().primary));
     sync_one(&pickers.accent, accent, window, cx);
 
     for (kind, picker) in &pickers.kinds {
