@@ -151,9 +151,8 @@ pub fn names(tree: &FileTree, query: &str) -> Vec<String> {
         .ids
         .iter()
         .map(|id| {
-            tree.node(*id)
+            tree.name(*id)
                 .expect("matched node exists")
-                .name()
                 .to_string_lossy()
                 .into_owned()
         })

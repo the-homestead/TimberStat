@@ -98,13 +98,7 @@ mod tests {
         assert_eq!(root.totals().directories, 2);
         let names: Vec<_> = tree
             .children(tree.root())
-            .map(|id| {
-                tree.node(id)
-                    .expect("child")
-                    .name()
-                    .to_string_lossy()
-                    .into_owned()
-            })
+            .map(|id| tree.name(id).expect("child").to_string_lossy().into_owned())
             .collect();
         assert_eq!(names, ["a.bin", "sub"]);
     }

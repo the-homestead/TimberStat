@@ -33,6 +33,11 @@ impl<'a> TreeIndex<'a> {
         self.tree.node(id).expect("indexed node must exist")
     }
 
+    /// The node's name; empty for a missing node.
+    pub fn name(&self, id: NodeId) -> &OsStr {
+        self.tree.name(id).unwrap_or(OsStr::new(""))
+    }
+
     /// The node's path under the scan root, built by walking up to the root. For the rare nodes
     /// a walk did not already hold a path for (unreadable entries inside a claimed folder).
     pub fn path_of(&self, id: NodeId) -> PathBuf {
@@ -40,7 +45,7 @@ impl<'a> TreeIndex<'a> {
         let mut current = id;
         while current != self.tree.root() {
             let node = self.node(current);
-            names.push(node.name());
+            names.push(self.name(current));
             let Some(parent) = node.parent() else { break };
             current = parent;
         }
@@ -55,25 +60,25 @@ impl<'a> TreeIndex<'a> {
 
     pub fn has_marker(&self, id: NodeId, marker: &str) -> bool {
         self.children(id)
-            .any(|child| name_eq(self.node(child).name(), OsStr::new(marker)))
+            .any(|child| name_eq(self.name(child), OsStr::new(marker)))
     }
 
     pub fn has_file_marker(&self, id: NodeId, marker: &str) -> bool {
         self.children(id).any(|child| {
             self.node(child).kind() == EntryKind::File
-                && name_eq(self.node(child).name(), OsStr::new(marker))
+                && name_eq(self.name(child), OsStr::new(marker))
         })
     }
 
     pub fn has_visual_studio_project(&self, id: NodeId) -> bool {
         self.children(id).any(|child| {
             self.node(child).kind() == EntryKind::File
-                && patterns::has_visual_studio_project_extension(self.node(child).name())
+                && patterns::has_visual_studio_project_extension(self.name(child))
         })
     }
 
     pub fn has_visual_studio_context(&self, id: NodeId) -> bool {
-        if patterns::name_is(self.node(id).name(), ".vs") {
+        if patterns::name_is(self.name(id), ".vs") {
             return true;
         }
         let Some(parent) = self.node(id).parent() else {
@@ -94,7 +99,7 @@ impl<'a> TreeIndex<'a> {
             for child in self.children(parent) {
                 let node = self.node(child);
                 match node.kind() {
-                    EntryKind::File if patterns::is_rust_artifact(node.name()) => return true,
+                    EntryKind::File if patterns::is_rust_artifact(self.name(child)) => return true,
                     EntryKind::Directory => pending.push(child),
                     _ => {}
                 }

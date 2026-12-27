@@ -126,8 +126,8 @@ pub fn build_delete_plan_capped(
     let preview = preview_subtrees(tree, &normalized, base, cap);
     let confirm_phrase = match normalized.as_slice() {
         [single] => tree
-            .node(*single)
-            .map(|node| node.name().to_string_lossy().into_owned())
+            .name(*single)
+            .map(|name| name.to_string_lossy().into_owned())
             .ok_or(PlanError::Detached(*single))?,
         many => many.len().to_string(),
     };

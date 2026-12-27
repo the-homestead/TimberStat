@@ -397,7 +397,7 @@ fn icon_for(files: &FileTree, node: NodeId, expanded: bool) -> AnyElement {
         };
         return folder.into();
     }
-    let glyph = match tree_model::file_kind(entry.name()) {
+    let glyph = match tree_model::file_kind(files.name(node).unwrap_or_default()) {
         FileKind::Archive => Glyph::FileArchive,
         FileKind::Image => Glyph::FileImage,
         FileKind::Audio => Glyph::FileMusic,
@@ -439,8 +439,8 @@ fn drag_payload(
     };
     let label = if nodes.len() == 1 {
         files
-            .node(node)
-            .map(|entry| entry.name().to_string_lossy().into_owned())
+            .name(node)
+            .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default()
     } else {
         format!("{} items", nodes.len())
@@ -531,13 +531,17 @@ fn tree_cell_row(files: &FileTree, id: NodeId, geom: RowGeom) -> Div {
         .metadata()
         .modified_unix_secs
         .map_or_else(|| "—".to_string(), tree_model::format_modified);
-    let ext = extension_of(entry.name());
+    let ext = extension_of(files.name(id).unwrap_or_default());
     let extension_text = if entry.kind() == EntryKind::File && !ext.is_empty() {
         format!(".{ext}")
     } else {
         "—".to_string()
     };
-    let name = entry.name().to_string_lossy().into_owned();
+    let name = files
+        .name(id)
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
     line(
         div()
             .h_flex()

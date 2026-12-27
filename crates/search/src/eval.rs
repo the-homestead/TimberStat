@@ -195,7 +195,12 @@ fn pred_matches(
     id: NodeId,
     node: &Node,
 ) -> bool {
-    let name = || node.name().to_string_lossy().to_lowercase();
+    let name = || {
+        tree.name(id)
+            .unwrap_or(std::ffi::OsStr::new(""))
+            .to_string_lossy()
+            .to_lowercase()
+    };
     match pred {
         Pred::Name(text) => name().contains(text.as_str()),
         Pred::Glob(pattern) => glob_match(pattern, &name()),
@@ -227,7 +232,12 @@ fn pred_matches(
         Pred::Dup(want) => lookups
             .duplicates
             .is_some_and(|set| set.contains(&id) == *want),
-        Pred::NameRegex(pattern) => pattern.0.is_match(&node.name().to_string_lossy()),
+        Pred::NameRegex(pattern) => pattern.0.is_match(
+            &tree
+                .name(id)
+                .unwrap_or(std::ffi::OsStr::new(""))
+                .to_string_lossy(),
+        ),
         Pred::PathRegex(pattern) => tree
             .path_of(id)
             .is_some_and(|path| pattern.0.is_match(&path.to_string_lossy())),

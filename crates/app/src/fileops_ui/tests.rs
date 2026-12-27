@@ -29,10 +29,7 @@ fn recycle_worker_result_drives_memory_update_without_a_rescan() {
     let mut tree = Arc::new(output.tree);
     let doomed = tree
         .children(NodeId::ROOT)
-        .find(|id| {
-            tree.node(*id)
-                .is_some_and(|node| node.name() == std::ffi::OsStr::new("doomed"))
-        })
+        .find(|id| tree.name(*id) == Some(std::ffi::OsStr::new("doomed")))
         .unwrap();
     let plan = build_delete_plan(&tree, &[doomed], &tree_base(temp.path())).unwrap();
     let control = Control::new();

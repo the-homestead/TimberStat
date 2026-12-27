@@ -69,7 +69,11 @@ fn unsorted_children(tree: &FileTree, parent: NodeId, basis: Basis) -> Vec<Child
             let is_dir = node.kind() == EntryKind::Directory;
             Some(Child {
                 node: node_id,
-                name: node.name().to_string_lossy().into_owned(),
+                name: tree
+                    .name(node_id)
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
                 bytes: bytes_of(tree, node_id, basis),
                 is_dir,
             })
@@ -316,7 +320,7 @@ mod tests {
         let (_dir, tree) = sample();
         let big = tree
             .children(NodeId::ROOT)
-            .find(|&id| tree.node(id).unwrap().name() == "big")
+            .find(|&id| tree.name(id).is_some_and(|n| n == "big"))
             .unwrap();
         let mut budget = usize::MAX;
         let closed = filtered_level(

@@ -37,7 +37,7 @@ impl<'a> TreeIndex<'a> {
                 parent
                     .cloned()
                     .unwrap_or_else(|| scan_root.to_path_buf())
-                    .join(node.name())
+                    .join(tree.name(id).unwrap_or(std::ffi::OsStr::new("")))
             };
             paths.insert(id, path);
         }
@@ -47,7 +47,9 @@ impl<'a> TreeIndex<'a> {
             let node = tree.node(id).expect("attached node must exist");
             let mut aggregate = MediaAggregate::default();
             if node.kind() == EntryKind::File
-                && patterns::is_media_extension(&patterns::extension_of(node.name()))
+                && patterns::is_media_extension(&patterns::extension_of(
+                    tree.name(id).unwrap_or(std::ffi::OsStr::new("")),
+                ))
             {
                 aggregate.files = 1;
                 aggregate.logical = node.logical_size();

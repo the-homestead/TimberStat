@@ -144,10 +144,10 @@ pub fn sunburst_page(
         },
     );
     let (focus_name, focus_bytes) = files
-        .node(focus)
-        .map(|node| {
+        .name(focus)
+        .map(|name| {
             (
-                node.name().to_string_lossy().into_owned(),
+                name.to_string_lossy().into_owned(),
                 explore::bytes_of(files, focus, basis),
             )
         })
@@ -269,7 +269,11 @@ fn sunburst_tip(
     } else {
         0.0
     };
-    let name = entry.name().to_string_lossy().into_owned();
+    let name = files
+        .name(node)
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
     let kind = if is_dir { "Folder" } else { "File" };
     let lines = vec![
         format!("{}  ·  {share:.1}% of this folder", format_bytes(bytes)),

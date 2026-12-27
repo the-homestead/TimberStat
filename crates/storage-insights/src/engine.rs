@@ -125,7 +125,13 @@ pub fn analyse_with_locations(
         if node.kind() != EntryKind::File || claimed_nodes.contains(&id) {
             continue;
         }
-        match classify_file(node, index.path(id), locations, options) {
+        match classify_file(
+            node,
+            tree.name(id).unwrap_or(std::ffi::OsStr::new("")),
+            index.path(id),
+            locations,
+            options,
+        ) {
             FileMatch::None => {}
             FileMatch::UnknownAge => unknown_age_files += 1,
             FileMatch::Match(category, reason) => {
@@ -167,11 +173,12 @@ enum FileMatch {
 
 fn classify_file(
     node: &Node,
+    file_name: &std::ffi::OsStr,
     path: &Path,
     locations: &LocationSet,
     options: &InsightsOptions,
 ) -> FileMatch {
-    let name = patterns::lower_name(node.name());
+    let name = patterns::lower_name(file_name);
     let parent = path.parent().unwrap_or_else(|| Path::new(""));
     let flags = patterns::segment_flags(parent);
 
@@ -220,7 +227,7 @@ fn classify_file(
         );
     }
 
-    let extension = patterns::extension_of(node.name());
+    let extension = patterns::extension_of(file_name);
     if patterns::is_vm_extension(&extension) && node.logical_size() >= options.vm_image_min_size {
         return FileMatch::Match(
             Category::VmImages,

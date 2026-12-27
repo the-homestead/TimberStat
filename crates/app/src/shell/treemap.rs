@@ -309,13 +309,16 @@ pub fn treemap_page(
         .items
         .handle(focus, super::item_focus::Item::Tile, look.cx);
     let folder = files.node(focus);
-    let folder_name = folder
-        .map(|node| node.name().to_string_lossy().into_owned())
+    let folder_name = files
+        .name(focus)
+        .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "this folder".to_owned());
     let folder_bytes = folder.map_or(0, |node| node.logical_size());
     let reached_entry = look.selected.and_then(|node| files.node(node));
-    let reached_name = reached_entry
-        .map(|entry| entry.name().to_string_lossy().into_owned())
+    let reached_name = look
+        .selected
+        .and_then(|node| files.name(node))
+        .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
     let reached = reached_entry.map(|entry| crate::a11y::Reached {
         name: &reached_name,

@@ -169,14 +169,13 @@ impl IndexMut<usize> for NodeArena {
 
 #[cfg(test)]
 mod tests {
-    use std::ffi::OsString;
 
     use super::*;
     use crate::{EntryKind, Metadata, node::Totals};
 
     fn node(n: usize) -> Node {
         Node {
-            name: crate::node::NodeName::new(OsString::from(format!("n{n}"))),
+            name: crate::names::NameRef::Owned(0),
             parent: None,
             first_child: None,
             last_child: None,
@@ -201,7 +200,6 @@ mod tests {
             arena.push(node(n));
         }
         assert_eq!(arena.len(), total);
-        assert_eq!(arena[0].name(), "n0");
         assert_eq!(
             arena[CHUNK_NODES - 1].logical_size,
             (CHUNK_NODES - 1) as u64

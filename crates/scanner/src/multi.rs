@@ -105,7 +105,10 @@ fn disk_path_of(tree: &FileTree, node: NodeId, scan_root: &Path) -> PathBuf {
         let Some(entry) = tree.node(current) else {
             break;
         };
-        names.push(entry.name().to_os_string());
+        let Some(name) = tree.name(current) else {
+            break;
+        };
+        names.push(name.to_os_string());
         match entry.parent() {
             Some(parent) => current = parent,
             None => break,

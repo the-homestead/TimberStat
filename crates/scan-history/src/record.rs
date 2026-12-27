@@ -124,7 +124,10 @@ impl Scan {
                 .and_then(|parent_id| index_of[parent_id.index()]);
             entries.push(ScanEntry {
                 parent,
-                name: node.name().to_os_string(),
+                name: tree
+                    .name(id)
+                    .ok_or_else(|| missing_node(id))?
+                    .to_os_string(),
                 kind: node.kind(),
                 logical_size: node.logical_size(),
                 physical_size: node.physical_size(),

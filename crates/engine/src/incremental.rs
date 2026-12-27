@@ -158,7 +158,7 @@ impl Applier<'_> {
                 .tree
                 .node(id)
                 .ok_or_else(|| bad("tree node vanished"))?;
-            let same_name = node.name() == change.name.as_os_str();
+            let same_name = self.tree.name(id) == Some(change.name.as_os_str());
             let same_parent = node.parent() == Some(parent_node);
             if node.kind() != details.kind {
                 return Err(bad("USN file changed kind; full scan needed"));
@@ -280,7 +280,11 @@ fn node_path(tree: &FileTree, root: &Path, id: NodeId) -> io::Result<PathBuf> {
         let node = tree
             .node(node_id)
             .ok_or_else(|| bad("tree node is missing"))?;
-        parts.push(node.name().to_os_string());
+        parts.push(
+            tree.name(node_id)
+                .ok_or_else(|| bad("tree node is missing"))?
+                .to_os_string(),
+        );
         current = node.parent();
     }
     let mut path = root.to_path_buf();

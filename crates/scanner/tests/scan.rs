@@ -35,7 +35,7 @@ fn scan(root: &Path) -> ScanOutput {
 
 fn child_named(tree: &FileTree, parent: NodeId, name: &str) -> Option<NodeId> {
     tree.children(parent)
-        .find(|id| tree.node(*id).unwrap().name() == std::ffi::OsStr::new(name))
+        .find(|id| tree.name(*id) == Some(std::ffi::OsStr::new(name)))
 }
 
 fn not_run(test: &str, reason: &str) {
@@ -115,7 +115,7 @@ fn unicode_and_space_names_round_trip() {
     write_bytes(&dir.path().join(name), 3);
     let out = scan(dir.path());
     let id = child_named(&out.tree, NodeId::ROOT, name).expect("unicode name should be found");
-    assert_eq!(out.tree.node(id).unwrap().name().to_str(), Some(name));
+    assert_eq!(out.tree.name(id).unwrap().to_str(), Some(name));
 }
 
 #[test]

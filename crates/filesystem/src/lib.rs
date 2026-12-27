@@ -4,6 +4,7 @@
 //! reads it. Nothing here depends on GPUI, on a platform API, or on the scanner.
 
 mod arena;
+mod names;
 mod node;
 mod provenance;
 #[cfg(test)]

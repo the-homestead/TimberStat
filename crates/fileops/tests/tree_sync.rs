@@ -29,7 +29,7 @@ fn duplicate_of_a_folder_mirrors_its_subtree_and_totals_in_memory() {
     assert_eq!(tree.node(new_top).unwrap().totals(), before);
     let names: Vec<String> = tree
         .children(new_top)
-        .map(|id| tree.node(id).unwrap().name().to_string_lossy().into_owned())
+        .map(|id| tree.name(id).unwrap().to_string_lossy().into_owned())
         .collect();
     assert_eq!(names.len(), 2, "{names:?}");
     assert!(names.contains(&"a.bin".to_string()));

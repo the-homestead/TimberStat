@@ -395,7 +395,10 @@ impl Coordinator<'_> {
             let Some(node) = self.tree.node(node_id) else {
                 break;
             };
-            parts.push(node.name().to_os_string());
+            let Some(name) = self.tree.name(node_id) else {
+                break;
+            };
+            parts.push(name.to_os_string());
             current = node.parent();
         }
         let mut path = self.root_path.clone();

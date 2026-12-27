@@ -42,7 +42,7 @@ impl Fixture {
             return self.root_path().to_path_buf();
         }
         self.tree.path_of(id).map_or_else(PathBuf::new, |relative| {
-            let root_name = self.tree.node(NodeId::ROOT).expect("root").name();
+            let root_name = self.tree.name(NodeId::ROOT).expect("root");
             relative
                 .strip_prefix(root_name)
                 .map_or(relative.clone(), |suffix| self.root_path().join(suffix))

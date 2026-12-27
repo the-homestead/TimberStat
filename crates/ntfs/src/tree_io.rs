@@ -71,7 +71,10 @@ pub fn write_tree<W: Write>(tree: &FileTree, output: W) -> io::Result<u64> {
         if identity.is_some() {
             flags |= FLAG_IDENTITY;
         }
-        let name = node.name().to_string_lossy();
+        let name = tree
+            .name(id)
+            .ok_or_else(|| io::Error::other("tree lists a node that does not exist"))?
+            .to_string_lossy();
 
         // One fixed header per node (26 bytes), then the name: two writes instead of six.
         let mut header = [0u8; HEADER_BYTES];
@@ -265,7 +268,7 @@ mod tests {
         assert_eq!(root.directories, 2);
         let names: Vec<String> = back
             .children(NodeId::ROOT)
-            .map(|id| back.node(id).unwrap().name().to_string_lossy().into_owned())
+            .map(|id| back.name(id).unwrap().to_string_lossy().into_owned())
             .collect();
         assert_eq!(names, ["docs", "top.bin"], "sibling order is kept");
     }

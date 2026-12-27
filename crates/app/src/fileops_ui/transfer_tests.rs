@@ -28,10 +28,7 @@ fn scan(root: &Path) -> FileTree {
 
 fn child(tree: &FileTree, name: &str) -> NodeId {
     tree.children(NodeId::ROOT)
-        .find(|id| {
-            tree.node(*id)
-                .is_some_and(|node| node.name() == OsStr::new(name))
-        })
+        .find(|id| tree.name(*id) == Some(OsStr::new(name)))
         .unwrap()
 }
 

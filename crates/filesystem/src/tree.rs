@@ -2,6 +2,7 @@ use std::{ffi::OsString, path::PathBuf};
 
 use crate::{
     arena::NodeArena,
+    names::{NameArena, NameRef},
     node::{EntryKind, FileIdentity, Metadata, Node, NodeId, Totals},
     provenance::ScanProvenance,
 };
@@ -59,6 +60,7 @@ impl NewEntry {
 #[derive(Debug, Clone)]
 pub struct FileTree {
     nodes: NodeArena,
+    names: NameArena,
     rolled_up: bool,
     /// Set when a roll-up has to rebuild each node's totals from its own fields. Fresh
     /// nodes start with their own totals, so a scan's first roll-up skips that pass.
@@ -73,10 +75,13 @@ impl FileTree {
     /// Creates a tree whose root is the given directory.
     ///
     /// Synthetic trees start without provenance. Scanners attach it before returning a result.
-    pub fn with_root(root: NewEntry) -> Self {
-        let node = make_node(None, root);
+    pub fn with_root(mut root: NewEntry) -> Self {
+        let mut names = NameArena::default();
+        let name = names.push(std::mem::take(&mut root.name));
+        let node = make_node(None, root, name);
         Self {
             nodes: NodeArena::new(node),
+            names,
             rolled_up: false,
             totals_reset_needed: false,
             order_violated: false,
@@ -111,8 +116,14 @@ impl FileTree {
         self.nodes.get(id.index())
     }
 
+    /// Name of the node with `id`, or `None` when it does not exist.
+    pub fn name(&self, id: NodeId) -> Option<&std::ffi::OsStr> {
+        let node = self.nodes.get(id.index())?;
+        Some(self.names.get(node.name))
+    }
+
     /// Appends a child to a directory and returns its id.
-    pub fn add_child(&mut self, parent: NodeId, entry: NewEntry) -> Result<NodeId, TreeError> {
+    pub fn add_child(&mut self, parent: NodeId, mut entry: NewEntry) -> Result<NodeId, TreeError> {
         let parent_index = parent.index();
         let parent_node = self
             .nodes
@@ -124,8 +135,9 @@ impl FileTree {
 
         let id =
             NodeId::from_index(self.nodes.len()).ok_or(TreeError::Capacity(self.nodes.len()))?;
+        let name = self.names.push(std::mem::take(&mut entry.name));
         self.nodes.link_child(parent_index, id);
-        self.nodes.push(make_node(Some(parent), entry));
+        self.nodes.push(make_node(Some(parent), entry, name));
         self.invalidate_totals();
         Ok(id)
     }
@@ -209,11 +221,12 @@ impl FileTree {
 
     /// Changes a node's name. Paths of its descendants follow automatically.
     pub fn set_name(&mut self, id: NodeId, name: OsString) -> Result<(), TreeError> {
+        let name_ref = self.names.push(name);
         let node = self
             .nodes
             .get_mut(id.index())
             .ok_or(TreeError::UnknownNode(id))?;
-        node.name = crate::node::NodeName::new(name);
+        node.name = name_ref;
         Ok(())
     }
 
@@ -251,10 +264,11 @@ impl FileTree {
         if let Some(old_parent) = node.parent {
             self.nodes.unlink_child(old_parent.index(), id);
         }
+        let name_ref = self.names.push(name);
         self.nodes.link_child(new_parent.index(), id);
         let node = &mut self.nodes[id.index()];
         node.parent = Some(new_parent);
-        node.name = crate::node::NodeName::new(name);
+        node.name = name_ref;
         if new_parent.index() > id.index() {
             self.order_violated = true;
         }
@@ -356,7 +370,7 @@ impl FileTree {
         let mut current = Some(id);
         while let Some(node_id) = current {
             let node = self.node(node_id)?;
-            components.push(node.name().to_os_string());
+            components.push(self.name(node_id)?.to_os_string());
             current = node.parent;
         }
         let mut path = PathBuf::new();
@@ -376,7 +390,7 @@ fn add_totals(parent: &mut Totals, child: Totals) {
     parent.complete &= child.complete;
 }
 
-fn make_node(parent: Option<NodeId>, entry: NewEntry) -> Node {
+fn make_node(parent: Option<NodeId>, entry: NewEntry, name: NameRef) -> Node {
     let totals = Totals {
         logical: entry.logical_size,
         physical: entry.physical_size.unwrap_or(0),
@@ -386,7 +400,7 @@ fn make_node(parent: Option<NodeId>, entry: NewEntry) -> Node {
         complete: !entry.unreadable,
     };
     Node {
-        name: crate::node::NodeName::new(entry.name),
+        name,
         parent,
         first_child: None,
         last_child: None,
@@ -608,9 +622,6 @@ mod tests {
             path,
             PathBuf::from("root").join("sub").join("naïve 日本.txt")
         );
-        assert_eq!(
-            tree.node(leaf).unwrap().name(),
-            OsStr::new("naïve 日本.txt")
-        );
+        assert_eq!(tree.name(leaf).unwrap(), OsStr::new("naïve 日本.txt"));
     }
 }

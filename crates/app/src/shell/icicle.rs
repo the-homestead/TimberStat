@@ -83,8 +83,8 @@ fn icicle_box(
     let node = arc.item;
     let bytes = explore::bytes_of(files, node, look.basis);
     let name = files
-        .node(node)
-        .map(|entry| entry.name().to_string_lossy().into_owned())
+        .name(node)
+        .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
 
     let base = p.chart[arc.slot % p.chart.len()].opacity(1.0 - 0.15 * (arc.depth - 1) as f32);

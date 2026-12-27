@@ -185,8 +185,8 @@ fn read_volume(image: Vec<u8>) -> Result<(FileTree, ReadStats), NtfsError> {
 
 fn child_named(tree: &FileTree, parent: NodeId, name: &str) -> Option<NodeId> {
     tree.children(parent).find(|id| {
-        tree.node(*id)
-            .is_some_and(|node| node.name() == std::ffi::OsStr::new(name))
+        tree.name(*id)
+            .is_some_and(|node| node == std::ffi::OsStr::new(name))
     })
 }
 

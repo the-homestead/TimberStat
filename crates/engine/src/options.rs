@@ -46,7 +46,7 @@ pub fn prune_excluded(tree: &mut FileTree, root: &Path, options: &ScanOptions) {
             let Some(node) = tree.node(child) else {
                 continue;
             };
-            let name = node.name();
+            let name = tree.name(child).unwrap_or(std::ffi::OsStr::new(""));
             let child_path = if paths {
                 dir_path.join(name)
             } else {

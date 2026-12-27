@@ -636,7 +636,7 @@ mod tests {
             let totals = node.totals();
             out.push(format!(
                 "{}|{:?}|{}|{}|{}",
-                node.name().to_string_lossy(),
+                tree.name(id).unwrap().to_string_lossy(),
                 node.kind(),
                 totals.logical,
                 totals.files,
