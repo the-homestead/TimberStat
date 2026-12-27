@@ -17,6 +17,7 @@ use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
     color_picker::{ColorPicker, ColorPickerState},
     input::{Input, InputState},
+    separator::Separator,
     setting::{SelectIndex, SettingField, SettingGroup, SettingItem, SettingPage, Settings},
     *,
 };
@@ -654,7 +655,9 @@ fn filters_page(shell: &Entity<Shell>) -> SettingPage {
         .description("What walks and Fast scans leave out.")
         .groups(vec![SettingGroup::new().title("Leave out").items(vec![
             exclusions_table(shell, ExclusionKind::FileTypes),
+            exclusion_separator(),
             exclusions_table(shell, ExclusionKind::FolderPaths),
+            exclusion_separator(),
             exclusions_table(shell, ExclusionKind::FolderNames),
             SettingItem::new(
                 "Skip hidden and system entries",
@@ -803,6 +806,16 @@ fn quick_type_badges(shell: &Entity<Shell>, excluded: &[String]) -> impl IntoEle
         }));
     }
     row
+}
+
+/// A full-width rule between the three exclusion tables.
+fn exclusion_separator() -> SettingItem {
+    SettingItem::render(|_, _, cx| {
+        div()
+            .w_full()
+            .py_3()
+            .child(Separator::horizontal().color(cx.theme().border))
+    })
 }
 
 fn exclusions_table(shell: &Entity<Shell>, kind: ExclusionKind) -> SettingItem {
