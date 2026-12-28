@@ -95,11 +95,10 @@ pub fn sorted_children(tree: &FileTree, parent: NodeId, sort: Sort) -> Vec<Child
     out
 }
 
-/// One folder level in the Files tab: the rows shown, and how many children were left out.
+/// One folder level in the Files tab: the rows shown.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Level {
     pub rows: Vec<Row>,
-    pub hidden: usize,
 }
 
 /// A child in the Files tab. `below` holds its own children only when that folder is open.
@@ -109,37 +108,26 @@ pub struct Row {
     pub below: Option<Level>,
 }
 
-/// Rows under `parent` that `keep` accepts, sorted by `sort`, at most `limit` per folder. A
-/// folder that `descend` accepts gets its own rows, at any depth; any other folder is listed
-/// with no rows below it, so nothing is built until it is opened. `budget` caps the rows
-/// across the whole result: once it runs out, folders list nothing and count their kept rows
-/// as hidden.
+/// Every row under `parent` that `keep` accepts, sorted by `sort`. A folder that `descend`
+/// accepts gets its own rows, at any depth; any other folder is listed with no rows below it,
+/// so nothing is built until it is opened.
 pub fn filtered_level(
     tree: &FileTree,
     parent: NodeId,
-    limit: usize,
     sort: Sort,
     keep: &dyn Fn(NodeId) -> bool,
     descend: &dyn Fn(NodeId) -> bool,
-    budget: &mut usize,
 ) -> Level {
-    let kept: Vec<Child> = sorted_children(tree, parent, sort)
+    let rows = sorted_children(tree, parent, sort)
         .into_iter()
         .filter(|child| keep(child.node))
-        .collect();
-    let shown = kept.len().min(limit).min(*budget);
-    *budget -= shown;
-    let hidden = kept.len() - shown;
-    let rows = kept
-        .into_iter()
-        .take(shown)
         .map(|child| {
             let below = (child.is_dir && descend(child.node))
-                .then(|| filtered_level(tree, child.node, limit, sort, keep, descend, budget));
+                .then(|| filtered_level(tree, child.node, sort, keep, descend));
             Row { child, below }
         })
         .collect();
-    Level { rows, hidden }
+    Level { rows }
 }
 
 /// One piece of a pie chart or treemap. `node` is `None` for the combined "other" piece.
@@ -279,40 +267,15 @@ mod tests {
         );
     }
 
-    /// Test helper: `depth` levels under `parent`, at most `limit` children per folder.
-    fn level(tree: &FileTree, parent: NodeId, depth: u32, limit: usize) -> Level {
-        let all = children(tree, parent, Basis::Logical);
-        let hidden = all.len().saturating_sub(limit);
-        let rows = all
-            .into_iter()
-            .take(limit)
-            .map(|child| {
-                let below =
-                    (depth > 1 && child.is_dir).then(|| level(tree, child.node, depth - 1, limit));
-                Row { child, below }
-            })
-            .collect();
-        Level { rows, hidden }
-    }
-
     #[test]
-    fn level_limits_rows_and_counts_the_hidden_ones() {
+    fn level_lists_every_kept_child_and_descends_where_asked() {
         let (_dir, tree) = sample();
-        let mut budget = usize::MAX;
-        let shown = filtered_level(
-            &tree,
-            NodeId::ROOT,
-            2,
-            Sort::default(),
-            &|_| true,
-            &|_| true,
-            &mut budget,
-        );
-        assert_eq!(shown.rows.len(), 2);
-        assert_eq!(shown.hidden, 2);
-        let below_big = shown.rows[0].below.as_ref().expect("folder is expanded");
+        let all = filtered_level(&tree, NodeId::ROOT, Sort::default(), &|_| true, &|_| true);
+        let names: Vec<&str> = all.rows.iter().map(|row| row.child.name.as_str()).collect();
+        assert_eq!(names, ["big", "mid.bin", "small.bin", "tiny.bin"]);
+        let below_big = all.rows[0].below.as_ref().expect("folder is expanded");
         assert_eq!(below_big.rows[0].child.name, "inner");
-        assert!(shown.rows[1].below.is_none(), "files have no children");
+        assert!(all.rows[1].below.is_none(), "files have no children");
     }
 
     #[test]
@@ -322,29 +285,40 @@ mod tests {
             .children(NodeId::ROOT)
             .find(|&id| tree.name(id).is_some_and(|n| n == "big"))
             .unwrap();
-        let mut budget = usize::MAX;
-        let closed = filtered_level(
-            &tree,
-            NodeId::ROOT,
-            40,
-            Sort::default(),
-            &|_| true,
-            &|_| false,
-            &mut budget,
-        );
+        let closed = filtered_level(&tree, NodeId::ROOT, Sort::default(), &|_| true, &|_| false);
         assert!(closed.rows.iter().all(|row| row.below.is_none()));
-        let opened = filtered_level(
-            &tree,
-            NodeId::ROOT,
-            40,
-            Sort::default(),
-            &|_| true,
-            &|node| node == big,
-            &mut budget,
-        );
+        let opened = filtered_level(&tree, NodeId::ROOT, Sort::default(), &|_| true, &|node| {
+            node == big
+        });
         let below = opened.rows[0].below.as_ref().expect("big is open");
         assert_eq!(below.rows[0].child.name, "inner");
         assert!(below.rows[0].below.is_none(), "inner is not open");
+    }
+
+    #[test]
+    fn a_folder_lists_every_child_with_no_row_cap() {
+        let mut tree = FileTree::with_root(NewEntry::directory(
+            std::ffi::OsString::from("root"),
+            Metadata::default(),
+        ));
+        for i in 0..200 {
+            tree.add_child(
+                NodeId::ROOT,
+                NewEntry {
+                    name: std::ffi::OsString::from(format!("file-{i:03}.bin")),
+                    kind: EntryKind::File,
+                    logical_size: 1,
+                    physical_size: None,
+                    identity: None,
+                    hardlink_duplicate: false,
+                    unreadable: false,
+                    metadata: Metadata::default(),
+                },
+            )
+            .unwrap();
+        }
+        let level = filtered_level(&tree, NodeId::ROOT, Sort::default(), &|_| true, &|_| true);
+        assert_eq!(level.rows.len(), 200);
     }
 
     #[test]
@@ -363,48 +337,5 @@ mod tests {
         assert_eq!(pie[2].node, None);
         assert_eq!(pie[2].name, "2 other items");
         assert_eq!(pie[2].bytes, 150);
-    }
-
-    /// Worst case for the Files tab preview: every folder down to the depth limit holds at
-    /// least `limit` child folders. The preview then materialises `limit + limit^2 + limit^3`
-    /// rows, all of them TreeItems in the model. The render side is virtual (gpui-base
-    /// `Tree` draws only the visible range through `uniform_list`), so this bound is what
-    /// the preview costs in memory.
-    #[test]
-    fn level_worst_case_row_count_is_the_depth_limit_product() {
-        const LIMIT: usize = 40;
-        let mut tree = FileTree::with_root(NewEntry::directory(
-            std::ffi::OsString::from("root"),
-            Metadata::default(),
-        ));
-        let mut frontier = vec![NodeId::ROOT];
-        for depth in 0..3 {
-            let mut next = Vec::new();
-            for parent in frontier {
-                for i in 0..LIMIT {
-                    let name = std::ffi::OsString::from(format!("d{depth}-{i}"));
-                    let id = tree
-                        .add_child(parent, NewEntry::directory(name, Metadata::default()))
-                        .unwrap();
-                    next.push(id);
-                }
-            }
-            frontier = next;
-        }
-
-        fn count_rows(level: &Level) -> usize {
-            level
-                .rows
-                .iter()
-                .map(|row| 1 + row.below.as_ref().map_or(0, count_rows))
-                .sum()
-        }
-
-        let preview = level(&tree, NodeId::ROOT, 3, LIMIT);
-        assert_eq!(preview.hidden, 0);
-        assert_eq!(
-            count_rows(&preview),
-            LIMIT + LIMIT * LIMIT + LIMIT * LIMIT * LIMIT
-        );
     }
 }

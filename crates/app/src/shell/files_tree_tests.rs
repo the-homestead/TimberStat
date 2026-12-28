@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+use std::ffi::OsString;
 use std::path::PathBuf;
 
 use gpui_kit::{
@@ -6,8 +8,10 @@ use gpui_kit::{
     WindowBounds, WindowOptions, div, point, px, size,
 };
 use timberstat_core::config::AppConfig;
+use timberstat_filesystem::{EntryKind, FileTree, Metadata, NewEntry, NodeId};
 
-use super::{line, sort_header};
+use super::{TreeView, line, sort_header, tree_items};
+use crate::search::Query;
 use crate::shell::tree_columns::{DIVIDER, Fit};
 use crate::shell::widgets::Palette;
 use crate::shell::{ChartConfig, ScanSettings, Shell, ShellStart};
@@ -107,6 +111,106 @@ fn pointer_up(
         cx,
     );
     frame(window, cx);
+}
+
+fn entry(name: &str, kind: EntryKind, logical_size: u64) -> NewEntry {
+    NewEntry {
+        name: OsString::from(name),
+        kind,
+        logical_size,
+        physical_size: None,
+        identity: None,
+        hardlink_duplicate: false,
+        unreadable: false,
+        metadata: Metadata::default(),
+    }
+}
+
+fn files_fixture(child_count: usize) -> (FileTree, NodeId) {
+    let mut files = FileTree::with_root(NewEntry::directory(
+        OsString::from("root"),
+        Metadata::default(),
+    ));
+    let big = files
+        .add_child(
+            NodeId::ROOT,
+            NewEntry::directory(OsString::from("big"), Metadata::default()),
+        )
+        .unwrap();
+    for index in 0..child_count {
+        files
+            .add_child(
+                big,
+                entry(&format!("child-{index:02}.bin"), EntryKind::File, 10),
+            )
+            .unwrap();
+    }
+    files
+        .add_child(NodeId::ROOT, entry(".secret", EntryKind::File, 5))
+        .unwrap();
+    files
+        .add_child(big, entry("nested.txt", EntryKind::File, 3))
+        .unwrap();
+    (files, big)
+}
+
+#[test]
+fn fresh_tree_is_collapsed_and_hides_dot_entries_by_default() {
+    let (files, big) = files_fixture(1);
+    let query = Query::new("", Some(&files));
+    let expanded = HashSet::new();
+    let view = TreeView {
+        query: &query,
+        sort: Sort::default(),
+        show_hidden: false,
+        expanded: &expanded,
+    };
+    let items = tree_items(&files, &view);
+    let labels: Vec<&str> = items.iter().map(|item| item.label.as_ref()).collect();
+    assert_eq!(labels, ["big"], "hidden entries are left out by default");
+    let folder = items
+        .iter()
+        .find(|item| item.id == big.index().to_string())
+        .expect("top-level folder is listed");
+    assert!(!folder.is_expanded(), "top-level folders start collapsed");
+    assert_eq!(folder.children.len(), 1, "a closed folder shows its toggle");
+    assert!(folder.children[0].is_disabled());
+}
+
+#[test]
+fn showing_hidden_lists_dot_entries_and_open_folders_have_no_row_cap() {
+    let (files, big) = files_fixture(60);
+    let query = Query::new("", Some(&files));
+    let mut expanded = HashSet::new();
+    expanded.insert(big);
+    let view = TreeView {
+        query: &query,
+        sort: Sort::default(),
+        show_hidden: true,
+        expanded: &expanded,
+    };
+    let items = tree_items(&files, &view);
+    assert!(
+        items.iter().any(|item| item.label == ".secret"),
+        "dot entries show when Hidden is on"
+    );
+    let folder = items
+        .iter()
+        .find(|item| item.id == big.index().to_string())
+        .expect("top-level folder is listed");
+    assert!(folder.is_expanded());
+    assert_eq!(
+        folder.children.len(),
+        61,
+        "every child is listed, including the 60 files past the old 40-row cap"
+    );
+    assert!(
+        folder
+            .children
+            .iter()
+            .all(|item| !item.label.contains("more not shown")),
+        "no truncation row is added"
+    );
 }
 
 #[gpui_kit::test]

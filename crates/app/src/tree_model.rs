@@ -1,14 +1,12 @@
 //! The Files tab's rules, with no GPUI types so they can be tested: the sort order, the hidden
-//! file rule, the modification-time text, the first folders to open, and the name paths that
-//! carry a view across a rescan.
+//! file rule, the modification-time text, and the name paths that carry a view across a rescan.
 
 use std::cmp::Ordering;
-use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 
 use timberstat_filesystem::{EntryKind, FileTree, NodeId};
 
-use crate::explore::{self, Basis, Child, bytes_of};
+use crate::explore::{Basis, Child, bytes_of};
 use crate::extensions::extension_of;
 
 /// A column the Files tab can sort by. Each header cell names one.
@@ -214,27 +212,6 @@ pub fn resolve_chain(tree: &FileTree, chain: &[OsString]) -> Option<NodeId> {
     })
 }
 
-/// The folders open when a tree first loads: the largest `limit` folders in each of the top
-/// `levels` levels. These are the rows the tab shows at first, so the view matches the old one.
-pub fn initial_expanded(tree: &FileTree, limit: usize, levels: u32) -> HashSet<NodeId> {
-    let mut open = HashSet::new();
-    let mut parents = vec![NodeId::ROOT];
-    for _ in 0..levels {
-        parents = parents
-            .iter()
-            .flat_map(|&parent| {
-                explore::sorted_children(tree, parent, Sort::default())
-                    .into_iter()
-                    .take(limit)
-            })
-            .filter(|child| child.is_dir)
-            .map(|child| child.node)
-            .collect();
-        open.extend(parents.iter().copied());
-    }
-    open
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -273,7 +250,7 @@ mod tests {
     }
 
     fn names(tree: &FileTree, sort: Sort) -> Vec<String> {
-        explore::sorted_children(tree, NodeId::ROOT, sort)
+        crate::explore::sorted_children(tree, NodeId::ROOT, sort)
             .into_iter()
             .map(|child| child.name)
             .collect()
@@ -363,7 +340,7 @@ mod tests {
     #[test]
     fn hidden_rule_is_a_dot_name_here() {
         let (_dir, tree) = sample();
-        let hidden = explore::sorted_children(&tree, NodeId::ROOT, Sort::default())
+        let hidden = crate::explore::sorted_children(&tree, NodeId::ROOT, Sort::default())
             .into_iter()
             .filter(|child| is_hidden(&tree, child.node))
             .map(|child| child.name)
@@ -415,17 +392,5 @@ mod tests {
             None,
             "a name that is no longer there does not resolve"
         );
-    }
-
-    #[test]
-    fn initial_open_folders_are_the_top_two_levels() {
-        let (_dir, tree) = sample();
-        let open = initial_expanded(&tree, 40, 2);
-        let big = resolve_chain(&tree, &[OsString::from("big")]).unwrap();
-        let inner =
-            resolve_chain(&tree, &[OsString::from("big"), OsString::from("inner")]).unwrap();
-        assert!(open.contains(&big));
-        assert!(open.contains(&inner));
-        assert_eq!(open.len(), 2, "files are never opened");
     }
 }

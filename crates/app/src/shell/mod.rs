@@ -381,7 +381,7 @@ impl Shell {
             tree_state: None,
             tree_expanded: std::collections::HashSet::new(),
             tree_sort: crate::tree_model::Sort::default(),
-            tree_show_hidden: true,
+            tree_show_hidden: false,
             tree_sub: None,
             tree_restore_select: None,
             pending_view: None,
@@ -542,11 +542,9 @@ impl Shell {
     ) {
         let started = std::time::Instant::now();
         self.query = Query::new(self.query.text(), Some(&files));
-        self.tree_expanded = crate::tree_model::initial_expanded(
-            &files,
-            files_tree::TREE_ROWS_PER_FOLDER,
-            files_tree::TREE_OPEN_LEVELS,
-        );
+        // A fresh tree starts with its top-level folders collapsed; a pending view may reopen
+        // the folders the user had open before a rescan.
+        self.tree_expanded.clear();
         self.tree_restore_select = None;
         self.focus = NodeId::ROOT;
         self.apply_pending_view(&files, &scan_root);

@@ -29,14 +29,6 @@ use crate::{
     tree_model::{self, Column, FileKind, Sort},
 };
 
-/// Children shown per folder in the Files tree; the rest are counted, not listed.
-pub const TREE_ROWS_PER_FOLDER: usize = 40;
-/// Folder levels that open when a tree first loads.
-pub const TREE_OPEN_LEVELS: u32 = 2;
-/// Rows listed in total while a search is active. Matches past this are counted per folder
-/// as "more not shown", so a query that matches most of a drive stays responsive.
-const TREE_MAX_SEARCH_ROWS: usize = 5_000;
-
 /// The settings the Files tab is built from, borrowed from the shell.
 pub struct TreeView<'a> {
     pub query: &'a Query,
@@ -57,39 +49,16 @@ pub fn tree_items(files: &FileTree, view: &TreeView) -> Vec<TreeItem> {
     let descend = |node: NodeId| {
         view.expanded.contains(&node) || (searching && view.query.contains_hit(node))
     };
-    let mut budget = if searching {
-        TREE_MAX_SEARCH_ROWS
-    } else {
-        usize::MAX
-    };
-    let level = explore::filtered_level(
-        files,
-        NodeId::ROOT,
-        TREE_ROWS_PER_FOLDER,
-        view.sort,
-        &keep,
-        &descend,
-        &mut budget,
-    );
-    level_items(files, &level, view, 0)
+    let level = explore::filtered_level(files, NodeId::ROOT, view.sort, &keep, &descend);
+    level_items(files, &level, view)
 }
 
-fn level_items(files: &FileTree, level: &Level, view: &TreeView, parent: usize) -> Vec<TreeItem> {
-    let mut items: Vec<TreeItem> = level
+fn level_items(files: &FileTree, level: &Level, view: &TreeView) -> Vec<TreeItem> {
+    level
         .rows
         .iter()
         .map(|row| row_item(files, row, view))
-        .collect();
-    if level.hidden > 0 {
-        items.push(
-            TreeItem::new(
-                format!("more-{parent}"),
-                format!("{} more not shown", format_count(level.hidden as u64)),
-            )
-            .disabled(true),
-        );
-    }
-    items
+        .collect()
 }
 
 fn row_item(files: &FileTree, row: &Row, view: &TreeView) -> TreeItem {
@@ -97,7 +66,7 @@ fn row_item(files: &FileTree, row: &Row, view: &TreeView) -> TreeItem {
     let mut item = TreeItem::new(node.index().to_string(), row.child.name.clone())
         .expanded(row.below.is_some());
     if let Some(below) = &row.below {
-        item = item.children(level_items(files, below, view, node.index()));
+        item = item.children(level_items(files, below, view));
     } else if row.child.is_dir && !view.query.is_active() && files.children(node).next().is_some() {
         // A closed folder needs one child to show its toggle. The real rows are built on open.
         item = item
@@ -319,7 +288,7 @@ pub fn files_view(
                 .ok()
                 .and_then(NodeId::from_index);
             let Some(node) = node else {
-                // The "more not shown" line and the loading placeholder have no node.
+                // The loading placeholder has no node.
                 let label = entry.item().label.to_string();
                 return ListItem::new(ix)
                     .selected(selected)
@@ -542,7 +511,15 @@ fn tree_cell_row(files: &FileTree, id: NodeId, geom: RowGeom) -> Div {
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned();
-    line(
+    // Hidden entries stay readable but recede into darker gray, so they stand apart from the
+    // rows the Hidden setting normally shows.
+    let hidden = tree_model::is_hidden(files, id);
+    let muted = if hidden {
+        p.muted_foreground.opacity(0.72)
+    } else {
+        p.muted_foreground
+    };
+    let row = line(
         div()
             .h_flex()
             .gap_2()
@@ -551,21 +528,24 @@ fn tree_cell_row(files: &FileTree, id: NodeId, geom: RowGeom) -> Div {
             .child(icon)
             .child(div().min_w_0().truncate().child(name)),
         [
-            div().text_color(p.muted_foreground).child(share_text),
+            div().text_color(muted).child(share_text),
             div().child(format_bytes(bytes)),
-            div().text_color(p.muted_foreground).child(on_disk_text),
-            div()
-                .text_color(p.muted_foreground)
-                .child(items.unwrap_or_default()),
-            div().text_color(p.muted_foreground).child(modified_text),
-            div().text_color(p.muted_foreground).child(extension_text),
+            div().text_color(muted).child(on_disk_text),
+            div().text_color(muted).child(items.unwrap_or_default()),
+            div().text_color(muted).child(modified_text),
+            div().text_color(muted).child(extension_text),
         ],
         fit,
         &handle,
         p,
         false,
     )
-    .text_sm()
+    .text_sm();
+    if hidden {
+        row.text_color(p.muted_foreground)
+    } else {
+        row
+    }
 }
 
 #[cfg(test)]

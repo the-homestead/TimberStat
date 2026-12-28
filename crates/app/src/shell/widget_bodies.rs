@@ -1,7 +1,12 @@
 //! What each widget shows inside its body: the folder tree with its status line, the scan
 //! summary, and the treemap, sunburst and pie for the focused folder.
 
-use gpui_kit::component::{button::Button, scroll::*, *};
+use gpui_kit::assets::IconName as Glyph;
+use gpui_kit::component::{
+    button::{Button, ButtonVariants},
+    scroll::*,
+    *,
+};
 use gpui_kit::*;
 use timberstat_core::workspace::WidgetKind;
 
@@ -249,9 +254,9 @@ fn tree_actions(shell: &Shell, handle: Entity<Shell>) -> Div {
     let collapse_handle = handle.clone();
     let refresh_handle = handle;
     let hidden_label = if shell.tree_show_hidden {
-        "Hide hidden"
+        "Hide hidden items"
     } else {
-        "Show hidden"
+        "Show hidden items"
     };
     div()
         .h_flex()
@@ -260,8 +265,16 @@ fn tree_actions(shell: &Shell, handle: Entity<Shell>) -> Div {
         .child(
             Button::new("tree-hidden")
                 .small()
-                .outline()
-                .label(hidden_label)
+                .ghost()
+                .icon(if shell.tree_show_hidden {
+                    Glyph::Eye
+                } else {
+                    Glyph::EyeOff
+                })
+                .selected(shell.tree_show_hidden)
+                .toggled(shell.tree_show_hidden)
+                .tooltip(hidden_label)
+                .accessibility_label(hidden_label)
                 .on_click(move |_, _, cx| {
                     hidden_handle.update(cx, |shell, cx| shell.toggle_tree_hidden(cx));
                 }),
