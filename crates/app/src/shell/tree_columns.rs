@@ -4,45 +4,38 @@
 //! right edge of every column: drag it, or focus it and press Left or Right, to resize the
 //! column; double-click it, or press Enter, to put the width back. Until something is resized
 //! the name column takes whatever is left. After that it has a width of its own, so every
-//! edge stays under the pointer that drags it.
+//! edge stays under the pointer that drags it. Every column stays visible: when the row runs
+//! out of room the columns give way down to their minimum width instead of being left out.
 
 use gpui_kit::*;
 
 use timberstat_core::config::{self, DEFAULT_TREE_COLUMN_WIDTHS};
 
 use crate::shell::{Shell, widget_bodies::SCROLL_GUTTER_PX};
-use crate::tree_model::Column;
 
 /// Number of columns beside the name column.
 pub const COLUMNS: usize = DEFAULT_TREE_COLUMN_WIDTHS.len();
 /// The name column, where a column is given by number.
 pub const NAME: usize = COLUMNS;
-/// The Size column. It is always shown.
-const SIZE: usize = 1;
 /// Narrowest and widest a column may be made.
 const MIN_WIDTH: f32 = 40.0;
 const MAX_WIDTH: f32 = 400.0;
 /// Narrowest and widest the name column may be made.
 pub const NAME_MIN: f32 = 110.0;
 const NAME_MAX: f32 = 2_000.0;
-/// Room an unsized name column asks for before the other columns get any.
-const NAME_ROOM: f32 = 200.0;
 /// The handle after each column, and the space before the first.
 pub const DIVIDER: f32 = 8.0;
 /// How far one key press moves an edge.
 const KEY_STEP: f32 = 16.0;
 
-/// The column numbers that the tree's sort columns have here.
-fn column_index(column: Column) -> usize {
-    match column {
-        Column::Name => NAME,
-        Column::Percent => 0,
-        Column::Size => SIZE,
-        Column::OnDisk => 2,
-        Column::Items => 3,
-        Column::Modified => 4,
-        Column::Extension => 5,
-    }
+/// Narrowest the six columns and their dividers can be.
+fn min_used() -> f32 {
+    COLUMNS as f32 * (MIN_WIDTH + DIVIDER)
+}
+
+/// Room taken by a set of columns and their dividers.
+fn used(widths: &[f32; COLUMNS]) -> f32 {
+    widths.iter().map(|width| width + DIVIDER).sum()
 }
 
 pub fn title(column: usize) -> &'static str {
@@ -62,12 +55,14 @@ pub fn title(column: usize) -> &'static str {
 /// The widths to draw one frame with.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Fit {
-    /// Width of each column, 0 for one that is left out.
+    /// Width of each column. No column is ever left out.
     pub widths: [f32; COLUMNS],
     /// Width of the name column.
     pub name: f32,
-    /// Widest the name column could be with only the columns that always stay.
+    /// Widest the name column can be while every column keeps its minimum width.
     name_cap: f32,
+    /// Room for the name column and all six columns with their dividers.
+    budget: f32,
 }
 
 /// Widths of the columns, with the drag in progress.
@@ -113,34 +108,49 @@ impl TreeColumns {
         self.widths.into_iter().chain(self.name).collect()
     }
 
-    /// The widths to draw in a tree `room` pixels wide. When the names would be cut short,
-    /// whole columns are left out, from the right. Size stays, and so do the column the rows
-    /// are sorted by and the one being dragged.
-    pub fn fit(&self, room: f32, sorted: Column) -> Fit {
-        let sorted = column_index(sorted);
+    /// The widths to draw in a tree `room` pixels wide. Every column stays; if the row is
+    /// too wide, columns give way from the right down to their minimum width. A column being
+    /// dragged is kept whole so its edge stays under the pointer, and the name column gives
+    /// way only after the columns.
+    pub fn fit(&self, room: f32) -> Fit {
         let dragged = self.drag.map(|drag| drag.column);
-        let stays = |column: usize| column == SIZE || column == sorted || Some(column) == dragged;
-        let room = room - 2.0 * DIVIDER - SCROLL_GUTTER_PX;
-        let used = |widths: &[f32; COLUMNS]| -> f32 {
-            widths
-                .iter()
-                .filter(|w| **w > 0.0)
-                .map(|w| w + DIVIDER)
-                .sum()
-        };
+        let budget = (room - 2.0 * DIVIDER - SCROLL_GUTTER_PX).max(0.0);
+        let name_cap = (budget - min_used()).max(NAME_MIN);
         let mut widths = self.widths;
-        let mut fewest = self.widths;
-        for column in (0..COLUMNS).rev().filter(|column| !stays(*column)) {
-            if room - used(&widths) < self.name.unwrap_or(NAME_ROOM) {
-                widths[column] = 0.0;
+        let mut name = match self.name {
+            Some(name) => name.clamp(NAME_MIN, NAME_MAX),
+            None => (budget - used(&widths)).max(NAME_MIN),
+        };
+        let mut excess = used(&widths) + name - budget;
+        let mut trim = |column: usize, excess: &mut f32| {
+            let give = (widths[column] - MIN_WIDTH).max(0.0).min(*excess);
+            widths[column] -= give;
+            *excess -= give;
+        };
+        if excess > 0.0 {
+            if let Some(column) = dragged.filter(|column| *column < COLUMNS) {
+                for right in (column + 1..COLUMNS).rev() {
+                    trim(right, &mut excess);
+                }
+                if excess > 0.0 {
+                    trim(column, &mut excess);
+                }
             }
-            fewest[column] = 0.0;
+            for column in (0..COLUMNS).rev() {
+                if Some(column) != dragged && excess > 0.0 {
+                    trim(column, &mut excess);
+                }
+            }
+            if excess > 0.0 {
+                let give = (name - NAME_MIN).max(0.0).min(excess);
+                name -= give;
+            }
         }
-        let left = room - used(&widths);
         Fit {
             widths,
-            name: self.name.map_or(left, |name| name.min(left)).max(NAME_MIN),
-            name_cap: (room - used(&fewest)).max(NAME_MIN),
+            name,
+            name_cap,
+            budget,
         }
     }
 
@@ -154,7 +164,7 @@ impl TreeColumns {
         self.drag = Some(Drag {
             column,
             origin_x: x,
-            origin_width: self.widths.get(column).copied().unwrap_or(fit.name),
+            origin_width: fit.widths.get(column).copied().unwrap_or(fit.name),
             fit,
         });
     }
@@ -169,20 +179,24 @@ impl TreeColumns {
 
     /// Moves the right edge of `column` by one key step.
     fn step(&mut self, column: usize, wider: bool, fit: Fit) -> bool {
-        let from = self.widths.get(column).copied().unwrap_or(fit.name);
+        let from = fit.widths.get(column).copied().unwrap_or(fit.name);
         let step = if wider { KEY_STEP } else { -KEY_STEP };
         self.set_width(column, from + step, fit)
     }
 
     /// Sets a width, and gives the name column the width it has on screen, so that no other
-    /// edge moves by itself.
+    /// edge moves by itself. A column is capped so that every other column still fits,
+    /// leaving the columns to its right to give way first when its edge is dragged wider.
     fn set_width(&mut self, column: usize, width: f32, fit: Fit) -> bool {
         let before = (self.widths, self.name);
         if column == NAME {
             self.name = Some(width.clamp(NAME_MIN, fit.name_cap.min(NAME_MAX)));
         } else {
-            self.widths[column] = width.clamp(MIN_WIDTH, MAX_WIDTH);
-            self.name.get_or_insert(fit.name);
+            let name = *self.name.get_or_insert(fit.name);
+            let left: f32 = (0..column).map(|index| fit.widths[index] + DIVIDER).sum();
+            let right: f32 = (column + 1..COLUMNS).map(|_| MIN_WIDTH + DIVIDER).sum();
+            let most = (fit.budget - name - left - right - DIVIDER).max(MIN_WIDTH);
+            self.widths[column] = width.clamp(MIN_WIDTH, most.min(MAX_WIDTH));
         }
         before != (self.widths, self.name)
     }
@@ -282,56 +296,79 @@ impl Render for ColumnDragPreview {
 
 #[cfg(test)]
 mod tests {
-    use super::{COLUMNS, Column, DEFAULT_TREE_COLUMN_WIDTHS, KEY_STEP, NAME, SIZE, TreeColumns};
+    use super::{
+        COLUMNS, DEFAULT_TREE_COLUMN_WIDTHS, KEY_STEP, MIN_WIDTH, NAME, NAME_MIN, TreeColumns,
+    };
 
     const WIDTHS: [f32; COLUMNS] = DEFAULT_TREE_COLUMN_WIDTHS;
 
-    fn shown(columns: &TreeColumns, room: f32, sorted: Column) -> Vec<usize> {
-        let fit = columns.fit(room, sorted);
+    fn shown(fit: &super::Fit) -> Vec<usize> {
         (0..COLUMNS).filter(|i| fit.widths[*i] > 0.0).collect()
     }
 
     #[test]
-    fn columns_give_way_to_the_name_from_the_right() {
+    fn every_column_stays_when_the_room_is_tight() {
         let columns = TreeColumns::from_saved(&WIDTHS);
-        assert_eq!(shown(&columns, 900.0, Column::Size), [0, 1, 2, 3, 4, 5]);
-        assert_eq!(shown(&columns, 530.0, Column::Size), [0, 1, 2, 3]);
-        assert_eq!(shown(&columns, 100.0, Column::Size), [SIZE]);
-        // The Modified column stays while the tree is sorted by it.
-        assert_eq!(shown(&columns, 100.0, Column::Modified), [SIZE, 4]);
+        for room in [900.0, 530.0, 100.0] {
+            let fit = columns.fit(room);
+            assert_eq!(shown(&fit), (0..COLUMNS).collect::<Vec<_>>());
+            assert!(fit.widths.iter().all(|width| *width >= MIN_WIDTH));
+            assert!(fit.name >= NAME_MIN);
+        }
+        let roomy = columns.fit(900.0);
+        assert_eq!(roomy.widths, WIDTHS);
+        let tight = columns.fit(530.0);
+        assert_eq!(tight.widths[2], WIDTHS[2], "On-disk keeps its width");
+        assert_eq!(tight.widths[5], MIN_WIDTH, "Ext gives way first");
     }
 
     #[test]
     fn dragging_the_folder_edge_sizes_the_folder_column() {
         let mut columns = TreeColumns::from_saved(&WIDTHS);
-        let fit = columns.fit(530.0, Column::Size);
+        let fit = columns.fit(530.0);
         columns.start_drag(NAME, 100.0, fit);
         assert!(!columns.drag_to(100.0) || columns.name == Some(fit.name));
         assert!(columns.drag_to(160.0));
-        let wide = columns.fit(530.0, Column::Size);
+        let wide = columns.fit(530.0);
         assert_eq!(wide.name, fit.name + 60.0);
-        assert!(
-            shown(&columns, 530.0, Column::Size).len() < 4,
-            "a column made room"
-        );
-        // Past the panel's edge it stops where Size still fits.
+        assert_eq!(shown(&wide), (0..COLUMNS).collect::<Vec<_>>());
+        assert!(wide.widths.iter().all(|width| *width >= MIN_WIDTH));
+        // Past the panel's edge it stops with every column still shown at its minimum.
         columns.drag_to(5_000.0);
-        assert_eq!(shown(&columns, 530.0, Column::Size), [SIZE]);
-        assert_eq!(columns.fit(530.0, Column::Size).name, fit.name_cap);
+        let narrowest = columns.fit(530.0);
+        assert_eq!(shown(&narrowest), (0..COLUMNS).collect::<Vec<_>>());
+        assert!(narrowest.widths.iter().all(|width| *width == MIN_WIDTH));
+        assert_eq!(narrowest.name, fit.name_cap);
         // Dragged back, the other columns return.
         columns.drag_to(60.0);
-        assert!(shown(&columns, 530.0, Column::Size).len() >= 4);
+        assert_eq!(shown(&columns.fit(530.0)).len(), COLUMNS);
         columns.end_drag();
         assert!(columns.reset(NAME));
-        assert_eq!(columns.fit(530.0, Column::Size), fit);
+        assert_eq!(columns.fit(530.0), fit);
+    }
+
+    #[test]
+    fn widening_a_column_keeps_the_on_disk_column_visible() {
+        let mut columns = TreeColumns::from_saved(&WIDTHS);
+        let fit = columns.fit(900.0);
+        columns.start_drag(4, 100.0, fit);
+        assert!(columns.drag_to(300.0));
+        let wide = columns.fit(900.0);
+        assert_eq!(shown(&wide), (0..COLUMNS).collect::<Vec<_>>());
+        assert_eq!(
+            wide.widths[2], WIDTHS[2],
+            "On-disk is neither hidden nor squeezed"
+        );
+        assert!(wide.widths.iter().all(|width| *width >= MIN_WIDTH));
+        assert!(wide.widths[5] < WIDTHS[5], "Ext gives way to the right");
     }
 
     #[test]
     fn resizing_another_column_leaves_the_folder_column_alone() {
         let mut columns = TreeColumns::from_saved(&WIDTHS);
-        let fit = columns.fit(900.0, Column::Size);
+        let fit = columns.fit(900.0);
         assert!(columns.step(0, false, fit));
-        let after = columns.fit(900.0, Column::Size);
+        let after = columns.fit(900.0);
         assert_eq!(after.name, fit.name);
         assert_eq!(after.widths[0], WIDTHS[0] - KEY_STEP);
         assert_eq!(after.widths[1..], WIDTHS[1..]);
@@ -341,7 +378,7 @@ mod tests {
     fn the_folder_width_is_saved_and_old_files_still_load() {
         let mut columns = TreeColumns::from_saved(&WIDTHS);
         assert_eq!(columns.saved(), WIDTHS);
-        let fit = columns.fit(900.0, Column::Size);
+        let fit = columns.fit(900.0);
         columns.step(NAME, false, fit);
         let again = TreeColumns::from_saved(&columns.saved());
         assert_eq!(again.name, Some(fit.name - KEY_STEP));

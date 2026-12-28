@@ -24,7 +24,7 @@ struct Header {
 impl Render for Header {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let sort = Sort::default();
-        let fit = self.shell.read(cx).tree_columns.fit(1000.0, sort.column);
+        let fit = self.shell.read(cx).tree_columns.fit(1000.0);
         div().w(px(1000.0)).h(px(24.0)).child(
             line(
                 sort_header("Folder", Column::Name, sort, &self.shell),
@@ -260,7 +260,7 @@ fn horizontal_header_drag_changes_the_real_column_width(cx: &mut TestAppContext)
         )
         .expect("open test window")
     });
-    let fit = |cx: &App| -> Fit { shell.read(cx).tree_columns.fit(1000.0, Column::Size) };
+    let fit = |cx: &App| -> Fit { shell.read(cx).tree_columns.fit(1000.0) };
     let before = cx.read(fit);
     cx.update_window(window, |_, window, cx| {
         frame(window, cx);
@@ -297,8 +297,11 @@ fn horizontal_header_drag_changes_the_real_column_width(cx: &mut TestAppContext)
     .unwrap();
 
     // The Folder column grew by as much as the pointer moved, so its edge is under it.
+    // Every number column stays; the ones on the right narrow instead of disappearing.
     let after = cx.read(fit);
     assert_eq!(after.name, before.name + 50.0);
-    assert!(after.widths[5] <= 0.0, "Ext made room for it");
+    assert!(after.widths.iter().all(|width| *width > 0.0));
+    assert!(after.widths[5] < before.widths[5], "Ext made room for it");
+    assert!(after.widths[4] > 0.0, "Modified stays visible");
     assert_eq!(after.widths[..4], before.widths[..4]);
 }

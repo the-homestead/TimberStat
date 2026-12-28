@@ -186,7 +186,7 @@ fn tree(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Div {
                     p,
                     handle,
                     // Less the two border pixels.
-                    shell.tree_columns.fit(room.w - 2.0, shell.tree_sort.column),
+                    shell.tree_columns.fit(room.w - 2.0),
                     files_tree::FilesLook {
                         height: (room.h - STATUS_PX - 4.0).max(0.0),
                         sort: shell.tree_sort,
