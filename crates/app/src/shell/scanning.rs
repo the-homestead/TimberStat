@@ -21,7 +21,7 @@ use gpui_kit::*;
 use timberstat_scanner::{Cadence, ScanProgress};
 
 use super::{
-    PROGRESS_REFRESH, Phase, Shell,
+    MenuTarget, PROGRESS_REFRESH, Phase, Shell,
     live::{self, SnapshotSlot, TWEEN_FRAME},
 };
 use crate::{history, platform, scan::summarize};
@@ -389,14 +389,15 @@ impl Shell {
         self.selected = self
             .selected
             .and_then(|node| live::find_by_path(old_ref, node, &tree));
-        let menu_node = self
-            .menu
-            .as_ref()
-            .map(|menu| live::find_by_path(old_ref, menu.node, &tree));
+        let menu_node = self.menu.as_ref().and_then(|menu| match menu.target {
+            MenuTarget::Node(node) => Some(live::find_by_path(old_ref, node, &tree)),
+            // The columns menu does not belong to a node, so it survives the snapshot.
+            MenuTarget::TreeColumns => None,
+        });
         match menu_node {
             Some(Some(node)) => {
                 if let Some(menu) = self.menu.as_mut() {
-                    menu.node = node;
+                    menu.target = MenuTarget::Node(node);
                 }
             }
             Some(None) => self.menu = None,

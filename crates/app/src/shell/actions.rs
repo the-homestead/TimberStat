@@ -5,7 +5,7 @@ use gpui_kit::*;
 use std::path::PathBuf;
 use timberstat_filesystem::{EntryKind, NodeId};
 
-use super::{ContextMenu, Shell, rings};
+use super::{ContextMenu, MenuTarget, Shell, rings};
 use crate::copy_text::{EntryFacts, metadata_text, relative_below_root};
 use crate::explore::{Basis, allocated_of, bytes_of};
 
@@ -84,7 +84,17 @@ impl Shell {
 
     pub fn open_menu(&mut self, node: NodeId, at: Point<Pixels>, cx: &mut Context<Self>) {
         self.menu = Some(ContextMenu {
-            node,
+            target: MenuTarget::Node(node),
+            at,
+            popup: None,
+        });
+        cx.notify();
+    }
+
+    /// Opens the Files tree header menu to show or hide columns.
+    pub fn open_columns_menu(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        self.menu = Some(ContextMenu {
+            target: MenuTarget::TreeColumns,
             at,
             popup: None,
         });

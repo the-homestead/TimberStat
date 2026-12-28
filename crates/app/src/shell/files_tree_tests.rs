@@ -242,6 +242,7 @@ fn horizontal_header_drag_changes_the_real_column_width(cx: &mut TestAppContext)
                 color_mode: config.color_mode,
                 shortcuts: config.shortcuts.clone(),
                 tree_column_widths: config.tree_column_widths.clone(),
+                tree_column_visibility: config.tree_column_visibility.clone(),
             },
         )
     });

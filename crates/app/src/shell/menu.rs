@@ -8,7 +8,7 @@ use gpui_kit::*;
 use timberstat_fileops::DeleteMode;
 use timberstat_filesystem::{EntryKind, NodeId};
 
-use super::{Shell, fileops_ui::TransferKindUi, widgets::*};
+use super::{MenuTarget, Shell, fileops_ui::TransferKindUi, tree_columns, widgets::*};
 use crate::platform;
 
 /// Builds the popup for a menu that was just opened. Runs in render, which has the window the
@@ -20,11 +20,39 @@ pub(super) fn ensure_popup(shell: &mut Shell, window: &mut Window, cx: &mut Cont
     if menu.popup.is_some() {
         return;
     }
-    let node = menu.node;
-    let Some(entry) = shell.tree.as_deref().and_then(|files| files.node(node)) else {
-        return;
+    let popup = match menu.target {
+        MenuTarget::Node(node) => {
+            let Some(entry) = shell.tree.as_deref().and_then(|files| files.node(node)) else {
+                return;
+            };
+            let is_dir = entry.kind() == EntryKind::Directory;
+            // A folder opens itself. A file opens the folder that holds it.
+            let open_target = if is_dir { Some(node) } else { entry.parent() };
+            node_popup(shell, node, is_dir, open_target, window, cx)
+        }
+        MenuTarget::TreeColumns => columns_popup(shell, window, cx),
     };
-    let is_dir = entry.kind() == EntryKind::Directory;
+    // Escape, a click outside or a chosen item dismisses the popup; the menu closes with it.
+    cx.subscribe(&popup, |shell, _, _: &DismissEvent, cx| {
+        shell.close_menu(cx)
+    })
+    .detach();
+    // Focused, so the arrow keys move the highlight and Enter picks.
+    popup.focus_handle(cx).focus(window, cx);
+    if let Some(menu) = shell.menu.as_mut() {
+        menu.popup = Some(popup);
+    }
+}
+
+/// Builds the right-click menu for a tile, arc or row.
+fn node_popup(
+    shell: &Shell,
+    node: NodeId,
+    is_dir: bool,
+    open_target: Option<NodeId>,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> Entity<PopupMenu> {
     let name = shell
         .tree
         .as_deref()
@@ -32,8 +60,6 @@ pub(super) fn ensure_popup(shell: &mut Shell, window: &mut Window, cx: &mut Cont
         .unwrap_or_default()
         .to_string_lossy()
         .into_owned();
-    // A folder opens itself. A file opens the folder that holds it.
-    let open_target = if is_dir { Some(node) } else { entry.parent() };
     // An imported snapshot's paths are not a live read of the disk: no reveal, no file operations.
     let imported = shell.scan_io.imported;
     let paste_label = match (is_dir, shell.cut_name()) {
@@ -220,16 +246,29 @@ pub(super) fn ensure_popup(shell: &mut Shell, window: &mut Window, cx: &mut Cont
         }
         popup
     });
-    // Escape, a click outside or a chosen item dismisses the popup; the menu closes with it.
-    cx.subscribe(&popup, |shell, _, _: &DismissEvent, cx| {
-        shell.close_menu(cx)
+    popup
+}
+
+/// Builds the Files tree header menu: one checkable item per data column.
+fn columns_popup(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) -> Entity<PopupMenu> {
+    let visibility = shell.tree_columns.visibility();
+    let shell_ref = cx.entity().downgrade();
+    PopupMenu::build(window, cx, move |mut popup, _, _| {
+        popup = popup.min_w(px(200.)).label("Columns").separator();
+        for column in 0..tree_columns::COLUMNS {
+            let shell_ref = shell_ref.clone();
+            popup = popup.item(
+                PopupMenuItem::new(tree_columns::title(column))
+                    .checked(visibility[column])
+                    .on_click(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                        let _ = shell_ref.update(cx, |shell, cx| {
+                            shell.tree_column_toggle(column, cx);
+                        });
+                    }),
+            );
+        }
+        popup
     })
-    .detach();
-    // Focused, so the arrow keys move the highlight and Enter picks.
-    popup.focus_handle(cx).focus(window, cx);
-    if let Some(menu) = shell.menu.as_mut() {
-        menu.popup = Some(popup);
-    }
 }
 
 /// The open menu's popup, placed at the pointer, over a full-window layer that closes it on

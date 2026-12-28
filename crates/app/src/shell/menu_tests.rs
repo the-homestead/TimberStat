@@ -4,7 +4,7 @@ use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::{TestAppContext, point, px};
 use timberstat_core::config::AppConfig;
 
-use crate::shell::{ChartConfig, ContextMenu, ScanSettings, Shell, ShellStart};
+use crate::shell::{ChartConfig, ContextMenu, MenuTarget, ScanSettings, Shell, ShellStart};
 
 #[gpui_kit::test]
 fn context_menu_stays_inside_the_window(cx: &mut TestAppContext) {
@@ -35,6 +35,7 @@ fn context_menu_stays_inside_the_window(cx: &mut TestAppContext) {
                 color_mode: config.color_mode,
                 shortcuts: config.shortcuts.clone(),
                 tree_column_widths: config.tree_column_widths.clone(),
+                tree_column_visibility: config.tree_column_visibility.clone(),
             },
         )
     });
@@ -44,7 +45,7 @@ fn context_menu_stays_inside_the_window(cx: &mut TestAppContext) {
         });
         shell.update(cx, |shell, cx| {
             shell.menu = Some(ContextMenu {
-                node: timberstat_filesystem::NodeId::ROOT,
+                target: MenuTarget::Node(timberstat_filesystem::NodeId::ROOT),
                 at: point(px(10_000.), px(10_000.)),
                 popup: Some(popup),
             });

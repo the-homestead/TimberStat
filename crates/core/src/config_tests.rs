@@ -96,6 +96,7 @@ fn save_then_load_round_trips_every_theme() {
             scan_skip_common_folders: true,
             color_mode: ColorMode::Kind,
             tree_column_widths: default_tree_column_widths(),
+            tree_column_visibility: default_tree_column_visibility(),
         };
         save_to(&path, &config).unwrap();
         assert_eq!(layered_load(&path, no_env()).unwrap(), config);
@@ -153,6 +154,7 @@ fn save_replaces_existing_file_and_leaves_no_temporary_file() {
         scan_skip_common_folders: true,
         color_mode: ColorMode::Kind,
         tree_column_widths: default_tree_column_widths(),
+        tree_column_visibility: default_tree_column_visibility(),
     };
     save_to(&path, &dark).unwrap();
     assert_eq!(layered_load(&path, no_env()).unwrap(), dark);
@@ -379,6 +381,28 @@ fn tree_column_widths_default_and_round_trip_without_touching_theme() {
     let widths = vec![84.0, 96.0, 104.0, 68.0, 132.0, 72.0];
     store_tree_column_widths(&path, &widths).unwrap();
     let loaded = layered_load(&path, no_env()).unwrap();
+    assert_eq!(loaded.tree_column_widths, widths);
+    assert_eq!(loaded.theme, ThemePreference::Dark);
+}
+
+#[test]
+fn tree_column_visibility_defaults_shown_and_round_trips_without_touching_widths() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = temp_path(&dir);
+    assert_eq!(
+        layered_load(&path, no_env())
+            .unwrap()
+            .tree_column_visibility,
+        DEFAULT_TREE_COLUMN_VISIBILITY
+    );
+
+    let widths = vec![84.0, 96.0, 104.0, 68.0, 132.0, 72.0];
+    store_tree_column_widths(&path, &widths).unwrap();
+    store_theme_preference(&path, ThemePreference::Dark).unwrap();
+    let visibility = vec![true, false, true, false, true, true];
+    store_tree_column_visibility(&path, &visibility).unwrap();
+    let loaded = layered_load(&path, no_env()).unwrap();
+    assert_eq!(loaded.tree_column_visibility, visibility);
     assert_eq!(loaded.tree_column_widths, widths);
     assert_eq!(loaded.theme, ThemePreference::Dark);
 }

@@ -134,9 +134,18 @@ pub enum Phase {
     },
 }
 
-/// A right-click menu opened on a tile or arc: which node, and where the pointer was.
+/// What a right-click menu was opened on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuTarget {
+    /// A tile, arc or tree row.
+    Node(NodeId),
+    /// The Files tree's column header.
+    TreeColumns,
+}
+
+/// A right-click menu: what it acts on, and where the pointer was.
 pub struct ContextMenu {
-    pub node: NodeId,
+    pub target: MenuTarget,
     pub at: Point<Pixels>,
     pub popup: Option<Entity<gpui_kit::component::menu::PopupMenu>>,
 }
@@ -339,6 +348,8 @@ pub struct ShellStart {
     pub shortcuts: std::collections::BTreeMap<String, String>,
     /// Widths of the Files tree's columns, read from config.json.
     pub tree_column_widths: Vec<f32>,
+    /// Which Files tree columns are shown, read from config.json.
+    pub tree_column_visibility: Vec<bool>,
 }
 
 /// The chart settings read from config.json when the window opens.
@@ -466,7 +477,10 @@ impl Shell {
             shortcuts: shortcuts::ShortcutsUi::new(start.shortcuts),
             tour: None,
             config_watch: None,
-            tree_columns: TreeColumns::from_saved(&start.tree_column_widths),
+            tree_columns: TreeColumns::from_saved(
+                &start.tree_column_widths,
+                &start.tree_column_visibility,
+            ),
         }
     }
 

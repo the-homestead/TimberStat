@@ -146,6 +146,7 @@ fn main() -> Result<()> {
                                 treemap_colors: app_config.treemap_colors.clone(),
                                 shortcuts: app_config.shortcuts.clone(),
                                 tree_column_widths: app_config.tree_column_widths.clone(),
+                                tree_column_visibility: app_config.tree_column_visibility.clone(),
                             },
                         );
                         shell.watch_config(cx);

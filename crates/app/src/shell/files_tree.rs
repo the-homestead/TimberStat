@@ -249,6 +249,7 @@ pub fn files_view(
     // above resolved to 0 px (measured), which drew the header and no rows.
     // Two pixels go to the box's top and bottom border.
     let list_h = (height - TREE_HEADER_PX - 2.0).max(0.0);
+    let menu_handle = handle.clone();
     let header = line(
         sort_header("Folder", Column::Name, sort, &handle),
         [
@@ -272,7 +273,14 @@ pub fn files_view(
     .text_xs()
     .text_color(p.muted_foreground)
     .border_b_1()
-    .border_color(p.border);
+    .border_color(p.border)
+    .id("tree-header")
+    .debug_selector(|| "tree-header".into())
+    .on_mouse_down(MouseButton::Right, move |event: &MouseDownEvent, _, cx| {
+        let at = event.position;
+        menu_handle.update(cx, |shell, cx| shell.open_columns_menu(at, cx));
+        cx.stop_propagation();
+    });
     let list = div()
         .absolute()
         .top(px(TREE_HEADER_PX))
