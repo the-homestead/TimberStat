@@ -103,6 +103,30 @@ Once the package is accepted, submit each later release after publishing it:
 wingetcreate update HomesteadSystems.TimberStat --version 0.5.0 --urls https://github.com/the-homestead/TimberStat/releases/download/v0.5.0/TimberStat-0.5.0-windows-x64-setup.exe --submit
 ```
 
+### Scoop
+
+The [TimberStat-scoop](https://github.com/the-homestead/TimberStat-scoop) bucket holds the
+Scoop manifest (`bucket/timberstat.json`), which installs the portable ZIP. There is no
+per-release step: the bucket's Excavator workflow runs every 4 hours, checks the latest
+published release with `bin/checkver.ps1`, updates the version, URL and hash with
+`bin/checkhashes.ps1` (the hash comes from the release's `SHA256SUMS.txt`), and pushes the
+manifest update to the bucket. It changes only the version, URL and hash. The manifest's `bin`
+lists `timberstat.exe` alone: after publishing the first release whose portable ZIP holds
+`timberstat-cli.exe`, add that to `bin` by hand, and update the README's Scoop section.
+
+Draft releases are invisible to the check, because GitHub's latest-release API skips drafts,
+so the signing flow above needs no extra step: the manifest updates once you publish the
+draft.
+
+To update the manifest right after publishing instead of waiting for the schedule, open the
+bucket's **Actions → Excavator → Run workflow**. To check a manifest by hand from a bucket
+checkout:
+
+```powershell
+.\bin\checkver.ps1 timberstat     # reports the latest version
+.\bin\checkhashes.ps1 timberstat  # verifies the manifest hash against the download
+```
+
 ### The first release (0.1.0)
 
 The workspace is already at 0.1.0, so there is nothing to bump. Tag it directly:

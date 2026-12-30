@@ -136,6 +136,26 @@ every change to `main` that passes CI. Check downloads against `SHA256SUMS.txt`.
 Files built from now on also carry a GitHub build attestation:
 `gh attestation verify <file> --repo the-homestead/TimberStat`.
 
+### Scoop (Windows)
+
+Prefer a package manager? [Scoop](https://scoop.sh) installs TimberStat and keeps it up to date:
+
+```powershell
+scoop bucket add homestead https://github.com/the-homestead/TimberStat-scoop
+scoop install homestead/timberstat
+```
+
+The [bucket](https://github.com/the-homestead/TimberStat-scoop) tracks new releases
+automatically, so `scoop update timberstat` gets them. Scoop installs the portable build and adds
+TimberStat to your Start menu. It does not put `timberstat-cli` on your PATH; use an installer
+above for that.
+
+| Task | Command |
+| --- | --- |
+| Update | `scoop update timberstat` |
+| Uninstall, keep settings | `scoop uninstall timberstat` |
+| Uninstall and remove settings | `scoop uninstall timberstat --purge` |
+
 ## Features
 
 - **Two ways to scan.** *Walk* reads folders the normal way and needs no rights. *Fast NTFS*
