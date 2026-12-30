@@ -147,8 +147,8 @@ scoop install homestead/timberstat
 
 The [bucket](https://github.com/the-homestead/TimberStat-scoop) tracks new releases
 automatically, so `scoop update timberstat` gets them. Scoop installs the portable build and adds
-TimberStat to your Start menu. It does not put `timberstat-cli` on your PATH; use an installer
-above for that.
+TimberStat to your Start menu. It also puts `timberstat-cli` on your PATH from the first
+release after 0.6.0; for 0.6.0, use an installer above.
 
 | Task | Command |
 | --- | --- |

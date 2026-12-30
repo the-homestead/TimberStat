@@ -110,9 +110,9 @@ Scoop manifest (`bucket/timberstat.json`), which installs the portable ZIP. Ther
 per-release step: the bucket's Excavator workflow runs every 4 hours, checks the latest
 published release with `bin/checkver.ps1`, updates the version, URL and hash with
 `bin/checkhashes.ps1` (the hash comes from the release's `SHA256SUMS.txt`), and pushes the
-manifest update to the bucket. It changes only the version, URL and hash. The manifest's `bin`
-lists `timberstat.exe` alone: after publishing the first release whose portable ZIP holds
-`timberstat-cli.exe`, add that to `bin` by hand, and update the README's Scoop section.
+manifest update to the bucket. The manifest's `autoupdate` also sets `bin`, so the first
+release after 0.6.0 adds `timberstat-cli.exe` with no edit by hand. Its portable ZIP must
+hold that file, or the install fails.
 
 Draft releases are invisible to the check, because GitHub's latest-release API skips drafts,
 so the signing flow above needs no extra step: the manifest updates once you publish the
