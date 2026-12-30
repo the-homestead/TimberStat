@@ -81,7 +81,7 @@ fn node_popup(
             .is_some_and(|path| shell.nav.bookmarks.contains(&path));
     let shell_ref = cx.entity().downgrade();
 
-    let popup = PopupMenu::build(window, cx, move |mut popup, _, _| {
+    PopupMenu::build(window, cx, move |mut popup, _, _| {
         let act = |f: fn(&mut Shell, NodeId, &mut Context<Shell>)| {
             let shell_ref = shell_ref.clone();
             move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
@@ -245,8 +245,7 @@ fn node_popup(
                 );
         }
         popup
-    });
-    popup
+    })
 }
 
 /// Builds the Files tree header menu: one checkable item per data column.
@@ -255,11 +254,11 @@ fn columns_popup(shell: &Shell, window: &mut Window, cx: &mut Context<Shell>) ->
     let shell_ref = cx.entity().downgrade();
     PopupMenu::build(window, cx, move |mut popup, _, _| {
         popup = popup.min_w(px(200.)).label("Columns").separator();
-        for column in 0..tree_columns::COLUMNS {
+        for (column, shown) in visibility.iter().enumerate() {
             let shell_ref = shell_ref.clone();
             popup = popup.item(
                 PopupMenuItem::new(tree_columns::title(column))
-                    .checked(visibility[column])
+                    .checked(*shown)
                     .on_click(move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
                         let _ = shell_ref.update(cx, |shell, cx| {
                             shell.tree_column_toggle(column, cx);
