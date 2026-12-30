@@ -120,10 +120,10 @@ git push origin main --follow-tags
 |---|---|---|
 | Windows x64 | `TimberStat-<version>-windows-x64-setup.exe` | NSIS, per-user install, no admin prompt, uninstaller, `timberstat-cli` with an option to add it to PATH |
 | Windows x64 | `TimberStat-<version>-windows-x64.msi` | WiX, per-machine install (needs admin), `timberstat-cli` |
-| Windows x64 | `TimberStat-<version>-windows-x64-portable.zip` | `timberstat.exe`, no install |
+| Windows x64 | `TimberStat-<version>-windows-x64-portable.zip` | `timberstat.exe` + `timberstat-cli.exe`, no install |
 | Linux x64 | `TimberStat-<version>-linux-x64.deb` | best effort |
 | Linux x64 | `TimberStat-<version>-linux-x64.AppImage` | best effort |
-| Linux x64 | `TimberStat-<version>-linux-x64-portable.tar.gz` | best effort |
+| Linux x64 | `TimberStat-<version>-linux-x64-portable.tar.gz` | `timberstat` + `timberstat-cli`, best effort |
 | All | `SHA256SUMS.txt` | checksums of every file above |
 | All | `SHA256SUMS.txt.minisig` | signature of the checksums, once there is an update key |
 
