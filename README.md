@@ -286,8 +286,11 @@ On Windows, **Scan with TimberStat** can go on a folder's right-click menu for y
 Turn on **Show "Scan with TimberStat" in Explorer** on the *Charts and scanning* page of Settings, or
 run `explorer-menu add`. Windows 11 lists it under **Show more options**. It runs
 `timberstat <folder>`, which you can also type yourself. The command remembers where the program is
-(the CLI takes the `timberstat.exe` beside it), so add it again after moving the program, and remove
-it before you uninstall.
+(the CLI takes the `timberstat.exe` beside it), so add it again after moving the program.
+
+Uninstalling with the setup or the MSI takes the command off, for the account that runs the
+uninstall and only if it opens that copy. Other accounts that turned it on have to turn it off
+themselves. The portable ZIP and Scoop have no such step: turn it off before you delete them.
 
 `scan`, `large` and `dupes` take `--exclude-ext` and `--exclude` (repeatable). Hash algorithms:
 crc32, xxh3, md5, sha1, sha256, sha512, blake3 (the default). Exit codes: 0 success, 1 failure,

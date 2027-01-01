@@ -135,6 +135,17 @@ manifest update to the bucket. The manifest's `autoupdate` also sets `bin`, so t
 release after 0.6.0 adds `timberstat-cli.exe` with no edit by hand. Its portable ZIP must
 hold that file, or the install fails.
 
+One more edit by hand in the bucket, so that `scoop uninstall` takes "Scan with TimberStat" off the
+Explorer menu (updates keep it). Add this after the first release that knows the flag; an older
+`timberstat.exe` would open its window instead and hold up the uninstall:
+
+```json
+"pre_uninstall": "if ($cmd -eq 'uninstall') { Start-Process \"$dir\\timberstat.exe\" -ArgumentList '--remove-explorer-menu' -Wait }"
+```
+
+Scoop runs the `pre_uninstall` of the manifest saved at install time, so copies installed before this
+edit are not covered until their next update.
+
 Arm64 needs one edit by hand in the bucket, after the first release with an Arm64 portable ZIP is
 published (Excavator only updates architectures the manifest already has). Add `arm64` beside
 `64bit` in both places, with the hash from the release's `SHA256SUMS.txt`:
