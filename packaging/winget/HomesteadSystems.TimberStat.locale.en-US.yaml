@@ -5,6 +5,7 @@ PackageLocale: en-US
 Publisher: Homestead Systems
 PublisherUrl: https://github.com/the-homestead
 PublisherSupportUrl: https://github.com/the-homestead/TimberStat/issues
+PrivacyUrl: https://github.com/the-homestead/TimberStat/blob/main/PRIVACY.md
 PackageName: TimberStat
 PackageUrl: https://github.com/the-homestead/TimberStat
 License: GPL-3.0-only
