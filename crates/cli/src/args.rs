@@ -17,7 +17,8 @@ Usage:\n\
   timberstat-cli compare <scanA.json|scanA.tscan> <scanB.json|scanB.tscan>\n\
   timberstat-cli profile run <inventory|large-files|duplicates> <path>\n\
   timberstat-cli manifest create|verify ... (run 'manifest --help')\n\
-  timberstat-cli archive handlers|list|test|extract|create|add ... (run 'archive --help')\n\n\
+  timberstat-cli archive handlers|list|test|extract|create|add ... (run 'archive --help')\n\
+  timberstat-cli explorer-menu add|remove   (Windows)\n\n\
 scan, large and dupes also take --exclude-ext <ext,ext> and --exclude <folder> (repeatable).\n\
 They add to the exclusions saved in Settings. Several scan paths are walked as one tree.\n\
 hash algorithms: crc32, xxh3, md5, sha1, sha256, sha512, blake3 (default). Give several, comma\n\
@@ -91,6 +92,8 @@ pub enum Command {
     /// Run by the Windows installer, so it is not in the help.
     #[cfg(windows)]
     UserPath(crate::user_path::PathEdit),
+    #[cfg(windows)]
+    ExplorerMenu(crate::explorer_menu::MenuEdit),
     Help,
     Version,
 }
@@ -114,6 +117,8 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> CliResult<Command> {
         Some("manifest") => crate::manifest_command::parse(rest).map(Command::Manifest),
         #[cfg(windows)]
         Some("path") => crate::user_path::parse(rest).map(Command::UserPath),
+        #[cfg(windows)]
+        Some("explorer-menu") => crate::explorer_menu::parse(rest).map(Command::ExplorerMenu),
         Some(other) => Err(CliError::usage(format!("unknown command '{other}'"))),
         None => Err(CliError::usage("command must be valid Unicode")),
     }

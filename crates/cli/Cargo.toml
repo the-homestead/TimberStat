@@ -27,8 +27,10 @@ serde.workspace = true
 serde_json.workspace = true
 signal-hook.workspace = true
 
-# Puts the CLI on the user's PATH (user_path.rs).
+# Puts the CLI on the user's PATH (user_path.rs) and the app on Explorer's right-click menu
+# (explorer_menu.rs).
 [target.'cfg(windows)'.dependencies]
+timberstat-diskprobe = { path = "../diskprobe" }
 winreg = "0.56"
 
 [dev-dependencies]

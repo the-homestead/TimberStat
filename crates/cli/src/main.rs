@@ -6,6 +6,8 @@ mod compare_command;
 mod dupes_command;
 mod engine;
 mod error;
+#[cfg(windows)]
+mod explorer_menu;
 mod hash_command;
 mod large;
 mod manifest_command;
@@ -53,6 +55,8 @@ fn run() -> CliResult<u8> {
         }
         #[cfg(windows)]
         Command::UserPath(edit) => return user_path::run(edit),
+        #[cfg(windows)]
+        Command::ExplorerMenu(edit) => return explorer_menu::run(edit),
         _ => {}
     }
 
@@ -78,7 +82,9 @@ fn run() -> CliResult<u8> {
         Command::Manifest(command) => manifest_command::run(&command, &cancellation),
         Command::Help | Command::Version => unreachable!("handled before signal setup"),
         #[cfg(windows)]
-        Command::UserPath(_) => unreachable!("handled before signal setup"),
+        Command::UserPath(_) | Command::ExplorerMenu(_) => {
+            unreachable!("handled before signal setup")
+        }
     };
     eprintln!(
         "{}",
