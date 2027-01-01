@@ -85,6 +85,10 @@ installer-icon = "../../assets/favicon.ico"
 # cargo-packager's own script, with our additions marked "TimberStat:".
 template = "../../packaging/windows/installer.nsi"
 
+[package.metadata.packager.wix]
+# cargo-packager's own template, with an Arm64 branch marked "TimberStat:".
+template = "../../packaging/windows/main.wxs"
+
 [package.metadata.packager.deb]
 # GPUI's runtime libraries (the -dev packages CI installs to build it).
 depends = ["libxkbcommon0", "libxkbcommon-x11-0", "libwayland-client0", "libxcb1", "libvulkan1", "libfontconfig1"]
