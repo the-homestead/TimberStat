@@ -15,6 +15,7 @@ mod dev_storage_view;
 mod duplicates;
 mod duplicates_view;
 mod empty_state;
+mod explorer_menu;
 mod export_view;
 mod extensions_view;
 #[path = "../fileops_ui/mod.rs"]

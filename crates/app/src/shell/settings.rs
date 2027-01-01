@@ -771,6 +771,7 @@ fn charts_page(shell: &Entity<Shell>) -> SettingPage {
                 ),
             ]),
         ])
+        .groups(super::explorer_menu::settings_group(shell))
 }
 
 /// Filters: everything scans leave out.

@@ -20,6 +20,7 @@ path = "src/main.rs"
 timberstat-duplicates = { path = "../duplicates" }
 timberstat-core = { path = "../core" }
 timberstat-dev-storage = { path = "../dev-storage" }
+timberstat-diskprobe = { path = "../diskprobe" }
 timberstat-filesystem = { path = "../filesystem" }
 timberstat-fileops = { path = "../fileops" }
 timberstat-scanner = { path = "../scanner" }
@@ -48,6 +49,10 @@ tempfile.workspace = true
 [dev-dependencies]
 gpui = { package = "gpui-pre", version = "=0.3.15", features = ["test-support"] }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.15", features = ["test-support"] }
+
+# The Explorer menu test removes its throwaway keys.
+[target.'cfg(windows)'.dev-dependencies]
+winreg = "0.56"
 
 [build-dependencies]
 # Already in the tree through gpui; embeds the exe/window icon (build.rs).
