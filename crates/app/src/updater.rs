@@ -23,7 +23,12 @@ use sha2::{Digest, Sha256};
 
 const LATEST_URL: &str = "https://api.github.com/repos/the-homestead/TimberStat/releases/latest";
 const DOWNLOAD_PREFIX: &str = "https://github.com/the-homestead/TimberStat/releases/download/";
-const SETUP_SUFFIX: &str = "-windows-x64-setup.exe";
+/// The installer for this build's architecture: one for the other is never taken.
+const SETUP_SUFFIX: &str = if cfg!(target_arch = "aarch64") {
+    "-windows-arm64-setup.exe"
+} else {
+    "-windows-x64-setup.exe"
+};
 const SUMS_NAME: &str = "SHA256SUMS.txt";
 const SIGNATURE_NAME: &str = "SHA256SUMS.txt.minisig";
 /// The public half of the update key, as minisign writes it. Empty until the project has a key.
@@ -94,6 +99,15 @@ fn installed_for_all(exe: &Path, program_files: &[PathBuf]) -> bool {
 /// Reads the latest-release JSON and returns the update it offers over `current`, if any.
 /// Pre-releases and drafts never count.
 pub fn offered_update(json: &str, current: &Version) -> Result<Option<Update>, String> {
+    offered_update_for(json, current, SETUP_SUFFIX)
+}
+
+/// [`offered_update`] for the installer whose name ends in `suffix`.
+fn offered_update_for(
+    json: &str,
+    current: &Version,
+    suffix: &str,
+) -> Result<Option<Update>, String> {
     let release: Release = serde_json::from_str(json).map_err(|error| error.to_string())?;
     if release.draft || release.prerelease {
         return Ok(None);
@@ -106,7 +120,7 @@ pub fn offered_update(json: &str, current: &Version) -> Result<Option<Update>, S
     let asset = |name: &str| release.assets.iter().find(|asset| asset.name == name);
     // The signed file names the installer, so a name that must hold the version also stops an
     // old signed release from being published again as a new one.
-    let setup_name = format!("TimberStat-{version}{SETUP_SUFFIX}");
+    let setup_name = format!("TimberStat-{version}{suffix}");
     let setup = asset(&setup_name).ok_or_else(|| format!("the release has no {setup_name}"))?;
     let sums = asset(SUMS_NAME).ok_or_else(|| format!("the release has no {SUMS_NAME}"))?;
     let signature = asset(SIGNATURE_NAME);
@@ -286,7 +300,9 @@ mod tests {
             {"name": "SHA256SUMS.txt",
              "browser_download_url": "https://github.com/the-homestead/TimberStat/releases/download/v0.4.0/SHA256SUMS.txt"},
             {"name": "TimberStat-0.4.0-windows-x64-setup.exe",
-             "browser_download_url": "https://github.com/the-homestead/TimberStat/releases/download/v0.4.0/TimberStat-0.4.0-windows-x64-setup.exe"}
+             "browser_download_url": "https://github.com/the-homestead/TimberStat/releases/download/v0.4.0/TimberStat-0.4.0-windows-x64-setup.exe"},
+            {"name": "TimberStat-0.4.0-windows-arm64-setup.exe",
+             "browser_download_url": "https://github.com/the-homestead/TimberStat/releases/download/v0.4.0/TimberStat-0.4.0-windows-arm64-setup.exe"}
         ]
     }"#;
 
@@ -300,7 +316,23 @@ mod tests {
             .unwrap()
             .expect("an update");
         assert_eq!(update.version, current("0.4.0"));
-        assert_eq!(update.setup_name, "TimberStat-0.4.0-windows-x64-setup.exe");
+        assert_eq!(update.setup_name, format!("TimberStat-0.4.0{SETUP_SUFFIX}"));
+    }
+
+    #[test]
+    fn each_architecture_is_offered_its_own_installer_only() {
+        for suffix in ["-windows-x64-setup.exe", "-windows-arm64-setup.exe"] {
+            let update = offered_update_for(RELEASE, &current("0.3.0"), suffix)
+                .unwrap()
+                .expect("an update");
+            assert_eq!(update.setup_name, format!("TimberStat-0.4.0{suffix}"));
+            assert!(update.setup_url.ends_with(&update.setup_name));
+        }
+        // A release with only an x64 installer has nothing for an Arm64 build.
+        let x64_only = RELEASE.replace("arm64-setup", "other-setup");
+        assert!(
+            offered_update_for(&x64_only, &current("0.3.0"), "-windows-arm64-setup.exe").is_err()
+        );
     }
 
     #[test]
