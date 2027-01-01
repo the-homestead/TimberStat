@@ -807,3 +807,42 @@ fn a_file_type_highlights_its_files_and_lets_go(cx: &mut TestAppContext) {
         assert_eq!(shell.read(cx).searches.history, recent);
     });
 }
+
+#[gpui_kit::test]
+fn the_color_key_is_attached_to_the_map_and_fits_the_widget(cx: &mut TestAppContext) {
+    let shell = new_shell(cx);
+    let window = open(cx, &shell);
+    let _tmp = load(cx, &shell);
+    let kind = WidgetKind::Treemap;
+    shell.update(cx, |shell, cx| {
+        shell.layout.show(kind);
+        cx.notify();
+    });
+
+    for position in [LegendPosition::Footer, LegendPosition::Header] {
+        shell.update(cx, |shell, cx| {
+            shell.treemap_legend = position;
+            cx.notify();
+        });
+        // Twice: the first draw measures the key, the second sizes the map around it.
+        settle(cx, window);
+        settle(cx, window);
+
+        let mut view = gpui_kit::VisualTestContext::from_window(window, cx);
+        let board = view.debug_bounds("treemap-board").expect("map");
+        let key = view.debug_bounds("treemap-key").expect("color key");
+        let (upper, lower) = match position {
+            LegendPosition::Header => (key, board),
+            _ => (board, key),
+        };
+        assert_eq!(upper.bottom(), lower.top(), "{position:?}: no gap");
+        assert_eq!(board.size.width, key.size.width, "{position:?}: same width");
+        let room = cx.read(|cx| super::widget_bodies::room(shell.read(cx), kind));
+        let used = f32::from(board.size.height + key.size.height);
+        assert!(
+            used <= room.h - super::treemap::CRUMB_PX + 0.5,
+            "{position:?}: {used} does not fit in {}",
+            room.h
+        );
+    }
+}

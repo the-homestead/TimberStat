@@ -35,8 +35,6 @@ use crate::{
 
 /// Height the graph header and the gap under it take above a graph, in pixels.
 pub(super) const CRUMB_PX: f32 = 40.;
-/// Space between the parts of the page, matching `gap_3`.
-const GAP_PX: f32 = 12.;
 /// Height a header or footer color key is assumed to take before it was first measured.
 const LEGEND_ROW_PX: f32 = 26.;
 /// Height of a folder's name strip, in pixels.
@@ -273,7 +271,7 @@ pub fn treemap_page(
     let legend_key = (look.kind, room.w.max(0.0) as u32, focus, look.color_mode);
     let legend_h = if strip {
         let measured = slot.borrow().legend_heights.get(&legend_key).copied();
-        measured.unwrap_or(LEGEND_ROW_PX) + GAP_PX
+        measured.unwrap_or(LEGEND_ROW_PX)
     } else {
         0.0
     };
@@ -358,8 +356,22 @@ pub fn treemap_page(
     );
     let key_handle = handle.clone();
     let focus_ring = p.focus;
+    // The side the color key is attached to is square; the other corners stay rounded.
+    let keyed = |side| look.legend == side && look.color_mode != ColorMode::Folder;
+    let radius = |attached: bool| if attached { px(0.) } else { p.radius_lg };
+    let top_radius = radius(keyed(LegendPosition::Header));
+    let bottom_radius = radius(keyed(LegendPosition::Footer));
+    // The tiles sit inside the 1px border, so their curve is that much tighter.
+    let inner = |radius: Pixels| (radius - px(1.)).max(px(0.));
+    let tile_corners = Corners {
+        top_left: inner(top_radius),
+        top_right: inner(top_radius),
+        bottom_right: inner(bottom_radius),
+        bottom_left: inner(bottom_radius),
+    };
     let mut board = div()
         .id("treemap-board")
+        .debug_selector(|| "treemap-board".into())
         .track_focus(&key_focus)
         .tab_stop(true)
         .role(Role::Group)
@@ -375,7 +387,10 @@ pub fn treemap_page(
         .relative()
         .w_full()
         .h(px(board_h))
-        .rounded(p.radius_lg)
+        .rounded_tl(top_radius)
+        .rounded_tr(top_radius)
+        .rounded_bl(bottom_radius)
+        .rounded_br(bottom_radius)
         .overflow_hidden()
         .border_1()
         .border_color(p.border)
@@ -385,7 +400,7 @@ pub fn treemap_page(
                 |_, _, _| (),
                 move |bounds, _, window, cx| {
                     board_cell.set(Some(bounds));
-                    paint::paint(bounds, &drawn, window, cx)
+                    paint::paint(bounds, tile_corners, &drawn, window, cx)
                 },
             )
             .absolute()
@@ -480,7 +495,21 @@ pub fn treemap_page(
                 .bg(p.surface.opacity(0.85)),
         );
     }
-    let strip = key.map(|key| measured(key.w_full(), slot, legend_key, handle.clone()));
+    // The strip takes the map's width and drops the edge they share.
+    let strip = key.map(|key| {
+        let key = key.w_full().rounded(px(0.));
+        let key = match look.legend {
+            LegendPosition::Header => key
+                .border_b_0()
+                .rounded_tl(p.radius_lg)
+                .rounded_tr(p.radius_lg),
+            _ => key
+                .border_t_0()
+                .rounded_bl(p.radius_lg)
+                .rounded_br(p.radius_lg),
+        };
+        measured(key, slot, legend_key, handle.clone())
+    });
     let (above, below) = match look.legend {
         LegendPosition::Header => (strip, None),
         _ => (None, strip),
@@ -494,34 +523,34 @@ pub fn treemap_page(
         .v_flex()
         .gap_3()
         .child(graph_header(files, focus, handle, p, look.kind, look.zoom))
-        .children(above)
-        .child(board)
-        .children(below)
+        .child(div().v_flex().children(above).child(board).children(below))
 }
 
 /// `key` with its painted height recorded in the slot, redrawing once when it grew past what the
 /// board was sized for.
 fn measured(key: Div, slot: &Slot, legend_key: LegendKey, handle: Entity<Shell>) -> Div {
     let slot = slot.clone();
-    key.relative().child(
-        canvas(
-            move |bounds, _, cx| {
-                let height = f32::from(bounds.size.height);
-                let mut state = slot.borrow_mut();
-                let known = state.legend_heights.get(&legend_key).copied();
-                if height > known.unwrap_or(0.0) {
-                    state.legend_heights.insert(legend_key, height);
-                    if height > known.unwrap_or(LEGEND_ROW_PX) {
-                        let handle = handle.clone();
-                        cx.defer(move |cx| handle.update(cx, |_, cx| cx.notify()));
+    key.debug_selector(|| "treemap-key".into())
+        .relative()
+        .child(
+            canvas(
+                move |bounds, _, cx| {
+                    let height = f32::from(bounds.size.height) + 1.;
+                    let mut state = slot.borrow_mut();
+                    let known = state.legend_heights.get(&legend_key).copied();
+                    if height > known.unwrap_or(0.0) {
+                        state.legend_heights.insert(legend_key, height);
+                        if height > known.unwrap_or(LEGEND_ROW_PX) {
+                            let handle = handle.clone();
+                            cx.defer(move |cx| handle.update(cx, |_, cx| cx.notify()));
+                        }
                     }
-                }
-            },
-            |_, _, _, _| {},
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_full(),
         )
-        .absolute()
-        .size_full(),
-    )
 }
 
 /// What the colors mean, as a wrapping row the caller places. Kind mode lists only the kinds

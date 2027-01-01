@@ -284,8 +284,35 @@ pub fn hit(drawn: &[Drawn], u: f32, v: f32) -> Option<usize> {
     })
 }
 
+/// The corners of `rect` that sit in a rounded corner of the map take the map's radius.
+fn corner_radii(
+    rect: Bounds<Pixels>,
+    bounds: Bounds<Pixels>,
+    board: Corners<Pixels>,
+) -> Corners<Pixels> {
+    let close = |a: Pixels, b: Pixels| (a - b).abs() < px(1.);
+    let left = close(rect.left(), bounds.left());
+    let right = close(rect.right(), bounds.right());
+    let top = close(rect.top(), bounds.top());
+    let bottom = close(rect.bottom(), bounds.bottom());
+    let pick = |touches: bool, radius: Pixels| if touches { radius } else { px(0.) };
+    Corners {
+        top_left: pick(top && left, board.top_left),
+        top_right: pick(top && right, board.top_right),
+        bottom_right: pick(bottom && right, board.bottom_right),
+        bottom_left: pick(bottom && left, board.bottom_left),
+    }
+}
+
 /// Paints every drawn tile into `bounds`: a rectangle, a folder's name strip, and its label.
-pub fn paint(bounds: Bounds<Pixels>, drawn: &[Drawn], window: &mut Window, cx: &mut App) {
+/// `board` holds the radius of each of the map's corners; a tile in one of them is cut to it.
+pub fn paint(
+    bounds: Bounds<Pixels>,
+    board: Corners<Pixels>,
+    drawn: &[Drawn],
+    window: &mut Window,
+    cx: &mut App,
+) {
     let font = window.text_style().font();
     // text_xs is 0.75 rem.
     let font_size = window.rem_size() * 0.75;
@@ -300,9 +327,10 @@ pub fn paint(bounds: Bounds<Pixels>, drawn: &[Drawn], window: &mut Window, cx: &
             ),
             None => tile.fill.into(),
         };
+        let corners = corner_radii(rect, bounds, board);
         window.paint_quad(quad(
             rect,
-            Corners::all(px(0.)),
+            corners,
             background,
             Edges::all(px(tile.border_px)),
             tile.border,
@@ -312,9 +340,20 @@ pub fn paint(bounds: Bounds<Pixels>, drawn: &[Drawn], window: &mut Window, cx: &
         if let Some((strip, strip_color, accent)) = tile.header {
             let height = bounds.size.height * strip;
             let strip_box = Bounds::new(rect.origin, size(rect.size.width, height));
-            window.paint_quad(fill(strip_box, strip_color));
+            window.paint_quad(fill(strip_box, strip_color).corner_radii(Corners {
+                bottom_left: px(0.),
+                bottom_right: px(0.),
+                ..corners
+            }));
+            // The accent line stops short of a rounded corner instead of crossing it.
             window.paint_quad(fill(
-                Bounds::new(rect.origin, size(rect.size.width, px(2.))),
+                Bounds::new(
+                    rect.origin + point(corners.top_left, px(0.)),
+                    size(
+                        rect.size.width - corners.top_left - corners.top_right,
+                        px(2.),
+                    ),
+                ),
                 accent,
             ));
             // Name on the left, size on the right, the name giving way first.
@@ -422,4 +461,31 @@ fn fit(
         }
     }
     best.filter(|_| lo > 0)
+}
+
+#[cfg(test)]
+mod corner_tests {
+    use gpui_kit::{Bounds, Corners, point, px, size};
+
+    use super::corner_radii;
+
+    #[test]
+    fn only_the_corners_touching_the_maps_corners_are_rounded() {
+        let map = Bounds::new(point(px(0.), px(0.)), size(px(100.), px(80.)));
+        let board = Corners::all(px(8.));
+        let tile = |x: f32, y: f32, w: f32, h: f32| {
+            corner_radii(
+                Bounds::new(point(px(x), px(y)), size(px(w), px(h))),
+                map,
+                board,
+            )
+        };
+        let top_left = tile(0., 0., 40., 30.);
+        assert_eq!(top_left.top_left, px(8.));
+        assert_eq!(top_left.top_right, px(0.));
+        assert_eq!(top_left.bottom_left, px(0.));
+        assert_eq!(tile(40., 30., 60., 50.).bottom_right, px(8.));
+        assert_eq!(tile(10., 10., 20., 20.), Corners::all(px(0.)));
+        assert_eq!(tile(0., 0., 100., 80.), board);
+    }
 }
