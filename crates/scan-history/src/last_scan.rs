@@ -1,5 +1,6 @@
 //! The last Fast scan of each drive, kept so the app can reopen it at launch and a later Fast
-//! scan can apply only the journal changes since then. One file per drive letter.
+//! scan can apply only the journal changes since then. One file per drive letter;
+//! where paths have none (Linux), one file for the last scan.
 
 use std::{
     fs, io,
@@ -26,13 +27,18 @@ impl LastScans {
         }
     }
 
-    /// The file for the drive `root` is on, or `None` when `root` has no drive letter.
+    /// The file a scan of `root` is kept in: one per drive letter, and a single one for paths
+    /// without a letter on systems that have none. `None` when `root` is neither.
     pub fn path(&self, root: &Path) -> Option<PathBuf> {
-        let letter = root.to_string_lossy().chars().next()?;
-        letter.is_ascii_alphabetic().then(|| {
-            self.dir
-                .join(format!("{}.tscan", letter.to_ascii_uppercase()))
-        })
+        let first = root.to_string_lossy().chars().next()?;
+        let name = if first.is_ascii_alphabetic() {
+            first.to_ascii_uppercase().to_string()
+        } else if cfg!(not(windows)) && root.is_absolute() {
+            "last".to_string()
+        } else {
+            return None;
+        };
+        Some(self.dir.join(format!("{name}.tscan")))
     }
 
     /// The most recently taken scan that reads back and that `usable` accepts.
@@ -108,7 +114,10 @@ mod tests {
             path,
             Path::new("scans").join(".incremental").join("C.tscan")
         );
-        assert_eq!(last.path(Path::new("/home")), None);
+        // Without drive letters, every folder shares one file.
+        let shared =
+            cfg!(not(windows)).then(|| Path::new("scans").join(".incremental").join("last.tscan"));
+        assert_eq!(last.path(Path::new("/home")), shared);
     }
 
     #[test]
