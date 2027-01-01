@@ -103,6 +103,16 @@ Once the package is accepted, submit each later release after publishing it:
 wingetcreate update HomesteadSystems.TimberStat --version 0.5.0 --urls https://github.com/the-homestead/TimberStat/releases/download/v0.5.0/TimberStat-0.5.0-windows-x64-setup.exe --submit
 ```
 
+The first release after 0.6.0 is the first whose setup knows `/CLIPATH`, which adds `timberstat-cli`
+to PATH in a silent install. For that release, do not use `winget-update.bat`: run the command above
+without `--submit`, add these lines to the installer manifest it writes (and to `packaging/winget`),
+then run `wingetcreate submit <folder>`. Check that later updates keep them:
+
+```yaml
+InstallerSwitches:
+  Custom: /CLIPATH
+```
+
 ### Scoop
 
 The [TimberStat-scoop](https://github.com/the-homestead/TimberStat-scoop) bucket holds the

@@ -280,8 +280,8 @@ crc32, xxh3, md5, sha1, sha256, sha512, blake3 (the default). Exit codes: 0 succ
 2 usage, 3 partial result, 130 cancelled.
 
 The Windows installers include it. Tick **Add timberstat-cli to PATH** in the setup to run it by name
-in any new terminal; the MSI has no such option. From a checkout, use
-`cargo run --release -p timberstat-cli -- <command>`.
+in any new terminal, or pass `/CLIPATH` to a silent setup (`/S /CLIPATH`, after 0.6.0); the MSI has
+no such option. From a checkout, use `cargo run --release -p timberstat-cli -- <command>`.
 
 ## Build from source
 
