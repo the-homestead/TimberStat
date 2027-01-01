@@ -17,12 +17,14 @@
 
 mod codec;
 mod error;
+mod last_scan;
 mod rebuild;
 mod record;
 mod schema;
 mod store;
 
 pub use crate::codec::load_tree_with_journal;
+pub use crate::last_scan::LastScans;
 pub use crate::record::{JournalCheckpoint, Scan, ScanEntry};
 pub use crate::schema::migrate;
 pub use crate::store::{Fault, ScanStore, ScanSummary, save_tree_file};
