@@ -326,6 +326,7 @@ Other keys in `config.json`:
 - `theme`: `system`, `light`, `dark` or `high_contrast` (black surfaces, white text, yellow focus ring).
 - `accent_color`: `"#RRGGBB"`, recolors buttons, links, selection and the focus ring. An invalid value is ignored.
 - `treemap_colors`: `palette` (`spectrum`, `colorblind`, `muted`, `warm` or `custom`), `custom` (a list of `#RRGGBB` folder colors) and `kinds` (a `#RRGGBB` color per kind, such as `"cache": "#ff8800"`). Change them in Settings, under Treemap colors.
+- `delete_card_corner`: the corner where delete progress and results appear: `bottom_right` (the default), `bottom_left`, `top_left` or `top_right`.
 - `treemap_legend`: where the treemap's color key is drawn: `footer` (the default), `header`, `floating` (over the map) or `hidden`. Change it in Settings, under Treemap colors, or press Shift+T.
 - `shortcuts`: command id to key, for example `"find_files": "ctrl-alt-f"`. An empty string removes the key.
   Ids and defaults: `command_palette` (`ctrl-shift-p`), `find_files` (`ctrl-f`), `open_settings` (`ctrl-,`),
