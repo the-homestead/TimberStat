@@ -63,7 +63,8 @@ pub fn last_scans() -> Option<LastScans> {
     store_dir().ok().map(LastScans::new)
 }
 
-/// Keeps a Fast result, with the journal checkpoint it can resume from, while `keep` is set.
+/// Keeps a finished scan, with the journal checkpoint a Fast scan can resume from, while `keep` is
+/// set.
 pub fn keep_if_wanted(
     last: &LastScans,
     root: &Path,
@@ -77,7 +78,7 @@ pub fn keep_if_wanted(
     }
     let path = last
         .path(root)
-        .ok_or_else(|| "not a drive root".to_string())?;
+        .ok_or_else(|| "there is no place to keep a scan of this folder".to_string())?;
     let journal =
         checkpoint.map(
             |(journal_id, next_usn)| timberstat_scan_history::JournalCheckpoint {

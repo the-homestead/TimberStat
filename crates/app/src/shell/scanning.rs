@@ -163,7 +163,10 @@ impl Shell {
         // Off: no snapshot slot, so the walk never copies its tree and no tween loop runs.
         let slot: Option<SnapshotSlot> = cadence.map(|_| Arc::new(Mutex::new(None)));
         self.live_slot = slot.clone();
-        let job = cx.background_executor().spawn(async move {
+        // Where there is no Fast scan, the walk is what the next start reopens.
+        let keep = self.last_scan.keep.clone();
+        let last = history::last_scans().filter(|_| !platform::FAST_NTFS_AVAILABLE);
+        let walk = move || {
             let mut on_progress =
                 |progress: ScanProgress| entries.store(progress.entries_visited, Ordering::Relaxed);
             let (Some(cadence), Some(slot)) = (cadence, slot) else {
@@ -198,6 +201,25 @@ impl Shell {
                 cadence,
                 &mut on_snapshot,
             )
+        };
+        let keep_root = root.clone();
+        let job = cx.background_executor().spawn(async move {
+            let outcome = walk();
+            if let (Ok(output), Some(last)) = (&outcome, &last) {
+                let method = walk_method(&output.tree);
+                let provenance = history::new_provenance(method, &keep_root);
+                if let Err(error) = history::keep_if_wanted(
+                    last,
+                    &keep_root,
+                    &output.tree,
+                    &provenance,
+                    None,
+                    &keep,
+                ) {
+                    tracing::warn!(%error, "could not keep the last scan");
+                }
+            }
+            outcome
         });
 
         self.task = Some(cx.spawn(async move |this, cx| {
@@ -210,16 +232,8 @@ impl Shell {
                     Ok(output) => {
                         tracing::info!(root = %root.display(), entries = output.report.entries_visited, "walk finished");
                         let summary = summarize(root.clone(), &output, elapsed);
-                        let provenance = history::new_provenance(
-                            history::method_from_scanner(
-                                output
-                                    .tree
-                                    .provenance()
-                                    .map(|p| p.method)
-                                    .unwrap_or(timberstat_scanner::ScanMethod::GenericTraversal),
-                            ),
-                            &root,
-                        );
+                        let provenance =
+                            history::new_provenance(walk_method(&output.tree), &root);
                         shell.install_tree(output.tree, root.clone(), provenance.clone(), cx);
                         shell.scan_io.record_scan(provenance);
 
@@ -465,4 +479,13 @@ impl Shell {
         }
         cx.notify();
     }
+}
+
+/// How a walked tree was read.
+fn walk_method(tree: &FileTree) -> timberstat_scan_history::ScanMethod {
+    history::method_from_scanner(
+        tree.provenance()
+            .map(|p| p.method)
+            .unwrap_or(timberstat_scanner::ScanMethod::GenericTraversal),
+    )
 }

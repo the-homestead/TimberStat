@@ -245,7 +245,7 @@ fn horizontal_header_drag_changes_the_real_column_width(cx: &mut TestAppContext)
                 shortcuts: config.shortcuts.clone(),
                 tree_column_widths: config.tree_column_widths.clone(),
                 tree_column_visibility: config.tree_column_visibility.clone(),
-                keep_last_scan: true,
+                keep_last_scan: false,
             },
         )
     });

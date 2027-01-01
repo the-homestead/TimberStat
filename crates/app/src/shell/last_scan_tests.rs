@@ -5,9 +5,9 @@ use std::path::Path;
 use gpui_kit::{Entity, TestAppContext};
 use timberstat_scan_history::{LastScans, ScanMethod};
 
-use super::render_tests::{fixture, new_shell, scan};
+use super::render_tests::{fixture, isolate_user_files, new_shell, scan};
 use super::{Phase, Shell};
-use crate::history;
+use crate::{history, platform};
 
 /// Keeps a Fast-scan result of `root`, as a finished Fast scan does.
 fn keep(root: &Path) -> std::path::PathBuf {
@@ -26,12 +26,16 @@ fn launch(cx: &mut TestAppContext, shell: &Entity<Shell>) {
 /// One test, because the kept scans are shared by every test in this process.
 #[gpui_kit::test]
 fn the_kept_scan_is_reopened_until_the_user_opts_out(cx: &mut TestAppContext) {
+    // Before `keep` asks where scans go: otherwise it writes into the real data folder.
+    isolate_user_files();
     let tmp = tempfile::tempdir().unwrap();
     fixture(tmp.path());
     let root = tmp.path().to_path_buf();
     let kept = keep(&root);
 
+    // Test shells keep nothing unless asked, so that walks in other tests leave this file alone.
     let shell = new_shell(cx);
+    shell.update(cx, |shell, cx| shell.set_keep_last_scan_in_memory(true, cx));
     launch(cx, &shell);
     cx.read(|cx| {
         let shell = shell.read(cx);
@@ -42,6 +46,13 @@ fn the_kept_scan_is_reopened_until_the_user_opts_out(cx: &mut TestAppContext) {
         assert!(text.contains("just now"), "{text}");
         assert!(text.contains(&root.display().to_string()), "{text}");
     });
+
+    // A finished walk is kept where there is no Fast scan to keep.
+    std::fs::remove_file(&kept).unwrap();
+    shell.update(cx, |shell, cx| shell.start_walk(root.clone(), cx));
+    cx.run_until_parked();
+    assert_eq!(kept.exists(), !platform::FAST_NTFS_AVAILABLE);
+    keep(&root);
 
     // Opting out deletes what was kept and says nothing more about its age after a new scan.
     shell.update(cx, |shell, cx| shell.set_keep_last_scan(false, cx));

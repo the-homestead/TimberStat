@@ -36,6 +36,7 @@ use super::{
     treemap::color::{self, Scheme},
     widgets::Palette,
 };
+use crate::platform;
 
 /// Settings page indexes, in the order the panel lists them.
 pub(super) const PAGE_APPEARANCE: usize = 0;
@@ -715,12 +716,16 @@ fn charts_page(shell: &Entity<Shell>) -> SettingPage {
                         },
                     ),
                 )
-                .description(
+                .description(if platform::FAST_NTFS_AVAILABLE {
                     "Saves the names, folders, sizes and dates of the files from the last Fast \
                      scan of each drive on this computer, reopens the newest at startup and lets \
                      the next Fast scan read only what changed. Turning this off deletes those \
-                     saved scans now. Scans you saved yourself, logs and exports stay.",
-                ),
+                     saved scans now. Scans you saved yourself, logs and exports stay."
+                } else {
+                    "Saves the names, folders, sizes and dates of the files from your last scan on \
+                     this computer and reopens it at startup. Turning this off deletes that saved \
+                     scan now. Scans you saved yourself, logs and exports stay."
+                }),
             ]),
             SettingGroup::new().title("Charts").items(vec![
                 SettingItem::new(
