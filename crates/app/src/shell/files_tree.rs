@@ -12,6 +12,7 @@ use gpui_kit::component::{
     tree::{TreeItem, TreeState, tree},
     *,
 };
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use timberstat_filesystem::{EntryKind, FileTree, NodeId};
@@ -250,6 +251,7 @@ pub fn files_view(
     // Two pixels go to the box's top and bottom border.
     let list_h = (height - TREE_HEADER_PX - 2.0).max(0.0);
     let menu_handle = handle.clone();
+    let key_handle = handle.clone();
     let header = line(
         sort_header("Folder", Column::Name, sort, &handle),
         [
@@ -312,21 +314,27 @@ pub fn files_view(
                     ));
             };
             let is_marked = marked.contains(&node);
+            // While rows are marked only they are filled; the keyboard's row, if it is not one
+            // of them, keeps an outline.
+            let cursor_only = selected && !is_marked && !marked.is_empty();
             let mut row = ListItem::new(ix)
-                .selected(selected || is_marked)
+                .selected(is_marked || (selected && marked.is_empty()))
                 .pl(px(0.))
                 .pr(px(0.));
             let icon = icon_for(&files, node, entry.is_expanded());
             let handle_click = handle.clone();
-            // Ctrl+click marks several items; a plain click selects or opens one.
+            // Ctrl+click and Shift+click mark several rows; a plain click selects or opens one.
             row = row.on_click(move |event: &ClickEvent, _, cx| {
-                if event.modifiers().secondary(cx) {
-                    handle_click.update(cx, |shell, cx| shell.toggle_mark(node, cx));
+                let modifiers = event.modifiers();
+                if modifiers.shift {
+                    // The tree would open or close a folder on the same click.
+                    cx.stop_propagation();
+                    handle_click.update(cx, |shell, cx| shell.tree_mark_range(node, cx));
+                } else if modifiers.secondary(cx) {
+                    cx.stop_propagation();
+                    handle_click.update(cx, |shell, cx| shell.tree_toggle_mark(node, cx));
                 } else {
-                    handle_click.update(cx, |shell, cx| {
-                        shell.clear_marks(cx);
-                        shell.tree_select(node, cx)
-                    });
+                    handle_click.update(cx, |shell, cx| shell.tree_row_click(node, cx));
                 }
             });
             let drag = drag_payload(&files, &marked, node);
@@ -338,7 +346,7 @@ pub fn files_view(
                 fit,
                 handle: handle.clone(),
             };
-            row.child(tree_cells(
+            let cells = tree_cells(
                 &files,
                 node,
                 geom,
@@ -346,10 +354,17 @@ pub fn files_view(
                     handle: handle.clone(),
                     drag,
                 },
-            ))
+            );
+            row.child(mark_frame(cells, is_marked, cursor_only, p))
         }));
     // Header and list share one bordered box, so both start at the same x.
     div()
+        .on_key_down(move |event: &KeyDownEvent, _, cx| {
+            let key = event.keystroke.clone();
+            if key_handle.update(cx, |shell, cx| shell.tree_mark_key(&key, cx)) {
+                cx.stop_propagation();
+            }
+        })
         .relative()
         .w_full()
         .h(px(height))
@@ -359,6 +374,34 @@ pub fn files_view(
         .overflow_hidden()
         .child(header)
         .child(list)
+}
+
+/// The mark's bar and the keyboard cursor's outline, both drawn over the row so nothing moves.
+fn mark_frame(cells: Div, marked: bool, cursor_only: bool, p: Palette) -> Div {
+    cells
+        .relative()
+        .when(marked, |row| {
+            row.child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .top_0()
+                    .bottom_0()
+                    .w(px(3.))
+                    .bg(p.focus),
+            )
+        })
+        .when(cursor_only, |row| {
+            row.child(
+                div()
+                    .absolute()
+                    .size_full()
+                    .top_0()
+                    .left_0()
+                    .border_1()
+                    .border_color(p.focus),
+            )
+        })
 }
 
 /// A folder gets the open or closed folder icon by its state. A file gets the icon of its kind.
@@ -438,14 +481,15 @@ fn tree_cells(files: &FileTree, id: NodeId, geom: RowGeom, interaction: RowInter
     let drop_handle = handle.clone();
 
     let menu_handle = handle.clone();
-    let mut wrapper = div().id(("tree-row", id.index())).w_full().on_mouse_down(
-        MouseButton::Right,
-        move |event: &MouseDownEvent, _, cx| {
+    let mut wrapper = div()
+        .id(("tree-row", id.index()))
+        .debug_selector(move || format!("tree-row-{}", id.index()))
+        .w_full()
+        .on_mouse_down(MouseButton::Right, move |event: &MouseDownEvent, _, cx| {
             let at = event.position;
             menu_handle.update(cx, |shell, cx| shell.open_menu(id, at, cx));
             cx.stop_propagation();
-        },
-    );
+        });
     // Drag a row onto a folder row: Move (Ctrl: Copy) opens with that folder filled in.
     if id != NodeId::ROOT {
         wrapper = wrapper.on_drag(drag, |items, _, _, cx| {

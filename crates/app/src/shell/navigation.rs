@@ -24,6 +24,8 @@ pub(super) const RECENT_MAX: usize = 15;
 pub struct NavigationUi {
     /// Items marked for a multi-item action (Ctrl+click).
     pub(super) marked: BTreeSet<NodeId>,
+    /// The Files tree row a Shift+click range starts from.
+    pub(super) anchor: Option<NodeId>,
     back: Vec<NodeId>,
     forward: Vec<NodeId>,
     pub(super) bookmarks: Vec<PathBuf>,
@@ -50,6 +52,7 @@ impl NavigationUi {
     /// A new tree: node ids from the old one mean nothing now.
     pub(super) fn reset_for_tree(&mut self) {
         self.marked.clear();
+        self.anchor = None;
         self.back.clear();
         self.forward.clear();
     }

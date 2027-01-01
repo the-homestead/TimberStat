@@ -49,6 +49,9 @@ mod tools;
 mod tour;
 mod tree_columns;
 mod tree_control;
+mod tree_marks;
+#[cfg(test)]
+mod tree_marks_tests;
 mod treemap;
 mod update_ui;
 mod views;
