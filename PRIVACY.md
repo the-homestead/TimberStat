@@ -39,7 +39,7 @@ user configuration and data folders.
 | --- | --- | --- | --- |
 | Settings and workspaces | Preferences, layouts, excluded folders, bookmarks, saved searches, up to 20 recent searches and 15 recent folders | `%APPDATA%\TimberStat\config` | You change or delete them |
 | Saved scans and snapshots | Scanned location, time of the scan, and the names, folders, sizes, modified dates, attributes, file identifiers and hard-link status of files. Never file contents | `%LOCALAPPDATA%\TimberStat\data\scans` | You delete them |
-| Last Fast scan of each drive (0.6.0 and later) | The same details as a saved scan. Saved automatically to make the next Fast scan quicker | `%LOCALAPPDATA%\TimberStat\data\scans\.incremental` | The next Fast scan of that drive replaces it, or you delete it |
+| Last Fast scan of each drive (0.6.0 and later) | The same details as a saved scan. Saved automatically, [unless you turn it off](#the-last-scan) | `%LOCALAPPDATA%\TimberStat\data\scans\.incremental` | The next Fast scan of that drive replaces it, you turn the setting off, or you delete it |
 | Logs | App events, timings and errors, which can include file and folder paths | `%LOCALAPPDATA%\TimberStat\data\logs` | Only the newest 20 log files are kept |
 | Exports | The scan or chart data you choose to export, including file names and paths | `%APPDATA%\TimberStat\config\exports` and `%LOCALAPPDATA%\TimberStat\data\logs\exports`, or the file you name in the CLI | You delete them |
 | Registry backups | Registry entries saved before the uninstall tool removes them | `%LOCALAPPDATA%\TimberStat\uninstall-backups` | You delete them |
@@ -47,6 +47,19 @@ user configuration and data folders.
 
 In portable mode these files go to the `data` folder beside the program instead, except registry
 backups, which stay in the location above.
+
+### The last scan
+
+After each Fast scan, the app saves the result so that it can show it again the next time it starts
+and so that the next Fast scan of that drive reads only what changed. This holds the names and
+folders of the files on the drive, including other users' folders. **Catch up** in the footer reads
+the drive's change journal, with administrator permission, and saves the updated result.
+
+To turn this off, open Settings, choose **Charts and scanning** and switch off **Keep the last
+scan** (`keep_last_scan` in `config.json`). That deletes the saved last scan of every drive at once,
+and nothing new is saved. Each Fast scan then reads the whole file table. Switching it off does not
+delete scans you saved yourself, exports or logs. The setting arrived after 0.6.0; version 0.6.0
+saves these files with no way to turn it off. The command-line tool does not save them.
 
 These files are not encrypted by TimberStat. Programs running under your user account, and
 administrators of the computer, can read them.
@@ -78,7 +91,8 @@ first.
 Close TimberStat, then delete any of the folders listed above. To remove everything from an installed
 copy, delete `%APPDATA%\TimberStat` and the `data`, `fast` and `uninstall-backups` folders in
 `%LOCALAPPDATA%\TimberStat`. For a portable copy, delete its `data` folder and the
-`uninstall-backups` folder. You can clear recent searches in the app.
+`uninstall-backups` folder. You can clear recent searches in the app, and turning off [Keep the last scan](#the-last-scan)
+deletes those files.
 
 Uninstalling TimberStat does not delete these files, so remove them yourself if you no longer want
 them. Because we hold none of this data, we cannot access or delete it for you.

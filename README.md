@@ -207,6 +207,10 @@ release after 0.6.0; for 0.6.0, use an installer above.
   from this view.
 - **Saved scans.** Save a scan and reopen it later from Scan history. Import or export a scan as
   JSON or CSV.
+- **Last scan at startup (Windows).** The last Fast scan opens when TimberStat starts, with its age
+  in the footer. **Catch up** applies the changes since, and reads the whole drive when the change
+  journal no longer reaches back that far. It is saved on your computer only, and **Keep the last
+  scan** in Settings turns it off and deletes it. See the [privacy policy](PRIVACY.md#the-last-scan).
 - **Compare scans.** Diff two saved scans: what grew, shrank, was added or removed, with size
   changes and growth trends.
 - **Updates (Windows).** At launch, TimberStat checks GitHub for a newer stable release. A footer

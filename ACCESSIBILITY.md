@@ -56,6 +56,8 @@ without a keyboard path, a focus state and a label is not finished.
 - **Marking items:** Ctrl+click marks several items; the `x` key marks the focused item. In the
   Files tree, Shift+Up and Shift+Down (or Shift+click) mark a run of rows, and Esc clears.
 - **Delete permanently:** you type to confirm, so the confirmation can be completed by keyboard.
+- **Last scan:** when TimberStat opens the last scan at startup, **Catch up** is a button in the
+  footer, reached with Tab. The footer text beside it names the drive and the age of the scan.
 - **Back and forward:** Alt+Left and Alt+Right.
 
 If you find a control that cannot be reached or operated with a keyboard, that is a bug. Please
