@@ -310,9 +310,10 @@ Var AppStartMenuFolder
 !insertmacro MUI_PAGE_STARTMENU Application $AppStartMenuFolder
 
 ; TimberStat: command line page. It only asks; Section Install makes the change.
-; Silent and passive installs, and so updates from inside the app, leave PATH as it is.
+; Silent and passive installs, and so updates from inside the app, leave PATH as it is unless
+; they are given /CLIPATH, which ticks the box. It is meant for winget.
 Var CliOnPathCheckbox
-Var CliOnPath ; "" when the page was not shown, otherwise 1 or 0
+Var CliOnPath ; "" when the page was not shown and /CLIPATH not given, otherwise 1 or 0
 Page custom PageCommandLine PageLeaveCommandLine
 Function PageCommandLine
   Call SkipIfPassive
@@ -426,6 +427,12 @@ Function .onInit
   ${GetOptions} $CMDLINE "/P" $PassiveMode
   IfErrors +2 0
     StrCpy $PassiveMode 1
+
+  ; TimberStat: add timberstat-cli to PATH, also without the command line page.
+  ${GetOptions} $CMDLINE "/CLIPATH" $R0
+  ${IfNot} ${Errors}
+    StrCpy $CliOnPath 1
+  ${EndIf}
 
   !if "${DISPLAYLANGUAGESELECTOR}" == "true"
     !insertmacro MUI_LANGDLL_DISPLAY
