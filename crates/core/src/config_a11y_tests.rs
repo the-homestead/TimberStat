@@ -114,3 +114,16 @@ fn swatch_text_switches_to_custom_only_when_valid() {
     assert_eq!(plain.palette.as_deref(), Some("muted"));
     assert!(plain.custom.is_empty());
 }
+
+#[test]
+fn keeping_the_last_scan_is_on_until_turned_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    assert!(AppConfig::default().keep_last_scan);
+    // A file written before the setting existed keeps the default.
+    std::fs::write(&path, "{}").unwrap();
+    assert!(load_from(&path).unwrap().keep_last_scan);
+
+    store_keep_last_scan(&path, false).unwrap();
+    assert!(!load_from(&path).unwrap().keep_last_scan);
+}

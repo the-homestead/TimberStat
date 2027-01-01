@@ -126,6 +126,10 @@ pub struct AppConfig {
     /// PerfLogs and MSOCache.
     #[serde(default = "default_true")]
     pub scan_skip_common_folders: bool,
+    /// Keep the last Fast scan of each drive, reopen it at launch and let the next Fast scan
+    /// read only what changed. Turning it off deletes the kept scans.
+    #[serde(default = "default_true")]
+    pub keep_last_scan: bool,
     /// Widths of the six columns of the Files tree row (in px). Set in config.json or with
     /// `HMSTD_TREE_COLUMN_WIDTHS`. Defaults to `[60., 72., 72., 56., 118., 56.]`.
     #[serde(default = "default_tree_column_widths")]
@@ -450,6 +454,7 @@ impl Default for AppConfig {
             treemap_legend: LegendPosition::Footer,
             delete_card_corner: CardCorner::BottomRight,
             tour_seen: false,
+            keep_last_scan: true,
         }
     }
 }
@@ -754,6 +759,13 @@ pub fn store_tour_seen(path: &Path) -> Result<(), ConfigError> {
 pub fn store_reduced_motion(path: &Path, reduced: bool) -> Result<(), ConfigError> {
     let mut config = layered_load(path, None)?;
     config.reduced_motion = reduced;
+    save_to(path, &config)
+}
+
+/// Saves whether the last Fast scan is kept.
+pub fn store_keep_last_scan(path: &Path, keep: bool) -> Result<(), ConfigError> {
+    let mut config = layered_load(path, None)?;
+    config.keep_last_scan = keep;
     save_to(path, &config)
 }
 
