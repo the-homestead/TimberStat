@@ -13,6 +13,7 @@ pub mod file_stat;
 pub mod helper_folder;
 pub mod icon;
 pub mod process;
+pub mod shell_menu;
 pub mod usn;
 
 /// `Some(true)` for a spinning disk, `Some(false)` for a device without seek penalty (SSD),

@@ -1,0 +1,175 @@
+//! The "Scan with TimberStat" command on a folder's right-click menu in Explorer. These are the
+//! classic `Directory\shell` keys, for the signed-in user only, so no administrator rights are
+//! needed. Windows 11 lists them under "Show more options".
+
+use std::io;
+use std::path::Path;
+
+/// Where the signed-in user's file associations live, below `HKEY_CURRENT_USER`.
+pub const USER_CLASSES: &str = r"Software\Classes";
+
+/// One string value to write. An empty `name` is the key's default value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Value {
+    pub key: String,
+    pub name: &'static str,
+    pub data: String,
+}
+
+/// The values that make up the command, for the app at `exe`, under the classes key `classes`.
+pub fn layout(classes: &str, exe: &str) -> Vec<Value> {
+    let verb = verb_key(classes);
+    let command = format!(r"{verb}\command");
+    let value = |key: &str, name, data| Value {
+        key: key.to_owned(),
+        name,
+        data,
+    };
+    vec![
+        value(&verb, "", "Scan with TimberStat".to_owned()),
+        value(&verb, "Icon", format!(r#""{exe}",0"#)),
+        // Quoted, so a folder with spaces in its name stays one argument.
+        value(&command, "", format!(r#""{exe}" "%1""#)),
+    ]
+}
+
+/// The command's own key. Everything below it belongs to TimberStat, and nothing above it does.
+fn verb_key(classes: &str) -> String {
+    format!(r"{classes}\Directory\shell\TimberStat.Scan")
+}
+
+/// Whether the command is on the menu, whichever copy of the app it opens.
+#[cfg(windows)]
+pub fn is_added(classes: &str) -> bool {
+    use winreg::RegKey;
+    use winreg::enums::HKEY_CURRENT_USER;
+
+    RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(format!(r"{}\command", verb_key(classes)))
+        .is_ok()
+}
+
+/// There is no Explorer menu on this system.
+#[cfg(not(windows))]
+pub fn is_added(_classes: &str) -> bool {
+    false
+}
+
+/// Adds the command, or points an existing one at `exe`.
+#[cfg(windows)]
+pub fn add(classes: &str, exe: &Path) -> io::Result<()> {
+    use winreg::RegKey;
+    use winreg::enums::HKEY_CURRENT_USER;
+
+    let exe = exe.to_str().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "the program's path cannot be written to the registry",
+        )
+    })?;
+    let user = RegKey::predef(HKEY_CURRENT_USER);
+    for value in layout(classes, exe) {
+        let (key, _) = user.create_subkey(&value.key)?;
+        key.set_value(value.name, &value.data)?;
+    }
+    Ok(())
+}
+
+/// Takes the command off. Succeeds when it is not there.
+#[cfg(windows)]
+pub fn remove(classes: &str) -> io::Result<()> {
+    use winreg::RegKey;
+    use winreg::enums::HKEY_CURRENT_USER;
+
+    match RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(verb_key(classes)) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
+/// There is no Explorer menu to add to on this system.
+#[cfg(not(windows))]
+pub fn add(_classes: &str, _exe: &Path) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+/// There is no Explorer menu to remove from on this system.
+#[cfg(not(windows))]
+pub fn remove(_classes: &str) -> io::Result<()> {
+    Err(io::ErrorKind::Unsupported.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const EXE: &str = r"C:\Program Files\TimberStat\timberstat.exe";
+
+    #[test]
+    fn the_keys_name_the_command_its_icon_and_what_it_runs() {
+        let value = |key: &str, name, data: &str| Value {
+            key: key.to_owned(),
+            name,
+            data: data.to_owned(),
+        };
+        let verb = r"Software\Classes\Directory\shell\TimberStat.Scan";
+        assert_eq!(
+            layout(USER_CLASSES, EXE),
+            [
+                value(verb, "", "Scan with TimberStat"),
+                value(
+                    verb,
+                    "Icon",
+                    r#""C:\Program Files\TimberStat\timberstat.exe",0"#
+                ),
+                value(
+                    &format!(r"{verb}\command"),
+                    "",
+                    r#""C:\Program Files\TimberStat\timberstat.exe" "%1""#
+                ),
+            ]
+        );
+    }
+
+    /// Writes under a throwaway key, never the real classes, and deletes it afterwards.
+    #[cfg(windows)]
+    #[test]
+    fn adding_then_removing_leaves_the_neighbours_alone() {
+        use winreg::RegKey;
+        use winreg::enums::HKEY_CURRENT_USER;
+
+        struct Scratch(String);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                let _ = RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(&self.0);
+            }
+        }
+
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let scratch = Scratch(format!(
+            r"Software\TimberStatTestMenu{}",
+            std::process::id()
+        ));
+        let classes = format!(r"{}\Classes", scratch.0);
+        let other = format!(r"{classes}\Directory\shell\Other");
+        hkcu.create_subkey(&other).expect("neighbour key");
+        let verb = format!(r"{classes}\Directory\shell\TimberStat.Scan");
+
+        assert!(!is_added(&classes), "nothing added yet");
+        add(&classes, Path::new(EXE)).expect("add");
+        assert!(is_added(&classes));
+        add(&classes, Path::new(EXE)).expect("adding twice");
+        assert!(hkcu.open_subkey(&verb).is_ok(), "the command was added");
+        for value in layout(&classes, EXE) {
+            let key = hkcu.open_subkey(&value.key).expect("written key");
+            let data: String = key.get_value(value.name).expect("written value");
+            assert_eq!(data, value.data);
+        }
+
+        remove(&classes).expect("remove");
+        assert!(hkcu.open_subkey(&verb).is_err(), "the command is gone");
+        assert!(hkcu.open_subkey(&other).is_ok(), "the neighbour stays");
+        assert!(!is_added(&classes));
+        remove(&classes).expect("removing twice");
+    }
+}
