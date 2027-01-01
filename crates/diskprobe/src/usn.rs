@@ -68,6 +68,12 @@ pub fn file_reference(path: &Path) -> io::Result<u64> {
     imp::file_reference(path)
 }
 
+/// The serial number of the volume that holds `path`. Needs no administrator rights.
+#[cfg(windows)]
+pub fn volume_serial(path: &Path) -> io::Result<u32> {
+    imp::volume_serial(path)
+}
+
 /// Off Windows there is no change journal to read.
 #[cfg(not(windows))]
 pub fn position(_letter: char) -> io::Result<(u64, i64)> {
@@ -102,6 +108,11 @@ pub fn changes_since(
 
 #[cfg(not(windows))]
 pub fn file_reference(_path: &Path) -> io::Result<u64> {
+    Err(unsupported())
+}
+
+#[cfg(not(windows))]
+pub fn volume_serial(_path: &Path) -> io::Result<u32> {
     Err(unsupported())
 }
 
@@ -232,6 +243,15 @@ mod imp {
     }
 
     pub fn file_reference(path: &Path) -> io::Result<u64> {
+        let info = information(path)?;
+        Ok((u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow))
+    }
+
+    pub fn volume_serial(path: &Path) -> io::Result<u32> {
+        information(path).map(|info| info.dwVolumeSerialNumber)
+    }
+
+    fn information(path: &Path) -> io::Result<BY_HANDLE_FILE_INFORMATION> {
         let handle = open(path)?;
         // SAFETY: a plain-old-data struct; every field is overwritten by the call on success.
         let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
@@ -243,7 +263,7 @@ mod imp {
         if ok == 0 {
             return Err(error);
         }
-        Ok((u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow))
+        Ok(info)
     }
 
     pub fn changes_since(
@@ -369,6 +389,17 @@ mod tests {
     #[test]
     fn non_letters_are_rejected() {
         assert!(super::position('1').is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_and_a_file_in_it_are_on_one_volume() {
+        let exe = std::env::current_exe().unwrap();
+        let folder = exe.parent().unwrap();
+        assert_eq!(
+            super::volume_serial(folder).unwrap(),
+            super::volume_serial(&exe).unwrap()
+        );
     }
 
     /// Read-only query: attribute-only handles, nothing is written. Prints what the journal
