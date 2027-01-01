@@ -15,5 +15,5 @@ where wingetcreate >nul 2>nul || (
 echo This opens a public pull request on microsoft/winget-pkgs for TimberStat %~1.
 choice /m "Continue"
 if errorlevel 2 exit /b 1
-wingetcreate update HomesteadSystems.TimberStat --version "%~1" --urls "https://github.com/the-homestead/TimberStat/releases/download/v%~1/TimberStat-%~1-windows-x64-setup.exe" --submit
+wingetcreate update HomesteadSystems.TimberStat --version "%~1" --urls "https://github.com/the-homestead/TimberStat/releases/download/v%~1/TimberStat-%~1-windows-x64-setup.exe|x64" "https://github.com/the-homestead/TimberStat/releases/download/v%~1/TimberStat-%~1-windows-arm64-setup.exe|arm64" --submit
 exit /b %ERRORLEVEL%
