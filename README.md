@@ -129,6 +129,9 @@ Get the latest build from [Releases](https://github.com/the-homestead/TimberStat
 | `TimberStat-<version>-windows-arm64-setup.exe` / `.msi` / `-portable.zip` | The same three for Windows on Arm (Copilot+ PCs and other Arm computers). |
 | `TimberStat-<version>-linux-x64.AppImage` / `.deb` / `-portable.tar.gz` | Linux x64, best effort. |
 
+The Windows on Arm files are in the beta now, and in official releases after 0.6.0. The Scoop
+bucket has no Arm64 build yet.
+
 The Windows app updates itself: it offers newer releases from the footer and installs them when you
 confirm.
 
