@@ -345,6 +345,9 @@ impl Shell {
         }) {
             self.selected = None;
         }
+        if let Some(files) = self.tree.as_deref() {
+            self.nav.marked.retain(|node| files.is_attached(*node));
+        }
         self.query = self.requery(self.query.text());
         self.refresh_tree_state(cx);
         self.refresh_extensions(cx);
