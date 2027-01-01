@@ -69,6 +69,8 @@ mod workspace_cards;
 mod workspace_manager;
 mod workspace_menu;
 
+pub use explorer_menu::uninstall_helper_main as remove_explorer_menu_main;
+
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,

@@ -7,6 +7,15 @@ use timberstat_diskprobe::shell_menu;
 
 use super::Shell;
 
+/// What the uninstallers run, `timberstat --remove-explorer-menu`: takes the command off when it
+/// opens this copy of the app, then returns the exit code. No window.
+pub fn uninstall_helper_main() -> i32 {
+    let done =
+        std::env::current_exe().and_then(|exe| shell_menu::remove_if_opens(&classes(), &exe));
+    // There is no log yet in this mode, and an uninstall carries on whatever the answer.
+    i32::from(done.is_err())
+}
+
 /// The classes key the menu is written under. Tests use a throwaway one, so they never change
 /// what is on the user's own menu.
 fn classes() -> String {
@@ -57,8 +66,9 @@ pub(super) fn settings_group(shell: &Entity<Shell>) -> Option<SettingGroup> {
             )
             .description(
                 "Adds the command to a folder's right-click menu for your account. Windows 11 \
-                 lists it under Show more options. Turn it off and on again after moving the \
-                 program, and off before uninstalling.",
+                 lists it under Show more options. The installers remove it when you uninstall. \
+                 With the portable or Scoop copy, turn it off first. After moving the program, \
+                 turn it off and on again.",
             ),
         ]))
 }
@@ -92,5 +102,10 @@ mod tests {
 
         shell.update(cx, |shell, cx| shell.set_explorer_menu(false, cx));
         assert!(!shell_menu::is_added(&classes()), "switched off");
+
+        // The uninstallers' helper takes the command this copy added.
+        shell.update(cx, |shell, cx| shell.set_explorer_menu(true, cx));
+        assert_eq!(super::uninstall_helper_main(), 0);
+        assert!(!shell_menu::is_added(&classes()), "removed on uninstall");
     }
 }

@@ -47,6 +47,11 @@ fn main() -> Result<()> {
     if args.get(1).map(String::as_str) == Some(timberstat_uninstall::REGISTRY_HELPER_FLAG) {
         std::process::exit(timberstat_uninstall::registry_helper_main(&args[2..]));
     }
+    // Run by the uninstallers before they delete the program: take the Explorer command off if it
+    // opens this copy, and exit. No window.
+    if args.get(1).map(String::as_str) == Some("--remove-explorer-menu") {
+        std::process::exit(shell::remove_explorer_menu_main());
+    }
     // `timberstat <folder>`, as the Explorer right-click command starts it.
     let start_folder = args::start_folder(std::env::args_os().skip(1));
 
