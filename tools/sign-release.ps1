@@ -33,8 +33,11 @@ try {
         if ($line -notmatch '^([0-9a-f]{64}) [ *](.+)$') { throw "Unexpected line in SHA256SUMS.txt: $line" }
         $listed[$Matches[2]] = $Matches[1]
     }
-    $setup = "TimberStat-$Version-windows-x64-setup.exe"
-    if (-not $listed.ContainsKey($setup)) { throw "SHA256SUMS.txt does not list $setup" }
+    # The updater of each architecture needs its own installer.
+    foreach ($arch in 'x64', 'arm64') {
+        $setup = "TimberStat-$Version-windows-$arch-setup.exe"
+        if (-not $listed.ContainsKey($setup)) { throw "SHA256SUMS.txt does not list $setup" }
+    }
 
     foreach ($name in $listed.Keys) {
         $file = Join-Path $dir $name
