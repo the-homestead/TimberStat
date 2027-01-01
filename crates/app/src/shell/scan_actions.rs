@@ -205,6 +205,20 @@ impl Shell {
         self.refresh_dev_storage(cx);
     }
 
+    /// Walks the folder the app was started on, or says why it cannot.
+    pub fn open_start_folder(&mut self, folder: std::path::PathBuf, cx: &mut Context<Self>) {
+        if folder.is_dir() {
+            self.start_walk(folder, cx);
+            return;
+        }
+        tracing::warn!(path = %folder.display(), "the start path is not a folder");
+        self.phase = Phase::Failed {
+            drive: folder.display().to_string(),
+            message: "This is not a folder, or it no longer exists.".into(),
+        };
+        cx.notify();
+    }
+
     /// Asks for folders, then walks them as one tree.
     pub(super) fn scan_folders(&mut self, cx: &mut Context<Self>) {
         if self.is_busy() {

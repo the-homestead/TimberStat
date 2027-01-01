@@ -47,6 +47,8 @@ mod search_tools;
 mod settings;
 mod settings_theme;
 mod shortcuts;
+#[cfg(test)]
+mod start_folder_tests;
 mod toolbar;
 mod tools;
 mod tour;

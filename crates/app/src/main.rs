@@ -2,6 +2,7 @@
 //! Application entry point: logging, configuration, volumes, then the window.
 
 mod a11y;
+mod args;
 mod assets;
 mod compare_model;
 mod copy_text;
@@ -35,7 +36,9 @@ actions!(timberstat, [OpenCommandPalette]);
 
 fn main() -> Result<()> {
     // Elevated Fast-scan helper: read the file table, write the result, exit. No window.
-    let args: Vec<String> = std::env::args().collect();
+    let args: Vec<String> = std::env::args_os()
+        .map(|argument| argument.to_string_lossy().into_owned())
+        .collect();
     if args.get(1).map(String::as_str) == Some("--fast-service") {
         std::process::exit(timberstat_engine::fast::service_main(&args[2..]));
     }
@@ -44,6 +47,8 @@ fn main() -> Result<()> {
     if args.get(1).map(String::as_str) == Some(timberstat_uninstall::REGISTRY_HELPER_FLAG) {
         std::process::exit(timberstat_uninstall::registry_helper_main(&args[2..]));
     }
+    // `timberstat <folder>`, as the Explorer right-click command starts it.
+    let start_folder = args::start_folder(std::env::args_os().skip(1));
 
     // The window has no console, so the log file is the record of what happened.
     let log_dir = timberstat_core::logging::log_dir()
@@ -157,8 +162,11 @@ fn main() -> Result<()> {
                             },
                         );
                         shell.watch_config(cx);
-                        // A rejected file does not say whether the kept scans may be deleted,
-                        // so they are left alone.
+                        if let Some(folder) = start_folder {
+                            shell.open_start_folder(folder, cx);
+                        }
+                        // After the folder above, which wins. A rejected file does not say
+                        // whether the kept scans may be deleted, so they are left alone.
                         if !config_rejected {
                             shell.open_last_scan(cx);
                         }
