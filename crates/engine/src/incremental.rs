@@ -9,7 +9,7 @@ use std::{
 };
 
 use timberstat_diskprobe::file_stat;
-use timberstat_diskprobe::usn::{self, UsnChange};
+use timberstat_diskprobe::usn::{self, JournalStatus, UsnChange};
 use timberstat_filesystem::{EntryKind, FileIdentity, FileTree, Metadata, NewEntry, NodeId};
 use timberstat_scan_history::JournalCheckpoint;
 
@@ -24,6 +24,35 @@ fn parent_is_root(reference: u64) -> bool {
     reference & RECORD_NUMBER_MASK == ROOT_RECORD
 }
 
+/// Errors when the journal no longer holds every change since `checkpoint`: it belongs to
+/// another volume or was recreated, or it has wrapped past that point.
+fn check_checkpoint(status: &JournalStatus, checkpoint: JournalCheckpoint) -> io::Result<()> {
+    if status.journal_id != checkpoint.journal_id {
+        return Err(bad("the USN journal was recreated since the saved scan"));
+    }
+    if checkpoint.next_usn < status.first_usn || checkpoint.next_usn > status.next_usn {
+        return Err(bad("the saved USN checkpoint is outside the journal"));
+    }
+    Ok(())
+}
+
+/// False only when `tree` was read from a volume other than the one with `live_serial`.
+/// Windows reports the low half of the NTFS serial number that the file table carries.
+pub fn same_volume(tree: &FileTree, live_serial: Option<u32>) -> bool {
+    let kept = tree
+        .attached_ids()
+        .find_map(|id| Some(tree.node(id)?.identity()?.volume));
+    match (kept, live_serial) {
+        (Some(kept), Some(live)) => kept as u32 == live,
+        _ => true,
+    }
+}
+
+/// [`same_volume`] for the volume now mounted at `root`. False when `root` cannot be read.
+pub fn volume_still_mounted(tree: &FileTree, root: &Path) -> bool {
+    root.is_dir() && same_volume(tree, usn::volume_serial(root).ok())
+}
+
 /// Applies every journal change since `checkpoint` to `tree`, which must be a tree whose
 /// nodes carry NTFS file references (`identity.file_id`). Returns the checkpoint to save
 /// with the updated tree. Errors mean the caller should do a full scan instead.
@@ -35,12 +64,7 @@ pub fn apply_journal_changes(
     ignore: u64,
 ) -> io::Result<JournalCheckpoint> {
     let status = usn::status(letter)?;
-    if status.journal_id != checkpoint.journal_id {
-        return Err(bad("the USN journal was recreated since the saved scan"));
-    }
-    if checkpoint.next_usn < status.first_usn || checkpoint.next_usn > status.next_usn {
-        return Err(bad("the saved USN checkpoint is outside the journal"));
-    }
+    check_checkpoint(&status, checkpoint)?;
 
     let mut records = Vec::new();
     let resume = usn::changes_since_visiting(
@@ -418,6 +442,65 @@ mod tests {
             tree.move_node(dir_a, child, OsString::from("a")),
             Err(timberstat_filesystem::TreeError::WouldCycle(_))
         ));
+    }
+
+    fn journal() -> JournalStatus {
+        JournalStatus {
+            journal_id: 7,
+            first_usn: 1_000,
+            next_usn: 5_000,
+        }
+    }
+
+    fn check(journal_id: u64, next_usn: i64) -> io::Result<()> {
+        check_checkpoint(
+            &journal(),
+            JournalCheckpoint {
+                journal_id,
+                next_usn,
+            },
+        )
+    }
+
+    #[test]
+    fn a_checkpoint_the_journal_still_covers_is_caught_up() {
+        assert!(check(7, 1_000).is_ok());
+        assert!(check(7, 5_000).is_ok());
+    }
+
+    #[test]
+    fn a_wrapped_journal_needs_a_full_read() {
+        assert!(check(7, 999).is_err());
+    }
+
+    #[test]
+    fn another_volume_or_a_recreated_journal_needs_a_full_read() {
+        assert!(check(8, 2_000).is_err());
+        // A position the journal has not reached belongs to some other volume.
+        assert!(check(7, 5_001).is_err());
+    }
+
+    #[test]
+    fn a_kept_scan_of_another_volume_is_told_apart() {
+        let mut tree = FileTree::with_root(NewEntry::directory("C:".into(), Metadata::default()));
+        tree.add_child(
+            NodeId::ROOT,
+            NewEntry {
+                identity: Some(FileIdentity {
+                    volume: 0xAAAA_BBBB_1234_5678,
+                    file_id: 40,
+                }),
+                ..NewEntry::directory("a".into(), Metadata::default())
+            },
+        )
+        .unwrap();
+        // Windows reports the low half of the serial that the file table carries.
+        assert!(same_volume(&tree, Some(0x1234_5678)));
+        assert!(!same_volume(&tree, Some(0x9999_9999)));
+        // With no serial on either side there is nothing to hold against the scan.
+        assert!(same_volume(&tree, None));
+        let bare = FileTree::with_root(NewEntry::directory("C:".into(), Metadata::default()));
+        assert!(same_volume(&bare, Some(1)));
     }
 
     #[test]
