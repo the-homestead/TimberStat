@@ -10,11 +10,14 @@
 pub(super) mod color;
 mod paint;
 
-use std::{cell::Cell, cell::RefCell, rc::Rc, sync::Arc};
+use std::{cell::Cell, cell::RefCell, collections::HashMap, rc::Rc, sync::Arc};
 
 use gpui_kit::component::*;
 use gpui_kit::*;
-use timberstat_core::workspace::WidgetKind;
+use timberstat_core::{
+    config::{ColorMode, LegendPosition},
+    workspace::WidgetKind,
+};
 use timberstat_filesystem::{EntryKind, FileTree, NodeId};
 
 use super::{
@@ -32,6 +35,10 @@ use crate::{
 
 /// Height the graph header and the gap under it take above a graph, in pixels.
 pub(super) const CRUMB_PX: f32 = 40.;
+/// Space between the parts of the page, matching `gap_3`.
+const GAP_PX: f32 = 12.;
+/// Height a header or footer color key is assumed to take before it was first measured.
+const LEGEND_ROW_PX: f32 = 26.;
 /// Height of a folder's name strip, in pixels.
 const HEADER_PX: f32 = 18.;
 /// Opacity of tiles and arcs that are not part of a search match.
@@ -61,6 +68,8 @@ pub struct Look<'a> {
     pub cx: &'a App,
     /// What the tile colors mean.
     pub color_mode: timberstat_core::config::ColorMode,
+    /// Where the color key is drawn.
+    pub legend: LegendPosition,
     /// The palette and kind colors the user chose, resolved for drawing.
     pub scheme: &'a color::Scheme,
     /// Free bytes of the scanned drive, when the scan root is a whole drive.
@@ -142,7 +151,13 @@ pub struct TreemapState {
     /// Wheel travel since the last zoom step, so a trackpad's many small events add up to
     /// one step instead of jumping several folders.
     wheel: f32,
+    /// The tallest header or footer color key measured for each layout. Only growing keeps the
+    /// board from flickering when a resize changes which kinds are on screen.
+    legend_heights: HashMap<LegendKey, f32>,
 }
+
+/// Widget, room width, focused folder and color mode: what a color key's height depends on.
+type LegendKey = (WidgetKind, u32, NodeId, ColorMode);
 
 /// The layout the cache holds and the inputs it was built from.
 struct Cached {
@@ -252,8 +267,18 @@ pub fn treemap_page(
     slot: &Slot,
 ) -> Div {
     let room = look.room;
+    // A header or footer key takes its own strip, unless this color mode has no key.
+    let strip = matches!(look.legend, LegendPosition::Header | LegendPosition::Footer)
+        && look.color_mode != ColorMode::Folder;
+    let legend_key = (look.kind, room.w.max(0.0) as u32, focus, look.color_mode);
+    let legend_h = if strip {
+        let measured = slot.borrow().legend_heights.get(&legend_key).copied();
+        measured.unwrap_or(LEGEND_ROW_PX) + GAP_PX
+    } else {
+        0.0
+    };
     // The graph header and gap take the top; the board gets the rest of the widget.
-    let board_h = (room.h - CRUMB_PX).max(40.0);
+    let board_h = (room.h - CRUMB_PX - legend_h).max(40.0);
     let (tiles, hover) = {
         let mut state = slot.borrow_mut();
         let request = Request {
@@ -439,9 +464,27 @@ pub fn treemap_page(
                 cx.stop_propagation();
             }
         });
-    if let Some(legend) = legend(&tiles, look.color_mode, look.scheme, p) {
-        board = board.child(legend);
+    let mut key = match look.legend {
+        LegendPosition::Hidden => None,
+        _ => legend(&tiles, look.color_mode, look.scheme, p),
+    };
+    if look.legend == LegendPosition::Floating
+        && let Some(floating) = key.take()
+    {
+        board = board.child(
+            floating
+                .absolute()
+                .left(px(6.))
+                .bottom(px(6.))
+                .max_w(relative(0.95))
+                .bg(p.surface.opacity(0.85)),
+        );
     }
+    let strip = key.map(|key| measured(key.w_full(), slot, legend_key, handle.clone()));
+    let (above, below) = match look.legend {
+        LegendPosition::Header => (strip, None),
+        _ => (None, strip),
+    };
     // The hover is kept relative to the board; the card needs the window position.
     let board_origin = slot.borrow().board.get().map(|bounds| bounds.origin);
     if let (Some((text, at)), Some(origin)) = (tip, board_origin) {
@@ -451,10 +494,37 @@ pub fn treemap_page(
         .v_flex()
         .gap_3()
         .child(graph_header(files, focus, handle, p, look.kind, look.zoom))
+        .children(above)
         .child(board)
+        .children(below)
 }
 
-/// What the colors mean, in the board's bottom-left corner. Kind mode lists only the kinds
+/// `key` with its painted height recorded in the slot, redrawing once when it grew past what the
+/// board was sized for.
+fn measured(key: Div, slot: &Slot, legend_key: LegendKey, handle: Entity<Shell>) -> Div {
+    let slot = slot.clone();
+    key.relative().child(
+        canvas(
+            move |bounds, _, cx| {
+                let height = f32::from(bounds.size.height);
+                let mut state = slot.borrow_mut();
+                let known = state.legend_heights.get(&legend_key).copied();
+                if height > known.unwrap_or(0.0) {
+                    state.legend_heights.insert(legend_key, height);
+                    if height > known.unwrap_or(LEGEND_ROW_PX) {
+                        let handle = handle.clone();
+                        cx.defer(move |cx| handle.update(cx, |_, cx| cx.notify()));
+                    }
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_full(),
+    )
+}
+
+/// What the colors mean, as a wrapping row the caller places. Kind mode lists only the kinds
 /// on screen; Age mode lists every step. Folder mode needs no legend.
 fn legend(
     tiles: &[Tile],
@@ -462,7 +532,6 @@ fn legend(
     scheme: &color::Scheme,
     p: Palette,
 ) -> Option<Div> {
-    use timberstat_core::config::ColorMode;
     let entries: Vec<(Hsla, String)> = match mode {
         ColorMode::Folder => return None,
         ColorMode::Kind => {
@@ -494,11 +563,12 @@ fn legend(
     if entries.is_empty() {
         return None;
     }
+    let title = match mode {
+        ColorMode::Age => ColorMode::Age.label(),
+        _ => ColorMode::Kind.label(),
+    };
     let mut row = div()
-        .absolute()
-        .left(px(6.))
-        .bottom(px(6.))
-        .max_w(relative(0.95))
+        .flex_shrink_0()
         .h_flex()
         .flex_wrap()
         .gap_x_3()
@@ -506,11 +576,11 @@ fn legend(
         .px_2()
         .py_1()
         .rounded(p.radius)
-        .bg(p.surface.opacity(0.85))
+        .bg(p.surface)
         .border_1()
         .border_color(p.border)
         .text_xs()
-        .child(div().text_color(p.muted_foreground).child("T: colors"));
+        .child(div().text_color(p.muted_foreground).child(title));
     for (color, label) in entries {
         row = row.child(
             div()

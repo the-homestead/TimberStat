@@ -66,6 +66,7 @@ pub(super) const GROUPS: [(&str, &[&str]); 5] = [
         "View",
         &[
             "cycle_colors",
+            "cycle_legend",
             "toggle_basis",
             "toggle_hidden",
             "depth_less",

@@ -35,6 +35,7 @@ fn shell(cx: &mut TestAppContext) -> Entity<Shell> {
                 reduced_motion: config.reduced_motion,
                 debug_logging: config.debug_logging,
                 color_mode: config.color_mode,
+                treemap_legend: config.treemap_legend,
                 shortcuts: config.shortcuts.clone(),
                 tree_column_widths: config.tree_column_widths.clone(),
                 tree_column_visibility: config.tree_column_visibility.clone(),

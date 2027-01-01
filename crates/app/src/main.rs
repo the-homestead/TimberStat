@@ -144,6 +144,7 @@ fn main() -> Result<()> {
                                 debug_logging: app_config.debug_logging,
                                 color_mode: app_config.color_mode,
                                 treemap_colors: app_config.treemap_colors.clone(),
+                                treemap_legend: app_config.treemap_legend,
                                 shortcuts: app_config.shortcuts.clone(),
                                 tree_column_widths: app_config.tree_column_widths.clone(),
                                 tree_column_visibility: app_config.tree_column_visibility.clone(),

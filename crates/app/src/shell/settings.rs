@@ -23,7 +23,7 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 use timberstat_core::{
-    config::{self, ColorMode, TreemapColors, UI_SCALE_MAX, UI_SCALE_MIN},
+    config::{self, ColorMode, LegendPosition, TreemapColors, UI_SCALE_MAX, UI_SCALE_MIN},
     relayout::RelayoutMode,
     view_depth::MAX_VIEW_DEPTH,
 };
@@ -175,6 +175,28 @@ impl Shell {
     pub fn cycle_color_mode(&mut self, cx: &mut Context<Self>) {
         let next = self.color_mode.next();
         self.set_color_mode(next, cx);
+    }
+
+    /// Sets where the treemap's color key is drawn, and saves it.
+    pub fn set_treemap_legend(&mut self, position: LegendPosition, cx: &mut Context<Self>) {
+        self.treemap_legend = position;
+        match config::default_config_path() {
+            Ok(path) => {
+                if let Err(error) = config::store_treemap_legend(&path, position) {
+                    tracing::error!(%error, "color key moved but could not be saved");
+                }
+            }
+            Err(error) => {
+                tracing::error!(%error, "color key moved but no config path is available")
+            }
+        }
+        cx.notify();
+    }
+
+    /// Next color key position (the `shift-t` key).
+    pub fn cycle_treemap_legend(&mut self, cx: &mut Context<Self>) {
+        let next = self.treemap_legend.next();
+        self.set_treemap_legend(next, cx);
     }
 
     /// Replaces the treemap palette and color overrides, applies them at once, and saves them.
@@ -410,9 +432,11 @@ fn treemap_colors_page(shell: &Entity<Shell>, pickers: &ColorPickers) -> Setting
              picker. Changes apply at once and are saved to config.json.",
         )
         .groups(vec![
-            SettingGroup::new()
-                .title("Color by")
-                .items(vec![color_by_item(shell), palette_item(shell)]),
+            SettingGroup::new().title("Color by").items(vec![
+                color_by_item(shell),
+                palette_item(shell),
+                legend_item(shell),
+            ]),
             SettingGroup::new()
                 .title("Folder colors")
                 .items(vec![swatches_item(pickers)]),
@@ -460,6 +484,30 @@ fn color_by_item(shell: &Entity<Shell>) -> SettingItem {
          folder that defines them. Age: how long ago files changed. Folder: each top folder its \
          own color. Press T on the treemap to switch.",
     )
+}
+
+fn legend_item(shell: &Entity<Shell>) -> SettingItem {
+    let read_shell = shell.clone();
+    let write_shell = shell.clone();
+    SettingItem::new(
+        "Color key",
+        SettingField::dropdown(
+            LegendPosition::ALL
+                .iter()
+                .map(|position| (format!("{position:?}").into(), position.label().into()))
+                .collect(),
+            move |app: &App| format!("{:?}", read_shell.read(app).treemap_legend).into(),
+            move |value: SharedString, cx: &mut App| {
+                let position = LegendPosition::ALL
+                    .into_iter()
+                    .find(|position| format!("{position:?}") == value.as_ref());
+                if let Some(position) = position {
+                    write_shell.update(cx, |shell, cx| shell.set_treemap_legend(position, cx));
+                }
+            },
+        ),
+    )
+    .description("Where the treemap lists what its colors mean. Press Shift+T to move it.")
 }
 
 /// The palette presets, plus Custom, which uses the folder swatches typed below.

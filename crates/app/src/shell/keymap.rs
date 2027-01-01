@@ -14,10 +14,10 @@ use std::{
 use gpui_kit::*;
 
 use super::menubar::{
-    ClearMarks, CycleColors, DeleteSelected, DepthLess, DepthMore, FindFiles, FocusSearch, GoBack,
-    GoForward, GoUp, InvertMarks, MarkAllHere, MarkSelected, OpenPlaces, OpenScanFolder,
-    OpenSettings, PropertiesSelected, RefreshScan, RevealSelected, ShowShortcuts, StartDuplicates,
-    StopScan, ToggleBasis, ToggleDarkTheme, ToggleHidden, ZoomReset,
+    ClearMarks, CycleColors, CycleLegend, DeleteSelected, DepthLess, DepthMore, FindFiles,
+    FocusSearch, GoBack, GoForward, GoUp, InvertMarks, MarkAllHere, MarkSelected, OpenPlaces,
+    OpenScanFolder, OpenSettings, PropertiesSelected, RefreshScan, RevealSelected, ShowShortcuts,
+    StartDuplicates, StopScan, ToggleBasis, ToggleDarkTheme, ToggleHidden, ZoomReset,
 };
 
 /// The key context on the shell's root element.
@@ -186,6 +186,13 @@ pub fn commands() -> Vec<Command> {
             "t",
             true,
             || Box::new(CycleColors),
+        ),
+        Command::new(
+            "cycle_legend",
+            "Color key: footer, header, floating, hidden",
+            "shift-t",
+            true,
+            || Box::new(CycleLegend),
         ),
         Command::new("toggle_basis", "Size or size on disk", "d", true, || {
             Box::new(ToggleBasis)

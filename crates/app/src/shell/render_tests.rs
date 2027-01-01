@@ -9,7 +9,7 @@ use gpui_kit::{
     AnyWindowHandle, AppContext, Bounds, Entity, TestAppContext, Window, WindowBounds,
     WindowOptions, point, px, size,
 };
-use timberstat_core::config::{AppConfig, ColorMode};
+use timberstat_core::config::{AppConfig, ColorMode, LegendPosition};
 use timberstat_core::workspace::WidgetKind;
 use timberstat_filesystem::{EntryKind, FileTree, NodeId};
 use timberstat_scanner::{CancelToken, FileSystemScanner, GenericScanner, ScanOptions};
@@ -101,6 +101,7 @@ pub(super) fn new_shell(cx: &mut TestAppContext) -> Entity<Shell> {
                 reduced_motion: config.reduced_motion,
                 debug_logging: config.debug_logging,
                 color_mode: config.color_mode,
+                treemap_legend: config.treemap_legend,
                 shortcuts: config.shortcuts.clone(),
                 tree_column_widths: config.tree_column_widths.clone(),
                 tree_column_visibility: config.tree_column_visibility.clone(),
@@ -207,6 +208,13 @@ fn every_widget_draws_over_a_scan(cx: &mut TestAppContext) {
             });
             settle(cx, window);
         }
+    }
+    for position in LegendPosition::ALL {
+        shell.update(cx, |shell, cx| {
+            shell.treemap_legend = position;
+            cx.notify();
+        });
+        settle(cx, window);
     }
     for step in [3, -3, 0] {
         shell.update(cx, |shell, cx| {

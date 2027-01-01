@@ -79,6 +79,7 @@ actions!(
         PropertiesSelected,
         RevealSelected,
         CycleColors,
+        CycleLegend,
         ToggleBasis,
         ToggleHidden,
         DepthLess,
@@ -390,6 +391,7 @@ pub(super) fn bind(root: Div, cx: &mut Context<Shell>) -> Div {
         )
         .on_action(cx.listener(|s: &mut Shell, _: &RevealSelected, _, c| s.reveal_selected(c)))
         .on_action(cx.listener(|s: &mut Shell, _: &CycleColors, _, c| s.cycle_color_mode(c)))
+        .on_action(cx.listener(|s: &mut Shell, _: &CycleLegend, _, c| s.cycle_treemap_legend(c)))
         .on_action(cx.listener(|s: &mut Shell, _: &ToggleBasis, _, c| s.toggle_basis(c)))
         .on_action(cx.listener(|s: &mut Shell, _: &ToggleHidden, _, c| s.toggle_tree_hidden(c)))
         .on_action(cx.listener(|s: &mut Shell, _: &DepthLess, _, c| s.zoom_by(-1, c)))

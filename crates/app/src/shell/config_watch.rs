@@ -80,6 +80,7 @@ impl Shell {
         self.set_reduced_motion_in_memory(config.reduced_motion);
         self.set_debug_logging_in_memory(config.debug_logging);
         self.color_mode = config.color_mode;
+        self.treemap_legend = config.treemap_legend;
         self.set_treemap_colors_in_memory(config.treemap_colors);
         self.shortcuts.overrides = config.shortcuts;
         self.searches.saved = config.saved_searches;
