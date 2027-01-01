@@ -63,14 +63,18 @@ fn main() -> Result<()> {
             Err(error) => tracing::warn!(%error, "could not copy the HmstdDirStat settings"),
         }
     }
+    let mut config_rejected = false;
     let app_config = match config::load_from(&config_path) {
         Ok(loaded) => loaded,
         Err(error) => {
             // The file is left untouched; the run continues with defaults.
             tracing::error!(%error, path = %config_path.display(), "configuration rejected, using defaults for this run");
             // Defaults say the tour is due, but someone with a config file is not a new user.
+            // Keep nothing either: this file may be the one that turned keeping off.
+            config_rejected = true;
             AppConfig {
                 tour_seen: true,
+                keep_last_scan: false,
                 ..AppConfig::default()
             }
         }
@@ -149,9 +153,15 @@ fn main() -> Result<()> {
                                 shortcuts: app_config.shortcuts.clone(),
                                 tree_column_widths: app_config.tree_column_widths.clone(),
                                 tree_column_visibility: app_config.tree_column_visibility.clone(),
+                                keep_last_scan: app_config.keep_last_scan,
                             },
                         );
                         shell.watch_config(cx);
+                        // A rejected file does not say whether the kept scans may be deleted,
+                        // so they are left alone.
+                        if !config_rejected {
+                            shell.open_last_scan(cx);
+                        }
                         shell
                     });
                     if !app_config.tour_seen {

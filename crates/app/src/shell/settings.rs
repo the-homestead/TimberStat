@@ -653,6 +653,8 @@ fn charts_page(shell: &Entity<Shell>) -> SettingPage {
     let depth_write = shell.clone();
     let relayout_read = shell.clone();
     let relayout_write = shell.clone();
+    let keep_read = shell.clone();
+    let keep_write = shell.clone();
 
     SettingPage::new("Charts and scanning")
         .description("How a scan runs and how the charts are drawn.")
@@ -703,6 +705,21 @@ fn charts_page(shell: &Entity<Shell>) -> SettingPage {
                     "Charges a file with several links to its space on disk only once. Turning \
                      this off counts every link and skips the per-file identity set, which is \
                      faster on drives with millions of files. Applies from the next scan.",
+                ),
+                SettingItem::new(
+                    "Keep the last scan",
+                    SettingField::switch(
+                        move |app: &App| keep_read.read(app).keeps_last_scan(),
+                        move |on: bool, cx: &mut App| {
+                            keep_write.update(cx, |shell, cx| shell.set_keep_last_scan(on, cx));
+                        },
+                    ),
+                )
+                .description(
+                    "Saves the names, folders, sizes and dates of the files from the last Fast \
+                     scan of each drive on this computer, reopens the newest at startup and lets \
+                     the next Fast scan read only what changed. Turning this off deletes those \
+                     saved scans now. Scans you saved yourself, logs and exports stay.",
                 ),
             ]),
             SettingGroup::new().title("Charts").items(vec![

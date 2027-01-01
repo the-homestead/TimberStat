@@ -104,7 +104,12 @@ impl Shell {
     }
 
     /// Replaces the open scan with a reopened one and shows its result panel.
-    fn show_saved(&mut self, tree: FileTree, provenance: ScanProvenance, cx: &mut Context<Self>) {
+    pub(super) fn show_saved(
+        &mut self,
+        tree: FileTree,
+        provenance: ScanProvenance,
+        cx: &mut Context<Self>,
+    ) {
         let summary = history::summary_for_tree(&tree, &provenance);
         let saved = history::format_utc(provenance.timestamp_unix_secs);
         tracing::info!(root = %provenance.root.display(), "saved scan reopened");

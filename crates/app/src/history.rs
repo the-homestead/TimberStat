@@ -4,12 +4,13 @@
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use timberstat_filesystem::FileTree;
 use timberstat_scan_history::{
-    ScanMethod as HistoryMethod, ScanProvenance, ScanStore, ScanSummary as SavedScan,
+    LastScans, ScanMethod as HistoryMethod, ScanProvenance, ScanStore, ScanSummary as SavedScan,
 };
 use timberstat_scanner::ScanMethod as ScannerMethod;
 
@@ -37,11 +38,7 @@ pub fn method_label(method: HistoryMethod) -> &'static str {
 
 /// Provenance for a scan that finished now.
 pub fn new_provenance(method: HistoryMethod, root: &Path) -> ScanProvenance {
-    let timestamp_unix_secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .ok()
-        .and_then(|duration| i64::try_from(duration.as_secs()).ok())
-        .unwrap_or(0);
+    let timestamp_unix_secs = now_unix_secs();
     ScanProvenance {
         method,
         timestamp_unix_secs,
@@ -60,29 +57,27 @@ pub fn save_scan(dir: &Path, tree: &FileTree, provenance: &ScanProvenance) -> Re
         .map_err(|error| error.to_string())
 }
 
-/// Fixed scan file holding the last Fast result for a drive, used as the baseline for
-/// incremental rescans. Kept under the scans folder so the elevated helper can read it.
-pub fn baseline_path(root: &Path) -> Option<PathBuf> {
-    let text = root.to_string_lossy();
-    let letter = text.chars().next()?;
-    if !letter.is_ascii_alphabetic() {
-        return None;
-    }
-    let dir = store_dir().ok()?;
-    Some(
-        dir.join(".incremental")
-            .join(format!("{}.tscan", letter.to_ascii_uppercase())),
-    )
+/// The kept last scan of each drive. It sits under the scans folder so the elevated helper
+/// can read it as the baseline of the next Fast scan.
+pub fn last_scans() -> Option<LastScans> {
+    store_dir().ok().map(LastScans::new)
 }
 
-/// Saves the baseline tree for its drive, with the USN checkpoint it can resume from.
-pub fn save_baseline(
+/// Keeps a Fast result, with the journal checkpoint it can resume from, while `keep` is set.
+pub fn keep_if_wanted(
+    last: &LastScans,
     root: &Path,
     tree: &FileTree,
     provenance: &ScanProvenance,
     checkpoint: Option<(u64, i64)>,
+    keep: &AtomicBool,
 ) -> Result<(), String> {
-    let path = baseline_path(root).ok_or_else(|| "not a drive root".to_string())?;
+    if !keep.load(Ordering::SeqCst) {
+        return Ok(());
+    }
+    let path = last
+        .path(root)
+        .ok_or_else(|| "not a drive root".to_string())?;
     let journal =
         checkpoint.map(
             |(journal_id, next_usn)| timberstat_scan_history::JournalCheckpoint {
@@ -91,7 +86,33 @@ pub fn save_baseline(
             },
         );
     timberstat_scan_history::save_tree_file(&path, provenance, journal, tree)
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    // Turned off while the file was being written.
+    if !keep.load(Ordering::SeqCst) {
+        last.forget().map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+pub fn now_unix_secs() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|duration| i64::try_from(duration.as_secs()).ok())
+        .unwrap_or(0)
+}
+
+/// How long before `now` the moment `then` was, in the largest whole unit.
+pub fn age_label(now: i64, then: i64) -> String {
+    let seconds = now.saturating_sub(then);
+    let (count, unit) = match seconds {
+        ..60 => return "just now".to_string(),
+        60..3_600 => (seconds / 60, "minute"),
+        3_600..86_400 => (seconds / 3_600, "hour"),
+        _ => (seconds / 86_400, "day"),
+    };
+    let plural = if count == 1 { "" } else { "s" };
+    format!("{count} {unit}{plural} ago")
 }
 
 /// Every saved scan, oldest name first. A folder that does not exist yet has no scans.
@@ -234,6 +255,44 @@ mod tests {
         assert_eq!(summary.entries, 3);
         assert_eq!(summary.method, "generic traversal");
         assert_eq!(summary.elapsed, Duration::ZERO);
+    }
+
+    #[test]
+    fn ages_are_given_in_the_largest_whole_unit() {
+        let age = |seconds: i64| age_label(1_000_000_i64 + seconds, 1_000_000);
+        assert_eq!(age(0), "just now");
+        assert_eq!(age(59), "just now");
+        assert_eq!(age(60), "1 minute ago");
+        assert_eq!(age(3_599), "59 minutes ago");
+        assert_eq!(age(3_600), "1 hour ago");
+        assert_eq!(age(2 * 86_400 - 1), "1 day ago");
+        assert_eq!(age(40 * 86_400), "40 days ago");
+        // A clock set back since the scan.
+        assert_eq!(age(-500), "just now");
+    }
+
+    #[test]
+    fn a_fast_result_is_kept_only_while_the_setting_is_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let last = LastScans::new(dir.path());
+        let root = Path::new(r"C:\");
+        let path = last.path(root).unwrap();
+        let keep = |on: bool| {
+            keep_if_wanted(
+                &last,
+                root,
+                &sample_tree(),
+                &provenance(root),
+                Some((7, 100)),
+                &AtomicBool::new(on),
+            )
+            .unwrap();
+        };
+        keep(false);
+        assert!(!path.exists());
+        keep(true);
+        let (_, _, journal) = timberstat_scan_history::load_tree_with_journal(&path).unwrap();
+        assert_eq!(journal.map(|journal| journal.next_usn), Some(100));
     }
 
     #[test]

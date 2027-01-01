@@ -26,6 +26,9 @@ mod insights_view;
 mod item_focus;
 pub(crate) mod keymap;
 mod largest_view;
+mod last_scan;
+#[cfg(test)]
+mod last_scan_tests;
 mod live;
 mod menu;
 mod menubar;
@@ -270,6 +273,7 @@ pub struct Shell {
     compare: compare_ui::CompareUi,
     /// Provenance of the tree on screen. Saved with the scan by Save scan.
     provenance: Option<ScanProvenance>,
+    last_scan: last_scan::LastScanUi,
     history: history_view::HistoryUi,
     /// The update notice: the release check, its footer entry and the update dialog.
     update: update_ui::UpdateUi,
@@ -361,6 +365,8 @@ pub struct ShellStart {
     pub tree_column_widths: Vec<f32>,
     /// Which Files tree columns are shown, read from config.json.
     pub tree_column_visibility: Vec<bool>,
+    /// Keep the last Fast scan, and reopen it at launch.
+    pub keep_last_scan: bool,
 }
 
 /// The chart settings read from config.json when the window opens.
@@ -468,6 +474,7 @@ impl Shell {
             dup: duplicates::DupUi::default(),
             compare: compare_ui::CompareUi::default(),
             provenance: None,
+            last_scan: last_scan::LastScanUi::new(start.keep_last_scan),
             history: history_view::HistoryUi::default(),
             update: update_ui::UpdateUi::default(),
             archive: archive_state::ArchiveUi::default(),
@@ -551,6 +558,7 @@ impl Shell {
         self.scan_io.clear();
         self.tree = None;
         self.provenance = None;
+        self.last_scan.shown = None;
         self.scan_root = None;
         self.query = Query::new(self.query.text(), None);
         self.tree_state = None;
@@ -570,6 +578,8 @@ impl Shell {
         cx: &mut Context<Self>,
     ) {
         let started = std::time::Instant::now();
+        // Whatever replaces the tree, it is no longer the kept one.
+        self.last_scan.shown = None;
         self.query = Query::new(self.query.text(), Some(&files));
         // A fresh tree starts with its top-level folders collapsed; a pending view may reopen
         // the folders the user had open before a rescan.

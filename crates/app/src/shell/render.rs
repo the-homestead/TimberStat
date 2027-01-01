@@ -212,7 +212,12 @@ fn status_bar(shell: &Shell, p: Palette, handle: Entity<Shell>) -> StatusBar {
         Phase::Cancelled(_) => "Cancelled".to_string(),
         Phase::Failed { .. } => "Scan failed".to_string(),
     };
-    let mut text = shell.history.notice.clone().unwrap_or(phase_text);
+    let mut text = shell
+        .history
+        .notice
+        .clone()
+        .or_else(|| shell.last_scan_status())
+        .unwrap_or(phase_text);
     if let Some(note) = &shell.export_note {
         text = format!("{text}  ·  {note}");
     }
@@ -229,12 +234,16 @@ fn status_bar(shell: &Shell, p: Palette, handle: Entity<Shell>) -> StatusBar {
         text
     };
     let update = super::update_ui::footer_entry(shell, handle.clone());
+    let catch_up = super::last_scan::footer_entry(shell, handle.clone());
     let mut bar = StatusBar::new().left(Label::new(text)).right(
         div()
             .relative()
             .child(workspace_bar::switcher(shell, handle))
             .children(tour::anchor(shell, tour::Target::Workspaces)),
     );
+    if let Some(entry) = catch_up {
+        bar = bar.right(entry);
+    }
     if let Some(entry) = update {
         bar = bar.right(entry);
     }

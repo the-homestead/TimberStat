@@ -106,6 +106,7 @@ pub(super) fn new_shell(cx: &mut TestAppContext) -> Entity<Shell> {
                 shortcuts: config.shortcuts.clone(),
                 tree_column_widths: config.tree_column_widths.clone(),
                 tree_column_visibility: config.tree_column_visibility.clone(),
+                keep_last_scan: true,
             },
         );
         shell.update.skip_check();
