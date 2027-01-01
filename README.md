@@ -126,6 +126,7 @@ Get the latest build from [Releases](https://github.com/the-homestead/TimberStat
 | `TimberStat-<version>-windows-x64-setup.exe` | Installer. Installs for your user only, no admin prompt. |
 | `TimberStat-<version>-windows-x64.msi` | MSI installer for managed or per-machine installs. |
 | `TimberStat-<version>-windows-x64-portable.zip` | Portable `timberstat.exe`, no install. |
+| `TimberStat-<version>-windows-arm64-setup.exe` / `.msi` / `-portable.zip` | The same three for Windows on Arm (Copilot+ PCs and other Arm computers). |
 | `TimberStat-<version>-linux-x64.AppImage` / `.deb` / `-portable.tar.gz` | Linux x64, best effort. |
 
 The Windows app updates itself: it offers newer releases from the footer and installs them when you

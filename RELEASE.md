@@ -26,7 +26,7 @@ Beta builds never create a version tag.
 tag matches the workspace version in `Cargo.toml`, runs CI, builds, and publishes a GitHub
 release with notes from git-cliff and `SHA256SUMS.txt` (a draft once there is an update key, see
 [Signing a release](#signing-a-release)). Nothing is published if CI or the
-Windows build fails. The Linux build is best effort: when it fails, the release ships
+Windows build fails, for x64 or for Arm64. The Linux build is best effort: when it fails, the release ships
 Windows files only.
 
 Scripts cover the steps below. None of them pushes or publishes a release:
@@ -100,17 +100,28 @@ wingetcreate submit packaging/winget
 Once the package is accepted, submit each later release after publishing it:
 
 ```powershell
-wingetcreate update HomesteadSystems.TimberStat --version 0.5.0 --urls https://github.com/the-homestead/TimberStat/releases/download/v0.5.0/TimberStat-0.5.0-windows-x64-setup.exe --submit
+wingetcreate update HomesteadSystems.TimberStat --version 0.7.0 --urls "https://github.com/the-homestead/TimberStat/releases/download/v0.7.0/TimberStat-0.7.0-windows-x64-setup.exe|x64" "https://github.com/the-homestead/TimberStat/releases/download/v0.7.0/TimberStat-0.7.0-windows-arm64-setup.exe|arm64" --submit
 ```
 
+The `|x64` and `|arm64` endings matter: the NSIS setup program is itself 32-bit x86, whatever it
+installs, so wingetcreate cannot tell the two apart.
+
 The first release after 0.6.0 is the first whose setup knows `/CLIPATH`, which adds `timberstat-cli`
-to PATH in a silent install. For that release, do not use `winget-update.bat`: run the command above
-without `--submit`, add these lines to the installer manifest it writes (and to `packaging/winget`),
-then run `wingetcreate submit <folder>`. Check that later updates keep them:
+to PATH in a silent install. It is also the first with an Arm64 setup, and `wingetcreate update`
+cannot add an installer. For that release, do not use `winget-update.bat`: run the command above
+with only the x64 URL and without `--submit`, make these additions to the installer manifest it
+writes (and to `packaging/winget`), then run `wingetcreate submit <folder>`. Check that later
+updates keep them:
 
 ```yaml
 InstallerSwitches:
   Custom: /CLIPATH
+Installers:
+- Architecture: x64
+  # as wingetcreate wrote it
+- Architecture: arm64
+  InstallerUrl: https://github.com/the-homestead/TimberStat/releases/download/v<version>/TimberStat-<version>-windows-arm64-setup.exe
+  InstallerSha256: <its line in SHA256SUMS.txt, upper case>
 ```
 
 ### Scoop
@@ -123,6 +134,26 @@ published release with `bin/checkver.ps1`, updates the version, URL and hash wit
 manifest update to the bucket. The manifest's `autoupdate` also sets `bin`, so the first
 release after 0.6.0 adds `timberstat-cli.exe` with no edit by hand. Its portable ZIP must
 hold that file, or the install fails.
+
+Arm64 needs one edit by hand in the bucket, after the first release with an Arm64 portable ZIP is
+published (Excavator only updates architectures the manifest already has). Add `arm64` beside
+`64bit` in both places, with the hash from the release's `SHA256SUMS.txt`:
+
+```json
+"architecture": {
+    "arm64": {
+        "url": "https://github.com/the-homestead/TimberStat/releases/download/v<version>/TimberStat-<version>-windows-arm64-portable.zip",
+        "hash": "<sha256>"
+    }
+},
+"autoupdate": {
+    "architecture": {
+        "arm64": {
+            "url": "https://github.com/the-homestead/TimberStat/releases/download/v$version/TimberStat-$version-windows-arm64-portable.zip"
+        }
+    }
+}
+```
 
 Draft releases are invisible to the check, because GitHub's latest-release API skips drafts,
 so the signing flow above needs no extra step: the manifest updates once you publish the
@@ -155,6 +186,7 @@ git push origin main --follow-tags
 | Windows x64 | `TimberStat-<version>-windows-x64-setup.exe` | NSIS, per-user install, no admin prompt, uninstaller, `timberstat-cli` with an option to add it to PATH |
 | Windows x64 | `TimberStat-<version>-windows-x64.msi` | WiX, per-machine install (needs admin), `timberstat-cli` |
 | Windows x64 | `TimberStat-<version>-windows-x64-portable.zip` | `timberstat.exe` + `timberstat-cli.exe`, no install |
+| Windows Arm64 | `TimberStat-<version>-windows-arm64-setup.exe`, `.msi`, `-portable.zip` | as for x64. The MSI is built with WiX 3.14; the setup program is x86 and installs Arm64 programs |
 | Linux x64 | `TimberStat-<version>-linux-x64.deb` | best effort |
 | Linux x64 | `TimberStat-<version>-linux-x64.AppImage` | best effort |
 | Linux x64 | `TimberStat-<version>-linux-x64-portable.tar.gz` | `timberstat` + `timberstat-cli`, best effort |
@@ -179,6 +211,17 @@ cd crates/app
 cargo packager --release -f nsis,wix     # Windows
 cargo packager --release -f deb,appimage # Linux
 ```
+
+For Windows on Arm, add the Rust target (`rustup target add aarch64-pc-windows-msvc`) and have the
+MSVC Arm64 build tools and clang installed, then in PowerShell:
+
+```powershell
+$env:CARGO_BUILD_TARGET = 'aarch64-pc-windows-msvc'
+cargo packager --release -f nsis --target $env:CARGO_BUILD_TARGET --out-dir ../../target/$env:CARGO_BUILD_TARGET/release
+```
+
+The Arm64 MSI also needs the WiX 3.14 tools copied to `%LOCALAPPDATA%\.cargo-packager\WixTools`,
+as `.github/workflows/build.yml` does.
 
 Output goes to `target/release`. Packaging settings are under
 `[package.metadata.packager]` in `crates/app/Cargo.toml`. App icons are not set yet; add
