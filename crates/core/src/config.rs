@@ -182,6 +182,9 @@ pub struct AppConfig {
     /// Where the treemap's color key is drawn.
     #[serde(default)]
     pub treemap_legend: LegendPosition,
+    /// The corner of the delete progress and result card.
+    #[serde(default)]
+    pub delete_card_corner: CardCorner,
     /// The first-run tour was shown, or this file is older than the tour. A file without the key
     /// counts as seen, so only a new user, who has no file yet, gets the tour.
     #[serde(default = "seen")]
@@ -331,6 +334,41 @@ impl LegendPosition {
     }
 }
 
+/// The window corner the delete progress and result card sits in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CardCorner {
+    #[default]
+    BottomRight,
+    BottomLeft,
+    TopLeft,
+    TopRight,
+}
+
+impl CardCorner {
+    /// Clockwise from the default, the order the Move button follows.
+    pub const ALL: [CardCorner; 4] = [
+        CardCorner::BottomRight,
+        CardCorner::BottomLeft,
+        CardCorner::TopLeft,
+        CardCorner::TopRight,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            CardCorner::BottomRight => "Bottom right",
+            CardCorner::BottomLeft => "Bottom left",
+            CardCorner::TopLeft => "Top left",
+            CardCorner::TopRight => "Top right",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        let at = Self::ALL.iter().position(|c| *c == self).unwrap_or(0);
+        Self::ALL[(at + 1) % Self::ALL.len()]
+    }
+}
+
 /// Recent searches kept in `search_history`.
 pub const SEARCH_HISTORY_MAX: usize = 20;
 
@@ -410,6 +448,7 @@ impl Default for AppConfig {
             color_mode: ColorMode::Kind,
             treemap_colors: TreemapColors::default(),
             treemap_legend: LegendPosition::Footer,
+            delete_card_corner: CardCorner::BottomRight,
             tour_seen: false,
         }
     }
@@ -688,6 +727,13 @@ pub fn store_color_mode(path: &Path, mode: ColorMode) -> Result<(), ConfigError>
 pub fn store_treemap_legend(path: &Path, position: LegendPosition) -> Result<(), ConfigError> {
     let mut config = layered_load(path, None)?;
     config.treemap_legend = position;
+    save_to(path, &config)
+}
+
+/// Saves the corner of the delete card.
+pub fn store_delete_card_corner(path: &Path, corner: CardCorner) -> Result<(), ConfigError> {
+    let mut config = layered_load(path, None)?;
+    config.delete_card_corner = corner;
     save_to(path, &config)
 }
 

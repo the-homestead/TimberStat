@@ -96,6 +96,7 @@ fn save_then_load_round_trips_every_theme() {
             scan_skip_common_folders: true,
             color_mode: ColorMode::Kind,
             treemap_legend: LegendPosition::Footer,
+            delete_card_corner: CardCorner::BottomRight,
             tree_column_widths: default_tree_column_widths(),
             tree_column_visibility: default_tree_column_visibility(),
         };
@@ -155,6 +156,7 @@ fn save_replaces_existing_file_and_leaves_no_temporary_file() {
         scan_skip_common_folders: true,
         color_mode: ColorMode::Kind,
         treemap_legend: LegendPosition::Footer,
+        delete_card_corner: CardCorner::BottomRight,
         tree_column_widths: default_tree_column_widths(),
         tree_column_visibility: default_tree_column_visibility(),
     };
@@ -454,4 +456,38 @@ fn scan_tuning_round_trips() {
     assert!(loaded.scan_skip_hidden);
     assert!(!loaded.scan_track_hardlinks);
     assert!(!loaded.scan_skip_common_folders);
+}
+
+#[test]
+fn legend_position_defaults_to_the_footer_cycles_and_round_trips() {
+    assert_eq!(LegendPosition::Footer.next(), LegendPosition::Header);
+    assert_eq!(LegendPosition::Hidden.next(), LegendPosition::Footer);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    assert_eq!(
+        layered_load(&path, no_env()).unwrap().treemap_legend,
+        LegendPosition::Footer
+    );
+    store_treemap_legend(&path, LegendPosition::Hidden).unwrap();
+    assert_eq!(
+        layered_load(&path, no_env()).unwrap().treemap_legend,
+        LegendPosition::Hidden
+    );
+}
+
+#[test]
+fn delete_card_corner_defaults_to_bottom_right_cycles_and_round_trips() {
+    assert_eq!(CardCorner::BottomRight.next(), CardCorner::BottomLeft);
+    assert_eq!(CardCorner::TopRight.next(), CardCorner::BottomRight);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.json");
+    assert_eq!(
+        layered_load(&path, no_env()).unwrap().delete_card_corner,
+        CardCorner::BottomRight
+    );
+    store_delete_card_corner(&path, CardCorner::TopLeft).unwrap();
+    assert_eq!(
+        layered_load(&path, no_env()).unwrap().delete_card_corner,
+        CardCorner::TopLeft
+    );
 }
