@@ -95,6 +95,7 @@ fn save_then_load_round_trips_every_theme() {
             scan_track_hardlinks: true,
             scan_skip_common_folders: true,
             color_mode: ColorMode::Kind,
+            treemap_legend: LegendPosition::Footer,
             tree_column_widths: default_tree_column_widths(),
             tree_column_visibility: default_tree_column_visibility(),
         };
@@ -153,6 +154,7 @@ fn save_replaces_existing_file_and_leaves_no_temporary_file() {
         scan_track_hardlinks: true,
         scan_skip_common_folders: true,
         color_mode: ColorMode::Kind,
+        treemap_legend: LegendPosition::Footer,
         tree_column_widths: default_tree_column_widths(),
         tree_column_visibility: default_tree_column_visibility(),
     };

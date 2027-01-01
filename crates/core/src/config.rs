@@ -179,6 +179,9 @@ pub struct AppConfig {
     /// The treemap's color palette and per-kind overrides.
     #[serde(default)]
     pub treemap_colors: TreemapColors,
+    /// Where the treemap's color key is drawn.
+    #[serde(default)]
+    pub treemap_legend: LegendPosition,
     /// The first-run tour was shown, or this file is older than the tour. A file without the key
     /// counts as seen, so only a new user, who has no file yet, gets the tour.
     #[serde(default = "seen")]
@@ -259,7 +262,7 @@ impl TreemapColors {
 }
 
 /// What the treemap's colors mean.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ColorMode {
     /// By kind of data: code, caches, build output, media, documents... (the default).
@@ -285,6 +288,45 @@ impl ColorMode {
     /// The next mode, for the cycle key.
     pub fn next(self) -> Self {
         let at = Self::ALL.iter().position(|m| *m == self).unwrap_or(0);
+        Self::ALL[(at + 1) % Self::ALL.len()]
+    }
+}
+
+/// Where the treemap's color key is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LegendPosition {
+    /// In its own strip under the map (the default).
+    #[default]
+    Footer,
+    /// In its own strip between the path and the map.
+    Header,
+    /// Over the bottom-left corner of the map.
+    Floating,
+    /// Not drawn.
+    Hidden,
+}
+
+impl LegendPosition {
+    pub const ALL: [LegendPosition; 4] = [
+        LegendPosition::Footer,
+        LegendPosition::Header,
+        LegendPosition::Floating,
+        LegendPosition::Hidden,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            LegendPosition::Footer => "Footer",
+            LegendPosition::Header => "Header",
+            LegendPosition::Floating => "Floating over the map",
+            LegendPosition::Hidden => "Hidden",
+        }
+    }
+
+    /// The next position, for the cycle key.
+    pub fn next(self) -> Self {
+        let at = Self::ALL.iter().position(|p| *p == self).unwrap_or(0);
         Self::ALL[(at + 1) % Self::ALL.len()]
     }
 }
@@ -367,6 +409,7 @@ impl Default for AppConfig {
             debug_logging: false,
             color_mode: ColorMode::Kind,
             treemap_colors: TreemapColors::default(),
+            treemap_legend: LegendPosition::Footer,
             tour_seen: false,
         }
     }
@@ -638,6 +681,13 @@ pub fn store_shortcuts(
 pub fn store_color_mode(path: &Path, mode: ColorMode) -> Result<(), ConfigError> {
     let mut config = layered_load(path, None)?;
     config.color_mode = mode;
+    save_to(path, &config)
+}
+
+/// Saves where the treemap's color key is drawn.
+pub fn store_treemap_legend(path: &Path, position: LegendPosition) -> Result<(), ConfigError> {
+    let mut config = layered_load(path, None)?;
+    config.treemap_legend = position;
     save_to(path, &config)
 }
 
