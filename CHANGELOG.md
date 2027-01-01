@@ -3,6 +3,80 @@
 All notable changes to TimberStat are documented here. This file is generated from
 Conventional Commits by git-cliff on each release; do not edit it by hand.
 
+## [0.7.0] - 2027-01-01
+
+### Added
+
+- **app:** Hide or show Files tree columns from the header menu (5962dea)
+- **installer:** Add /CLIPATH to put timberstat-cli on PATH in silent installs (44c4408)
+- **core:** Add a setting for where the treemap color key goes (470d078)
+- **app:** Move the treemap color key off the map (52c996c)
+- **core:** Add a corner setting for the delete card (7d15e87)
+- **app:** Mark several rows in the Files tree without moving it (914cc35)
+- **app:** Group the right-click menu into submenus (854964e)
+- **scan-history:** Keep and forget the last Fast scan of each drive (6192e8b)
+- **diskprobe:** Read the serial number of a volume (6cd60fa)
+- **engine:** Tell when a kept scan cannot be caught up (b616310)
+- **core:** Add the keep_last_scan setting (eede4aa)
+- **app:** Reopen the last scan at launch (3ae5433)
+- **diskprobe:** Add the Explorer right-click command keys (4c40a05)
+- **cli:** Add explorer-menu add and remove (ec914cd)
+- **app:** Scan a folder given on the command line (81ce575)
+- **app:** Add a Settings switch for the Explorer command (fff5227)
+- **app:** Update from the installer for this build's architecture (6aa9762)
+- **ci:** Build and publish Windows Arm64 packages (4e67987)
+- **app:** Reopen the last scan on Linux (d16cbe5)
+- **diskprobe:** Remove the Explorer command only for the copy it opens (f3b65e5)
+- **app:** Add a flag that removes the Explorer command (4b6450e)
+
+### Fixed
+
+- **release:** Hash signed files with .NET in the signing script (3f75c7f)
+- **app:** Clear clippy warnings in the Files tree menus (7354840)
+- **app:** Keep the window usable while files are deleted (8931c54)
+- **app:** Drop marks on items that a delete removed (67e151b)
+- **app:** Attach the color key to the map and round the map's corners (0bcb1ec)
+- **app:** Let the treemap take the height its header leaves (8a98c54)
+- **app:** Ask where to save a graph CSV export (0db69b5)
+- **scan-history:** Keep a last scan for paths without a drive letter (b73ec74)
+- **packaging:** Remove the Explorer command on uninstall (86e8bd4)
+
+### Changed
+
+- **app:** Simplify folder view logic and remove unused constants (26683fb)
+- **app:** Update column fitting logic to ensure all columns remain visible (1c3aeb5)
+
+### Documentation
+
+- **readme:** Fix view list, CLI and on-disk notes; add never-does and FAQ (f67067e)
+- Add Scoop install and bucket notes (7705a14)
+- Say when Scoop gets timberstat-cli (0357364)
+- **privacy:** Add a privacy policy (138db43)
+- Describe the /CLIPATH setup switch and its winget steps (b312b9e)
+- Describe the treemap_legend setting (6aecff2)
+- Describe the delete_card_corner setting (16d2610)
+- Describe multi-select in the Files tree (4b6a44b)
+- Describe the saved last scan and how to turn it off (aa8c82d)
+- Describe the Explorer right-click command (8aec52e)
+- Describe the Windows Arm64 packages (0cb03ed)
+- Describe the kept last scan on Linux (447d692)
+- Describe what uninstall does with the Explorer command (ece2f2e)
+- Say which builds have the Arm64 files (71afceb)
+
+### Build and CI
+
+- Ship timberstat-cli in the portable archives (23c1e81)
+- **winget:** Add the privacy policy URL (94a9187)
+- **winget:** Update the manifests to 0.6.0 (dd16f52)
+- **deps:** Update zbus and zvariant to fix security advisories (07f6a87)
+- **deny:** Drop the RUSTSEC-2026-0724 exception (b93d9fb)
+- **cargo:** Link the CRT statically for Windows Arm64 (662ab4e)
+- **packaging:** Add an Arm64 branch to the WiX template (7377d70)
+- **tools:** Require both Windows installers before signing (3ffa03a)
+- **scripts:** Send the x64 and Arm64 installers to winget (1c4a53d)
+- Install the x64 cargo-packager for the Arm64 build (9e54acd)
+- Bump taiki-e/install-action (c69e6e2)
+
 ## [0.6.0] - 2026-12-27
 
 ### Added
