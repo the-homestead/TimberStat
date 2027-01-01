@@ -65,3 +65,124 @@ fn context_menu_stays_inside_the_window(cx: &mut TestAppContext) {
         "context menu escaped the window: {bounds:?}, viewport {viewport:?}"
     );
 }
+
+use super::{Entry, node_entries};
+use crate::shell::render_tests::{load, new_shell, node, open, settle};
+use timberstat_filesystem::NodeId;
+
+/// The labels of one menu level; separators are `-` and submenus end in `>`.
+fn labels(entries: &[Entry]) -> Vec<String> {
+    entries
+        .iter()
+        .map(|entry| match entry {
+            Entry::Item(label, _) => label.clone(),
+            Entry::Menu(label, _) => format!("{label} >"),
+            Entry::Separator => "-".to_string(),
+        })
+        .collect()
+}
+
+fn submenu<'a>(entries: &'a [Entry], name: &str) -> &'a [Entry] {
+    entries
+        .iter()
+        .find_map(|entry| match entry {
+            Entry::Menu(label, items) if *label == name => Some(items.as_slice()),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no submenu {name}"))
+}
+
+#[gpui_kit::test]
+fn a_folder_menu_groups_the_less_used_actions(cx: &mut TestAppContext) {
+    let shell = new_shell(cx);
+    let _tmp = load(cx, &shell);
+    let code = node(&shell, cx, "code");
+    let entries = cx.read(|cx| node_entries(shell.read(cx), code));
+
+    assert_eq!(
+        labels(&entries),
+        [
+            "Open folder",
+            crate::platform::REVEAL_LABEL,
+            "Rescan folder",
+            "-",
+            "Cut",
+            "Copy to…",
+            "Move to…",
+            "Rename…",
+            "Duplicate",
+            "-",
+            "New >",
+            "Copy as text >",
+            "Archive >",
+            "Select >",
+            "Bookmark folder",
+            "-",
+            &format!("Delete ({})", crate::platform::TRASH_NAME),
+            "Delete permanently",
+            "-",
+            "Properties…",
+        ]
+    );
+    assert_eq!(
+        labels(submenu(&entries, "Copy as text")),
+        ["Path", "Relative path", "Name", "Metadata"]
+    );
+}
+
+#[gpui_kit::test]
+fn a_menu_over_marked_items_offers_only_what_applies_to_all(cx: &mut TestAppContext) {
+    let shell = new_shell(cx);
+    let _tmp = load(cx, &shell);
+    let code = node(&shell, cx, "code");
+    let docs = node(&shell, cx, "docs");
+    shell.update(cx, |shell, _| {
+        shell.nav.marked = [code, docs].into_iter().collect();
+    });
+    let entries = cx.read(|cx| node_entries(shell.read(cx), code));
+
+    assert_eq!(
+        labels(&entries),
+        [
+            "Copy to… (2 items)",
+            "Move to… (2 items)",
+            "-",
+            "Select >",
+            "-",
+            &format!("Delete ({}) (2 items)", crate::platform::TRASH_NAME),
+            "Delete permanently (2 items)",
+        ]
+    );
+}
+
+#[gpui_kit::test]
+fn the_keyboard_marks_inside_the_folder_that_was_right_clicked(cx: &mut TestAppContext) {
+    let shell = new_shell(cx);
+    let window = open(cx, &shell);
+    let _tmp = load(cx, &shell);
+    let code = node(&shell, cx, "code");
+    settle(cx, window);
+    shell.update(cx, |shell, cx| {
+        shell.open_menu(code, point(px(200.), px(200.)), cx);
+    });
+    settle(cx, window);
+
+    // Up from nothing starts at the bottom: Properties, the two deletes, Bookmark, Select.
+    let mut view = gpui_kit::VisualTestContext::from_window(window, cx);
+    view.simulate_keystrokes("up up up up up right enter");
+    settle(cx, window);
+
+    let (marked, inside, open_menu) = cx.read(|cx| {
+        let shell = shell.read(cx);
+        let files = shell.tree.as_deref().unwrap();
+        let mut inside: Vec<NodeId> = files.children(code).collect();
+        inside.sort();
+        (
+            shell.nav.marked.iter().copied().collect::<Vec<_>>(),
+            inside,
+            shell.menu.is_some(),
+        )
+    });
+    assert_eq!(marked, inside);
+    assert!(!open_menu, "the whole menu closed");
+}

@@ -232,8 +232,13 @@ impl Shell {
 
     /// Marks every item directly inside the folder on show.
     pub(super) fn mark_all_here(&mut self, cx: &mut Context<Self>) {
+        self.mark_all_in(self.focus, cx);
+    }
+
+    /// Marks every item directly inside `folder`.
+    pub(super) fn mark_all_in(&mut self, folder: NodeId, cx: &mut Context<Self>) {
         if let Some(tree) = self.tree.as_deref() {
-            self.nav.marked = tree.children(self.focus).collect();
+            self.nav.marked = tree.children(folder).collect();
         }
         self.menu = None;
         cx.notify();
@@ -241,8 +246,13 @@ impl Shell {
 
     /// Marks what is unmarked inside the folder on show, and unmarks the rest.
     pub(super) fn invert_marks_here(&mut self, cx: &mut Context<Self>) {
+        self.invert_marks_in(self.focus, cx);
+    }
+
+    /// Marks what is unmarked inside `folder`, and unmarks the rest of it.
+    pub(super) fn invert_marks_in(&mut self, folder: NodeId, cx: &mut Context<Self>) {
         if let Some(tree) = self.tree.as_deref() {
-            let here: BTreeSet<NodeId> = tree.children(self.focus).collect();
+            let here: BTreeSet<NodeId> = tree.children(folder).collect();
             let outside: BTreeSet<NodeId> = self
                 .nav
                 .marked

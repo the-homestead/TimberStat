@@ -22,13 +22,15 @@ pub(super) fn ensure_popup(shell: &mut Shell, window: &mut Window, cx: &mut Cont
     }
     let popup = match menu.target {
         MenuTarget::Node(node) => {
-            let Some(entry) = shell.tree.as_deref().and_then(|files| files.node(node)) else {
+            if shell
+                .tree
+                .as_deref()
+                .and_then(|files| files.node(node))
+                .is_none()
+            {
                 return;
-            };
-            let is_dir = entry.kind() == EntryKind::Directory;
-            // A folder opens itself. A file opens the folder that holds it.
-            let open_target = if is_dir { Some(node) } else { entry.parent() };
-            node_popup(shell, node, is_dir, open_target, window, cx)
+            }
+            node_popup(shell, node, window, cx)
         }
         MenuTarget::TreeColumns => columns_popup(shell, window, cx),
     };
@@ -44,207 +46,257 @@ pub(super) fn ensure_popup(shell: &mut Shell, window: &mut Window, cx: &mut Cont
     }
 }
 
-/// Builds the right-click menu for a tile, arc or row.
-fn node_popup(
-    shell: &Shell,
-    node: NodeId,
-    is_dir: bool,
-    open_target: Option<NodeId>,
-    window: &mut Window,
-    cx: &mut Context<Shell>,
-) -> Entity<PopupMenu> {
-    let name = shell
-        .tree
-        .as_deref()
-        .and_then(|files| files.name(node))
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned();
-    // An imported snapshot's paths are not a live read of the disk: no reveal, no file operations.
-    let imported = shell.scan_io.imported;
-    let paste_label = match (is_dir, shell.cut_name()) {
-        (true, Some(cut)) => Some(format!("Paste \"{cut}\" here (move)")),
-        _ => None,
+/// What a menu item does to the node that was right-clicked.
+type Run = fn(&mut Shell, NodeId, &mut Context<Shell>);
+
+/// One row of the node menu, kept apart from the widget so the layout can be checked.
+#[derive(Clone)]
+pub(super) enum Entry {
+    Item(String, Run),
+    Menu(&'static str, Vec<Entry>),
+    Separator,
+}
+
+fn item(label: impl Into<String>, run: Run) -> Entry {
+    Entry::Item(label.into(), run)
+}
+
+/// The folder a node stands for: itself, or the folder that holds a file.
+fn folder_of(shell: &Shell, node: NodeId) -> NodeId {
+    let Some(entry) = shell.tree.as_deref().and_then(|files| files.node(node)) else {
+        return node;
     };
-    let is_archive = !is_dir && shell.node_is_archive(node);
+    match entry.kind() {
+        EntryKind::Directory => node,
+        _ => entry.parent().unwrap_or(node),
+    }
+}
+
+/// Puts the groups one after another with a separator between those that have anything.
+fn joined(groups: Vec<Vec<Entry>>) -> Vec<Entry> {
+    let mut out = Vec::new();
+    for group in groups.into_iter().filter(|group| !group.is_empty()) {
+        if !out.is_empty() {
+            out.push(Entry::Separator);
+        }
+        out.extend(group);
+    }
+    out
+}
+
+/// The rows of the right-click menu for a tile, arc or row: everyday actions on top, the rest
+/// in submenus. Over several marked items only what applies to all of them is listed.
+pub(super) fn node_entries(shell: &Shell, node: NodeId) -> Vec<Entry> {
+    let Some(entry) = shell.tree.as_deref().and_then(|files| files.node(node)) else {
+        return Vec::new();
+    };
+    let is_dir = entry.kind() == EntryKind::Directory;
+    // An imported snapshot's paths are not a live read of the disk: no reveal, no file operations.
+    let live = !shell.scan_io.imported;
+    let changeable = live && node != NodeId::ROOT;
     // Several marked items, this one among them: the file operations act on all of them.
-    let many = shell.targets_for(node).len();
-    let marked_count = shell.nav.marked.len();
-    let suffix = if many > 1 {
-        format!(" ({many} items)")
+    let targets = shell.targets_for(node).len();
+    let many = targets > 1;
+    let suffix = if many {
+        format!(" ({targets} items)")
     } else {
         String::new()
     };
-    let bookmarked = is_dir
-        && shell
-            .path_of_node(node)
-            .is_some_and(|path| shell.nav.bookmarks.contains(&path));
-    let shell_ref = cx.entity().downgrade();
 
-    PopupMenu::build(window, cx, move |mut popup, _, _| {
-        let act = |f: fn(&mut Shell, NodeId, &mut Context<Shell>)| {
-            let shell_ref = shell_ref.clone();
-            move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
-                let _ = shell_ref.update(cx, |shell, cx| f(shell, node, cx));
+    let mut open = Vec::new();
+    if !many {
+        if !is_dir && changeable {
+            open.push(item("Open", |s, n, cx| s.open_file_node(n, cx)));
+            if crate::open::OPEN_WITH_SUPPORTED {
+                open.push(item("Open with…", |s, n, cx| s.open_with_node(n, cx)));
             }
-        };
-        popup = popup.min_w(px(220.)).label(name).separator();
-        if let Some(target) = open_target {
-            let shell_ref = shell_ref.clone();
-            popup = popup.item(PopupMenuItem::new("Open folder").on_click(move |_, _, cx| {
-                let _ = shell_ref.update(cx, |shell, cx| {
-                    shell.close_menu(cx);
-                    shell.focus_on(target, cx);
-                });
+        }
+        open.push(item("Open folder", |s, n, cx| {
+            let folder = folder_of(s, n);
+            s.close_menu(cx);
+            s.focus_on(folder, cx);
+        }));
+        if live {
+            open.push(item(platform::REVEAL_LABEL, |s, n, cx| {
+                s.show_in_explorer(n, cx)
+            }));
+            if is_dir {
+                open.push(item("Rescan folder", |s, n, cx| s.rescan_folder(n, cx)));
+            }
+        }
+    }
+
+    let mut edit = Vec::new();
+    if changeable {
+        if !many {
+            edit.push(item("Cut", |s, n, cx| s.cut_node(n, cx)));
+            if let (true, Some(cut)) = (is_dir, shell.cut_name()) {
+                edit.push(item(format!("Paste \"{cut}\" here (move)"), |s, n, cx| {
+                    s.paste_into(n, cx)
+                }));
+            }
+        }
+        edit.push(item(format!("Copy to…{suffix}"), |s, n, cx| {
+            s.begin_transfer(n, TransferKindUi::Copy, cx)
+        }));
+        edit.push(item(format!("Move to…{suffix}"), |s, n, cx| {
+            s.begin_transfer(n, TransferKindUi::Move, cx)
+        }));
+        if !many {
+            edit.push(item("Rename…", |s, n, cx| s.begin_rename(n, cx)));
+            edit.push(item("Duplicate", |s, n, cx| s.duplicate_node(n, cx)));
+        }
+    }
+
+    let mut more = Vec::new();
+    if !many && is_dir && changeable {
+        more.push(Entry::Menu(
+            "New",
+            vec![
+                item("Folder", |s, n, cx| s.new_entry(n, true, cx)),
+                item("File", |s, n, cx| s.new_entry(n, false, cx)),
+            ],
+        ));
+    }
+    if !many {
+        let mut text = vec![item("Path", |s, n, cx| s.copy_path(n, cx))];
+        if changeable {
+            text.push(item("Relative path", |s, n, cx| {
+                s.copy_relative_path(n, cx)
             }));
         }
-        popup = popup
-            .item(PopupMenuItem::new("Copy path").on_click(act(|s, n, cx| s.copy_path(n, cx))));
-        if !imported {
-            popup = popup.item(
-                PopupMenuItem::new(platform::REVEAL_LABEL)
-                    .on_click(act(|s, n, cx| s.show_in_explorer(n, cx))),
-            );
-            if is_dir {
-                popup = popup.item(
-                    PopupMenuItem::new("Rescan folder")
-                        .on_click(act(|s, n, cx| s.rescan_folder(n, cx))),
-                );
-            }
+        text.push(item("Name", |s, n, cx| s.copy_name(n, cx)));
+        text.push(item("Metadata", |s, n, cx| s.copy_metadata(n, cx)));
+        more.push(Entry::Menu("Copy as text", text));
+    }
+    if !many && live {
+        let mut archive = Vec::new();
+        if !is_dir && shell.node_is_archive(node) {
+            archive.push(item("Open in archive browser", |s, n, cx| {
+                s.browse_archive_node(n, cx)
+            }));
+            archive.push(item("Extract here", |s, n, cx| s.extract_node(n, true, cx)));
+            archive.push(item("Extract to…", |s, n, cx| {
+                s.extract_node(n, false, cx)
+            }));
         }
-        if !imported {
-            popup = popup.item(
-                PopupMenuItem::new("Properties…")
-                    .on_click(act(|s, n, cx| s.open_properties(n, cx))),
-            );
-            if is_archive {
-                popup = popup
-                    .separator()
-                    .item(
-                        PopupMenuItem::new("Open in archive browser")
-                            .on_click(act(|s, n, cx| s.browse_archive_node(n, cx))),
-                    )
-                    .item(
-                        PopupMenuItem::new("Extract here")
-                            .on_click(act(|s, n, cx| s.extract_node(n, true, cx))),
-                    )
-                    .item(
-                        PopupMenuItem::new("Extract to…")
-                            .on_click(act(|s, n, cx| s.extract_node(n, false, cx))),
-                    );
-            }
-            if is_dir && !bookmarked {
-                popup = popup.item(
-                    PopupMenuItem::new("Bookmark folder")
-                        .on_click(act(|s, n, cx| s.bookmark_node(n, cx))),
-                );
-            }
-            popup = popup
-                .item(
-                    PopupMenuItem::new("Mark all in this folder")
-                        .on_click(act(|s, _, cx| s.mark_all_here(cx))),
-                )
-                .item(
-                    PopupMenuItem::new("Invert marks in this folder")
-                        .on_click(act(|s, _, cx| s.invert_marks_here(cx))),
-                );
-            if marked_count > 0 {
-                popup = popup.item(
-                    PopupMenuItem::new(format!("Clear marks ({marked_count})"))
-                        .on_click(act(|s, _, cx| s.clear_marks(cx))),
-                );
-            }
-            if is_dir {
-                popup = popup.item(
-                    PopupMenuItem::new("Create checksum manifest…").on_click(act(|s, n, cx| {
-                        s.create_manifest(n, timberstat_hashing::Algorithm::Sha256, cx)
-                    })),
-                );
-            }
-            if node != NodeId::ROOT {
-                popup = popup
-                    .item(
-                        PopupMenuItem::new("Add to new archive…")
-                            .on_click(act(|s, n, cx| s.add_to_new_archive(n, cx))),
-                    )
-                    .item(
-                        PopupMenuItem::new("Add to existing archive…")
-                            .on_click(act(|s, n, cx| s.add_to_existing_archive(n, cx))),
-                    );
-            }
+        if node != NodeId::ROOT {
+            archive.push(item("Add to new archive…", |s, n, cx| {
+                s.add_to_new_archive(n, cx)
+            }));
+            archive.push(item("Add to existing archive…", |s, n, cx| {
+                s.add_to_existing_archive(n, cx)
+            }));
         }
-        popup = popup
-            .separator()
-            .item(PopupMenuItem::new("Copy name").on_click(act(|s, n, cx| s.copy_name(n, cx))))
-            .item(
-                PopupMenuItem::new("Copy metadata")
-                    .on_click(act(|s, n, cx| s.copy_metadata(n, cx))),
-            );
-        if node != NodeId::ROOT && !imported {
-            popup = popup.item(
-                PopupMenuItem::new("Copy relative path")
-                    .on_click(act(|s, n, cx| s.copy_relative_path(n, cx))),
-            );
-            popup = popup.separator();
-            if is_dir {
-                popup = popup
-                    .item(
-                        PopupMenuItem::new("New folder")
-                            .on_click(act(|s, n, cx| s.new_entry(n, true, cx))),
-                    )
-                    .item(
-                        PopupMenuItem::new("New file")
-                            .on_click(act(|s, n, cx| s.new_entry(n, false, cx))),
-                    );
-            } else {
-                popup = popup.item(
-                    PopupMenuItem::new("Open").on_click(act(|s, n, cx| s.open_file_node(n, cx))),
-                );
-                if crate::open::OPEN_WITH_SUPPORTED {
-                    popup = popup.item(
-                        PopupMenuItem::new("Open with…")
-                            .on_click(act(|s, n, cx| s.open_with_node(n, cx))),
-                    );
-                }
-            }
-            popup = popup
-                .item(
-                    PopupMenuItem::new("Duplicate")
-                        .on_click(act(|s, n, cx| s.duplicate_node(n, cx))),
-                )
-                .item(PopupMenuItem::new("Cut").on_click(act(|s, n, cx| s.cut_node(n, cx))));
-            if let Some(label) = paste_label.clone() {
-                popup = popup
-                    .item(PopupMenuItem::new(label).on_click(act(|s, n, cx| s.paste_into(n, cx))));
-            }
+        if is_dir {
+            archive.push(item("Create checksum manifest…", |s, n, cx| {
+                s.create_manifest(n, timberstat_hashing::Algorithm::Sha256, cx)
+            }));
         }
-        if node != NodeId::ROOT && !imported {
-            popup = popup
-                .separator()
-                .item(
-                    PopupMenuItem::new(format!("Copy to…{suffix}")).on_click(act(|s, n, cx| {
-                        s.begin_transfer(n, TransferKindUi::Copy, cx)
-                    })),
-                )
-                .item(
-                    PopupMenuItem::new(format!("Move to…{suffix}")).on_click(act(|s, n, cx| {
-                        s.begin_transfer(n, TransferKindUi::Move, cx)
-                    })),
-                )
-                .item(PopupMenuItem::new("Rename…").on_click(act(|s, n, cx| s.begin_rename(n, cx))))
-                .separator()
-                .item(
-                    PopupMenuItem::new(format!("Delete ({}){suffix}", platform::TRASH_NAME))
-                        .on_click(act(|s, n, cx| {
-                            s.begin_delete(n, DeleteMode::RecycleBin, cx)
-                        })),
-                )
-                .item(
-                    PopupMenuItem::new(format!("Delete permanently{suffix}"))
-                        .on_click(act(|s, n, cx| s.begin_delete(n, DeleteMode::Permanent, cx))),
-                );
+        if !archive.is_empty() {
+            more.push(Entry::Menu("Archive", archive));
         }
-        popup
+    }
+    if live {
+        let mut select = vec![
+            item("Mark all in this folder", |s, n, cx| {
+                let folder = folder_of(s, n);
+                s.mark_all_in(folder, cx)
+            }),
+            item("Invert marks in this folder", |s, n, cx| {
+                let folder = folder_of(s, n);
+                s.invert_marks_in(folder, cx)
+            }),
+        ];
+        let marked = shell.nav.marked.len();
+        if marked > 0 {
+            select.push(item(format!("Clear marks ({marked})"), |s, _, cx| {
+                s.clear_marks(cx)
+            }));
+        }
+        more.push(Entry::Menu("Select", select));
+    }
+    let bookmarked = shell
+        .path_of_node(node)
+        .is_some_and(|path| shell.nav.bookmarks.contains(&path));
+    if !many && is_dir && live && !bookmarked {
+        more.push(item("Bookmark folder", |s, n, cx| s.bookmark_node(n, cx)));
+    }
+
+    let mut delete = Vec::new();
+    if changeable {
+        delete.push(item(
+            format!("Delete ({}){suffix}", platform::TRASH_NAME),
+            |s, n, cx| s.begin_delete(n, DeleteMode::RecycleBin, cx),
+        ));
+        delete.push(item(format!("Delete permanently{suffix}"), |s, n, cx| {
+            s.begin_delete(n, DeleteMode::Permanent, cx)
+        }));
+    }
+
+    let mut properties = Vec::new();
+    if !many && live {
+        properties.push(item("Properties…", |s, n, cx| s.open_properties(n, cx)));
+    }
+
+    joined(vec![open, edit, more, delete, properties])
+}
+
+/// Adds `entries` to `popup`, building a submenu for each nested list.
+fn fill_popup(
+    mut popup: PopupMenu,
+    entries: &[Entry],
+    shell: &WeakEntity<Shell>,
+    node: NodeId,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    for entry in entries {
+        popup = match entry {
+            Entry::Separator => popup.separator(),
+            Entry::Item(label, run) => {
+                let (shell, run) = (shell.clone(), *run);
+                popup.item(PopupMenuItem::new(label.clone()).on_click(
+                    move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                        let _ = shell.update(cx, |shell, cx| run(shell, node, cx));
+                    },
+                ))
+            }
+            Entry::Menu(label, entries) => {
+                let (shell, entries) = (shell.clone(), entries.clone());
+                popup.submenu(*label, window, cx, move |menu, window, cx| {
+                    fill_popup(menu, &entries, &shell, node, window, cx)
+                })
+            }
+        };
+    }
+    popup
+}
+
+/// Builds the right-click menu for a tile, arc or row, headed by what it acts on.
+fn node_popup(
+    shell: &Shell,
+    node: NodeId,
+    window: &mut Window,
+    cx: &mut Context<Shell>,
+) -> Entity<PopupMenu> {
+    let targets = shell.targets_for(node).len();
+    let title = if targets > 1 {
+        format!("{targets} items")
+    } else {
+        shell
+            .tree
+            .as_deref()
+            .and_then(|files| files.name(node))
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned()
+    };
+    let entries = node_entries(shell, node);
+    let shell_ref = cx.entity().downgrade();
+    PopupMenu::build(window, cx, move |popup, window, cx| {
+        let popup = popup.min_w(px(220.)).label(title).separator();
+        fill_popup(popup, &entries, &shell_ref, node, window, cx)
     })
 }
 
