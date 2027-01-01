@@ -119,6 +119,7 @@ pub(super) fn body(
         .bottom(px(PAD_PX))
         .left(px(PAD_PX))
         .right(px(PAD_PX))
+        .debug_selector(|| "widget-content".into())
         .child(probe);
     // Graphs size themselves to the room and clip as a guard. Lists scroll only when the widget
     // is too small for them.

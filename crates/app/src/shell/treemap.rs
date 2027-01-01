@@ -386,7 +386,8 @@ pub fn treemap_page(
         })
         .relative()
         .w_full()
-        .h(px(board_h))
+        .flex_1()
+        .min_h(px(40.))
         .rounded_tl(top_radius)
         .rounded_tr(top_radius)
         .rounded_bl(bottom_radius)
@@ -521,9 +522,18 @@ pub fn treemap_page(
     }
     div()
         .v_flex()
+        .h_full()
         .gap_3()
         .child(graph_header(files, focus, handle, p, look.kind, look.zoom))
-        .child(div().v_flex().children(above).child(board).children(below))
+        .child(
+            div()
+                .v_flex()
+                .flex_1()
+                .min_h_0()
+                .children(above)
+                .child(board)
+                .children(below),
+        )
 }
 
 /// `key` with its painted height recorded in the slot, redrawing once when it grew past what the

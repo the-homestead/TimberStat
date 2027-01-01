@@ -815,12 +815,22 @@ fn the_color_key_is_attached_to_the_map_and_fits_the_widget(cx: &mut TestAppCont
     let _tmp = load(cx, &shell);
     let kind = WidgetKind::Treemap;
     shell.update(cx, |shell, cx| {
+        for other in WidgetKind::ALL {
+            shell.layout.hide(other);
+        }
         shell.layout.show(kind);
         cx.notify();
     });
 
-    for position in [LegendPosition::Footer, LegendPosition::Header] {
+    // The header is made of buttons and text, so it grows with the UI scale.
+    for (scale, position) in [1.0, 1.5].into_iter().flat_map(|scale| {
+        [
+            (scale, LegendPosition::Footer),
+            (scale, LegendPosition::Header),
+        ]
+    }) {
         shell.update(cx, |shell, cx| {
+            shell.ui_scale = scale;
             shell.treemap_legend = position;
             cx.notify();
         });
@@ -837,12 +847,13 @@ fn the_color_key_is_attached_to_the_map_and_fits_the_widget(cx: &mut TestAppCont
         };
         assert_eq!(upper.bottom(), lower.top(), "{position:?}: no gap");
         assert_eq!(board.size.width, key.size.width, "{position:?}: same width");
-        let room = cx.read(|cx| super::widget_bodies::room(shell.read(cx), kind));
-        let used = f32::from(board.size.height + key.size.height);
+        // The box the widget clips its content to, as painted.
+        let content = view.debug_bounds("widget-content").expect("widget content");
+        let last = upper.bottom().max(lower.bottom());
         assert!(
-            used <= room.h - super::treemap::CRUMB_PX + 0.5,
-            "{position:?}: {used} does not fit in {}",
-            room.h
+            last <= content.bottom() && content.bottom() - last < px(1.0),
+            "{position:?}: ends at {last:?}, not at the widget's {:?} at scale {scale}",
+            content.bottom()
         );
     }
 }
