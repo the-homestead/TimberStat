@@ -75,6 +75,47 @@ pub fn add(classes: &str, exe: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Takes the command off only when it opens `exe`. An uninstaller uses this, so it never takes
+/// away the command of another copy of the app.
+#[cfg(windows)]
+pub fn remove_if_opens(classes: &str, exe: &Path) -> io::Result<()> {
+    use winreg::RegKey;
+    use winreg::enums::HKEY_CURRENT_USER;
+
+    let command: String = match RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(format!(r"{}\command", verb_key(classes)))
+        .and_then(|key| key.get_value(""))
+    {
+        Ok(command) => command,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
+    };
+    // The program is the first quoted part, as `layout` writes it.
+    match command.split('"').nth(1) {
+        Some(registered) if same_program(Path::new(registered), exe) => remove(classes),
+        _ => Ok(()),
+    }
+}
+
+/// Whether two paths name one file, whatever their case, short names or links (Scoop starts the
+/// app through its `current` junction). A file that cannot be resolved is compared as written.
+#[cfg(windows)]
+fn same_program(left: &Path, right: &Path) -> bool {
+    let resolved = |path: &Path| {
+        std::fs::canonicalize(path)
+            .unwrap_or_else(|_| path.to_owned())
+            .to_string_lossy()
+            .to_lowercase()
+    };
+    resolved(left) == resolved(right)
+}
+
+/// There is no Explorer menu on this system.
+#[cfg(not(windows))]
+pub fn remove_if_opens(_classes: &str, _exe: &Path) -> io::Result<()> {
+    Ok(())
+}
+
 /// Takes the command off. Succeeds when it is not there.
 #[cfg(windows)]
 pub fn remove(classes: &str) -> io::Result<()> {
@@ -129,6 +170,42 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    /// An uninstall takes its own command and leaves another copy's.
+    #[cfg(windows)]
+    #[test]
+    fn only_the_copy_being_removed_takes_its_command() {
+        use winreg::RegKey;
+        use winreg::enums::HKEY_CURRENT_USER;
+
+        struct Scratch(String);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                let _ = RegKey::predef(HKEY_CURRENT_USER).delete_subkey_all(&self.0);
+            }
+        }
+        let scratch = Scratch(format!(
+            r"Software\TimberStatTestMenuOwner{}",
+            std::process::id()
+        ));
+        let classes = format!(r"{}\Classes", scratch.0);
+        let folder = tempfile::tempdir().expect("scratch folder");
+        let mine = folder.path().join("timberstat.exe");
+        std::fs::write(&mine, b"").expect("a program to name");
+        let other = Path::new(EXE);
+
+        remove_if_opens(&classes, &mine).expect("nothing to remove");
+
+        add(&classes, other).expect("add the other copy");
+        remove_if_opens(&classes, &mine).expect("leave it");
+        assert!(is_added(&classes), "another copy's command stays");
+
+        // Windows names do not differ by case.
+        let shouting = mine.to_str().expect("unicode path").to_uppercase();
+        add(&classes, Path::new(&shouting)).expect("add my own");
+        remove_if_opens(&classes, &mine).expect("remove it");
+        assert!(!is_added(&classes), "its own command goes");
     }
 
     /// Writes under a throwaway key, never the real classes, and deletes it afterwards.
