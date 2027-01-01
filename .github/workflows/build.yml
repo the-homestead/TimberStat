@@ -59,6 +59,9 @@ jobs:
         with:
           key: package
       - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        # The tool runs on the x64 runner. Without this it would follow the job's build target.
+        env:
+          CARGO_BUILD_TARGET: x86_64-pc-windows-msvc
         with:
           tool: cargo-packager
       - name: Set the build version
