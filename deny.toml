@@ -2,13 +2,7 @@
 # allow list covers the permissive and weak-copyleft licenses found in the tree.
 
 [advisories]
-ignore = [
-    # zbus 5.x (D-Bus, Linux only: gpui-pre-linux -> accesskit_unix, ashpd, atspi, oo7).
-    # Upstream has no 5.x fix yet and these crates pin "^5.x", so the lockfile cannot move.
-    # The attack needs a D-Bus peer that can send to the app. Remove this entry once a
-    # fixed 5.x (or a dependency update) lands.
-    { id = "RUSTSEC-2026-0724", reason = "zbus 5.x has no fix; only reachable through the Linux GPUI backend's D-Bus stack" },
-]
+ignore = []
 
 [licenses]
 allow = [
