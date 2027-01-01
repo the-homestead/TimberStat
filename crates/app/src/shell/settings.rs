@@ -23,7 +23,9 @@ use gpui_kit::component::{
 };
 use gpui_kit::*;
 use timberstat_core::{
-    config::{self, ColorMode, LegendPosition, TreemapColors, UI_SCALE_MAX, UI_SCALE_MIN},
+    config::{
+        self, CardCorner, ColorMode, LegendPosition, TreemapColors, UI_SCALE_MAX, UI_SCALE_MIN,
+    },
     relayout::RelayoutMode,
     view_depth::MAX_VIEW_DEPTH,
 };
@@ -175,6 +177,22 @@ impl Shell {
     pub fn cycle_color_mode(&mut self, cx: &mut Context<Self>) {
         let next = self.color_mode.next();
         self.set_color_mode(next, cx);
+    }
+
+    /// Sets the corner of the delete card, and saves it.
+    pub fn set_delete_card_corner(&mut self, corner: CardCorner, cx: &mut Context<Self>) {
+        self.delete_card_corner = corner;
+        match config::default_config_path() {
+            Ok(path) => {
+                if let Err(error) = config::store_delete_card_corner(&path, corner) {
+                    tracing::error!(%error, "delete card moved but could not be saved");
+                }
+            }
+            Err(error) => {
+                tracing::error!(%error, "delete card moved but no config path is available")
+            }
+        }
+        cx.notify();
     }
 
     /// Sets where the treemap's color key is drawn, and saves it.
@@ -400,8 +418,33 @@ fn appearance_page(shell: &Entity<Shell>) -> SettingPage {
                 )
                 .description("Scales text and spacing, from 60% to 150%."),
                 reduce_motion_item(shell),
+                card_corner_item(shell),
             ],
         )])
+}
+
+fn card_corner_item(shell: &Entity<Shell>) -> SettingItem {
+    let read_shell = shell.clone();
+    let write_shell = shell.clone();
+    SettingItem::new(
+        "Delete card position",
+        SettingField::dropdown(
+            CardCorner::ALL
+                .iter()
+                .map(|corner| (format!("{corner:?}").into(), corner.label().into()))
+                .collect(),
+            move |app: &App| format!("{:?}", read_shell.read(app).delete_card_corner).into(),
+            move |value: SharedString, cx: &mut App| {
+                let corner = CardCorner::ALL
+                    .into_iter()
+                    .find(|corner| format!("{corner:?}") == value.as_ref());
+                if let Some(corner) = corner {
+                    write_shell.update(cx, |shell, cx| shell.set_delete_card_corner(corner, cx));
+                }
+            },
+        ),
+    )
+    .description("The corner where delete progress and results appear.")
 }
 
 fn reduce_motion_item(shell: &Entity<Shell>) -> SettingItem {

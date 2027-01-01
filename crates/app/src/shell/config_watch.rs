@@ -81,6 +81,7 @@ impl Shell {
         self.set_debug_logging_in_memory(config.debug_logging);
         self.color_mode = config.color_mode;
         self.treemap_legend = config.treemap_legend;
+        self.delete_card_corner = config.delete_card_corner;
         self.set_treemap_colors_in_memory(config.treemap_colors);
         self.shortcuts.overrides = config.shortcuts;
         self.searches.saved = config.saved_searches;

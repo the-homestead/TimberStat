@@ -1,6 +1,7 @@
 //! Delete UI state and background-job orchestration. Dialog rendering is split by step;
 //! pure wording and gates live in `view_model` and have unit tests.
 
+mod card;
 mod common;
 mod confirm;
 mod create;
@@ -18,6 +19,7 @@ mod transfer;
 mod transfer_tests;
 mod transfer_view;
 mod view_model;
+pub(super) use card::delete_card;
 pub use create::ClipboardUi;
 pub use rename::RenameUi;
 pub(in crate::shell) use transfer::TransferKindUi;
@@ -80,6 +82,8 @@ pub(super) struct DeleteUi {
     _input_sub: Option<Subscription>,
     task: Option<Task<()>>,
     detached: usize,
+    /// The full result report is open over the window, instead of the corner card.
+    details: bool,
     generation: u64,
 }
 
@@ -97,14 +101,32 @@ impl Default for DeleteUi {
             _input_sub: None,
             task: None,
             detached: 0,
+            details: false,
             generation: 0,
         }
     }
 }
 
 impl DeleteUi {
+    #[cfg(test)]
     pub(super) fn is_closed(&self) -> bool {
         self.stage == DeleteStage::Closed
+    }
+
+    /// True while a dialog covers the window: the steps that need a decision, and the full
+    /// report. Progress and the short result sit in a corner card instead.
+    pub(super) fn is_modal(&self) -> bool {
+        match self.stage {
+            DeleteStage::Closed | DeleteStage::Running => false,
+            DeleteStage::Result => self.details,
+            _ => true,
+        }
+    }
+
+    /// True while nothing else may change the file list: a dialog is open, or files are being
+    /// removed and the report must still match the tree it was planned on.
+    pub(super) fn blocks_changes(&self) -> bool {
+        self.is_modal() || self.stage == DeleteStage::Running
     }
 
     fn begin(&mut self, mode: DeleteMode) -> u64 {
@@ -117,6 +139,7 @@ impl DeleteUi {
         self.error = None;
         self.typed.clear();
         self.detached = 0;
+        self.details = false;
         self.clear_input();
         self.task = None;
         self.generation
@@ -159,7 +182,7 @@ fn ensure_input(shell: &mut Shell, window: &mut Window, cx: &mut Context<Shell>)
 impl Shell {
     /// Starts a memory-only plan on a worker. No file operation can start before the preview.
     pub(super) fn begin_delete(&mut self, node: NodeId, mode: DeleteMode, cx: &mut Context<Self>) {
-        if !self.delete.is_closed() || self.is_scanning() || self.scan_io.imported {
+        if self.delete.blocks_changes() || self.is_scanning() || self.scan_io.imported {
             return;
         }
         let (Some(files), Some(scan_root)) = (self.tree.clone(), self.scan_root.clone()) else {
@@ -362,6 +385,14 @@ impl Shell {
         }
     }
 
+    /// Opens the full report from the result card.
+    pub(super) fn show_delete_details(&mut self, cx: &mut Context<Self>) {
+        if self.delete.stage == DeleteStage::Result {
+            self.delete.details = true;
+            cx.notify();
+        }
+    }
+
     pub(super) fn cancel_delete(&mut self, cx: &mut Context<Self>) {
         if self.delete.stage == DeleteStage::Running
             && let Some(control) = self.delete.control.as_ref()
@@ -390,11 +421,11 @@ impl Shell {
 }
 
 fn overlay(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Option<Div> {
-    if shell.delete.is_closed() {
+    if !shell.delete.is_modal() {
         return None;
     }
     let (title, tag, body) = match shell.delete.stage {
-        DeleteStage::Closed => return None,
+        DeleteStage::Closed | DeleteStage::Running => return None,
         DeleteStage::Planning => (
             "Delete preview",
             Tag::secondary().child("Planning"),
@@ -410,20 +441,8 @@ fn overlay(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Option<Div> {
             Tag::danger().child("Permanent"),
             confirm::body(shell, p, handle),
         ),
-        DeleteStage::Running => (
-            "Delete in progress",
-            mode_tag(shell.delete.mode),
-            progress::running(shell, p, handle),
-        ),
         DeleteStage::Result => {
-            let report = shell.delete.report.as_ref();
-            let tag = if report.is_some_and(|report| report.cancelled) {
-                Tag::warning().child("Cancelled")
-            } else if report.is_some_and(|report| report.is_complete()) {
-                Tag::success().child("Complete")
-            } else {
-                Tag::warning().child("Partial")
-            };
+            let tag = result_tag(shell);
             ("Delete result", tag, result::body(shell, p, handle))
         }
         DeleteStage::Error => (
@@ -433,6 +452,17 @@ fn overlay(shell: &Shell, p: Palette, handle: Entity<Shell>) -> Option<Div> {
         ),
     };
     Some(dialog_frame(title, tag, body, p))
+}
+
+fn result_tag(shell: &Shell) -> Tag {
+    let report = shell.delete.report.as_ref();
+    if report.is_some_and(|report| report.cancelled) {
+        Tag::warning().child("Cancelled")
+    } else if report.is_some_and(|report| report.is_complete()) {
+        Tag::success().child("Complete")
+    } else {
+        Tag::warning().child("Partial")
+    }
 }
 
 fn mode_tag(mode: DeleteMode) -> Tag {

@@ -241,6 +241,7 @@ fn horizontal_header_drag_changes_the_real_column_width(cx: &mut TestAppContext)
                 debug_logging: config.debug_logging,
                 color_mode: config.color_mode,
                 treemap_legend: config.treemap_legend,
+                delete_card_corner: config.delete_card_corner,
                 shortcuts: config.shortcuts.clone(),
                 tree_column_widths: config.tree_column_widths.clone(),
                 tree_column_visibility: config.tree_column_visibility.clone(),

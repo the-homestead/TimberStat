@@ -44,7 +44,7 @@ impl Shell {
                 | Phase::Walking { .. }
                 | Phase::Elevated { .. }
                 | Phase::Busy { .. }
-        ) || !self.delete.is_closed()
+        ) || self.delete.blocks_changes()
             || self.tools.is_open()
             || !self.transfer.is_closed()
             || !self.rename.is_closed()

@@ -292,6 +292,8 @@ pub struct Shell {
     treemap_colors: timberstat_core::config::TreemapColors,
     /// Where the treemap's color key is drawn. Saved in config.json.
     treemap_legend: timberstat_core::config::LegendPosition,
+    /// The corner of the delete card. Saved in config.json.
+    delete_card_corner: timberstat_core::config::CardCorner,
     /// `treemap_colors` resolved for drawing; rebuilt whenever they change.
     pub(super) treemap_scheme: Arc<treemap::color::Scheme>,
     /// The Settings color pickers, created the first time Settings opens.
@@ -348,6 +350,7 @@ pub struct ShellStart {
     pub color_mode: timberstat_core::config::ColorMode,
     pub treemap_colors: timberstat_core::config::TreemapColors,
     pub treemap_legend: timberstat_core::config::LegendPosition,
+    pub delete_card_corner: timberstat_core::config::CardCorner,
     pub shortcuts: std::collections::BTreeMap<String, String>,
     /// Widths of the Files tree's columns, read from config.json.
     pub tree_column_widths: Vec<f32>,
@@ -473,6 +476,7 @@ impl Shell {
             debug_logging: start.debug_logging,
             color_mode: start.color_mode,
             treemap_legend: start.treemap_legend,
+            delete_card_corner: start.delete_card_corner,
             treemap_scheme: Arc::new(treemap::color::Scheme::from_config(&start.treemap_colors)),
             treemap_colors: start.treemap_colors,
             color_pickers: None,

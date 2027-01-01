@@ -146,6 +146,19 @@ fn copy_move_rename_and_delete_run_through_their_dialogs(cx: &mut TestAppContext
         s.confirm_delete(cx);
     });
     assert!(!root.join("media/photo.jpg").exists());
+    // The result sits in a corner card: nothing is blocked, and it opens into the full report.
+    cx.read(|cx| {
+        let s = shell.read(cx);
+        assert!(!s.delete.is_closed() && !s.delete.is_modal() && !s.is_busy());
+    });
+    for corner in timberstat_core::config::CardCorner::ALL {
+        with_window(cx, window, &shell, |s, _, cx| {
+            s.delete_card_corner = corner;
+            cx.notify();
+        });
+    }
+    with_window(cx, window, &shell, |s, _, cx| s.show_delete_details(cx));
+    cx.read(|cx| assert!(shell.read(cx).delete.is_modal() && shell.read(cx).is_busy()));
     with_window(cx, window, &shell, |s, _, cx| s.close_delete(cx));
     // A cancelled delete preview leaves everything.
     let clip = node(&shell, cx, "media/clip.mp4");

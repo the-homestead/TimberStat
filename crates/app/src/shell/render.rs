@@ -63,7 +63,8 @@ impl Render for Shell {
                     .min_h_0()
                     .p_4()
                     .child(workspace::area(self, p, handle.clone(), treemap_slot, cx))
-                    .children(tour::anchor(self, tour::Target::Widgets)),
+                    .children(tour::anchor(self, tour::Target::Widgets))
+                    .children(fileops_ui::delete_card(self, p, handle.clone())),
             )
             .child(status_bar(self, p, handle.clone()))
             .children(menu_overlay(self, p, handle.clone()))

@@ -376,7 +376,7 @@ fn graph(
             look(shell, kind, cx),
             shell
                 .sunburst_hover
-                .filter(|_| shell.menu.is_none() && shell.delete.is_closed()),
+                .filter(|_| shell.menu.is_none() && !shell.delete.is_modal()),
             shell.sunburst_bounds.clone(),
         ),
         _ => views::pie_card(
@@ -398,7 +398,7 @@ pub(super) fn look<'a>(shell: &'a Shell, kind: WidgetKind, cx: &'a App) -> treem
         basis: shell.basis,
         query: &shell.query,
         selected: shell.selected,
-        tooltips: shell.menu.is_none() && shell.delete.is_closed(),
+        tooltips: shell.menu.is_none() && !shell.delete.is_modal(),
         kind,
         rings: shell.rings_now(),
         zoom: shell.zoom,
