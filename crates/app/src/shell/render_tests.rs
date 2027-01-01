@@ -857,3 +857,31 @@ fn the_color_key_is_attached_to_the_map_and_fits_the_widget(cx: &mut TestAppCont
         );
     }
 }
+
+#[gpui_kit::test]
+fn export_csv_asks_where_to_save_and_reports_in_the_status_bar(cx: &mut TestAppContext) {
+    let shell = new_shell(cx);
+    let window = open(cx, &shell);
+    let tmp = load(cx, &shell);
+    settle(cx, window);
+    let note = |cx: &mut TestAppContext| cx.read(|cx| shell.read(cx).export_note.clone());
+
+    // Cancelling the dialog writes nothing and says nothing.
+    shell.update(cx, |shell, cx| shell.export_view(WidgetKind::Treemap, cx));
+    assert!(cx.did_prompt_for_new_path());
+    cx.simulate_new_path_selection(|_| None);
+    cx.run_until_parked();
+    assert_eq!(note(cx), None);
+
+    let chosen = tmp.path().join("picked.csv");
+    shell.update(cx, |shell, cx| shell.export_view(WidgetKind::Treemap, cx));
+    let answer = chosen.clone();
+    cx.simulate_new_path_selection(move |_| Some(answer));
+    cx.run_until_parked();
+
+    let written = fs::read_to_string(&chosen).expect("the chosen file");
+    assert!(written.starts_with("depth,kind,bytes,share_percent,path\n"));
+    let told = note(cx).expect("a status bar note");
+    assert!(told.contains("picked.csv"), "{told}");
+    assert_eq!(cx.read(|cx| shell.read(cx).view_note.clone()), None);
+}

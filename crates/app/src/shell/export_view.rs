@@ -1,9 +1,10 @@
 //! Exports the items a sunburst or treemap draws for the focused folder as CSV. The rows come
-//! from the same layout the graph paints, so the file matches what is on screen. Files go to
-//! the app's own `exports` folder; the scanned data is only read.
+//! from the same layout the graph paints, so the file matches what is on screen. The user picks
+//! where the file goes; the scanned data is only read.
 
 use std::{
     fs,
+    path::Path,
     time::{SystemTime, UNIX_EPOCH},
 };
 
@@ -29,17 +30,46 @@ pub(super) struct ViewRow {
 }
 
 impl Shell {
-    /// Writes the rows the `kind` graph draws for the focused folder to a new CSV file and
-    /// reports the outcome on the tree status line. Nothing is scanned.
+    /// Asks where to save, writes the rows the `kind` graph draws for the focused folder there
+    /// as CSV, and reports the outcome in the status bar. Nothing is scanned.
     pub fn export_view(&mut self, kind: WidgetKind, cx: &mut Context<Self>) {
-        self.view_note = Some(self.write_view_export(kind));
-        cx.notify();
+        let Some((label, rows)) = self.view_export_rows(kind) else {
+            self.export_note = Some("nothing to export: scan a drive first".to_string());
+            cx.notify();
+            return;
+        };
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|elapsed| elapsed.as_secs())
+            .unwrap_or(0);
+        let name = format!("timberstat-{label}-{stamp}.csv");
+        let folder = self.log_dir.join("exports");
+        if let Err(error) = fs::create_dir_all(&folder) {
+            // The dialog still opens, just not in this folder.
+            tracing::warn!(%error, path = %folder.display(), "could not create export folder");
+        }
+        // The rows are taken now, so the file matches what was on screen at the click.
+        let picked = cx.prompt_for_new_path(&folder, Some(&name));
+        cx.spawn(async move |this, cx| {
+            let note = match picked.await {
+                Ok(Ok(Some(path))) => write_csv(&path, &rows),
+                Ok(Ok(None)) | Err(_) => return,
+                Ok(Err(error)) => {
+                    tracing::warn!(%error, "save dialog failed");
+                    format!("export failed: {error}")
+                }
+            };
+            let _ = this.update(cx, |shell, cx| {
+                shell.export_note = Some(note);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
-    fn write_view_export(&self, kind: WidgetKind) -> String {
-        let Some(files) = self.tree.as_deref() else {
-            return "nothing to export: scan a drive first".to_string();
-        };
+    /// The label for the file name and the rows of one graph. `None` without a scan.
+    fn view_export_rows(&self, kind: WidgetKind) -> Option<(String, Vec<ViewRow>)> {
+        let files = self.tree.as_deref()?;
         let (label, rows) = match kind {
             WidgetKind::Sunburst => (
                 "sunburst",
@@ -56,25 +86,19 @@ impl Shell {
                 ),
             ),
         };
-        let stamp = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map(|elapsed| elapsed.as_secs())
-            .unwrap_or(0);
-        let dir = self.log_dir.join("exports");
-        let path = dir.join(format!(
-            "timberstat-{label}-{}-{stamp}.csv",
-            file_slug(files, self.focus)
-        ));
-        let written = fs::create_dir_all(&dir).and_then(|()| fs::write(&path, to_csv(&rows)));
-        match written {
-            Ok(()) => {
-                tracing::info!(rows = rows.len(), path = %path.display(), "exported visualization");
-                format!("exported {} rows to {}", rows.len(), path.display())
-            }
-            Err(error) => {
-                tracing::warn!(%error, path = %path.display(), "visualization export failed");
-                format!("export failed: {error}")
-            }
+        Some((format!("{label}-{}", file_slug(files, self.focus)), rows))
+    }
+}
+
+fn write_csv(path: &Path, rows: &[ViewRow]) -> String {
+    match fs::write(path, to_csv(rows)) {
+        Ok(()) => {
+            tracing::info!(rows = rows.len(), path = %path.display(), "exported visualization");
+            format!("exported {} rows to {}", rows.len(), path.display())
+        }
+        Err(error) => {
+            tracing::warn!(%error, path = %path.display(), "visualization export failed");
+            format!("export failed: {error}")
         }
     }
 }

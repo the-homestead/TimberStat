@@ -193,6 +193,8 @@ pub struct Shell {
     zoom: i32,
     /// Result of the last export or refresh, shown on the tree status line.
     view_note: Option<String>,
+    /// The outcome of the last graph export, shown in the status bar.
+    export_note: Option<String>,
     /// Recomputed only when the focus, basis or tree changes, never per frame.
     extension_totals: Arc<Vec<crate::extensions::ExtensionTotal>>,
     /// The developer storage report for the installed tree. Built once per tree, never per frame.
@@ -394,6 +396,7 @@ impl Shell {
             depth_base: clamp_view_depth(charts.treemap_depth),
             zoom: 0,
             view_note: None,
+            export_note: None,
             hdd_cache: Default::default(),
             log_dir,
             tree: None,
@@ -542,6 +545,7 @@ impl Shell {
     }
 
     fn clear_tree(&mut self) {
+        self.export_note = None;
         self.end_live();
         self.dup.reset();
         self.scan_io.clear();

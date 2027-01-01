@@ -212,7 +212,10 @@ fn status_bar(shell: &Shell, p: Palette, handle: Entity<Shell>) -> StatusBar {
         Phase::Cancelled(_) => "Cancelled".to_string(),
         Phase::Failed { .. } => "Scan failed".to_string(),
     };
-    let text = shell.history.notice.clone().unwrap_or(phase_text);
+    let mut text = shell.history.notice.clone().unwrap_or(phase_text);
+    if let Some(note) = &shell.export_note {
+        text = format!("{text}  ·  {note}");
+    }
     let mode = if shell.fast_mode {
         Tag::primary().child("Fast NTFS")
     } else {
