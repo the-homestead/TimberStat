@@ -53,7 +53,8 @@ without a keyboard path, a focus state and a label is not finished.
   shows it in the charts.
 - **Tour:** Enter or Right goes on, Left goes back, and Esc skips the rest. It opens by itself
   once, on the first start. Help > Take the tour opens it again.
-- **Marking items:** Ctrl+click marks several items; the `x` key marks the focused item.
+- **Marking items:** Ctrl+click marks several items; the `x` key marks the focused item. In the
+  Files tree, Shift+Up and Shift+Down (or Shift+click) mark a run of rows, and Esc clears.
 - **Delete permanently:** you type to confirm, so the confirmation can be completed by keyboard.
 - **Back and forward:** Alt+Left and Alt+Right.
 

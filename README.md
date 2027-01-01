@@ -184,7 +184,7 @@ release after 0.6.0; for 0.6.0, use an installer above.
 - **Archives.** Browse ZIP, 7z, RAR and TAR archives, extract all or ticked entries, add files.
   Extraction never replaces a file without asking and refuses entries that would land outside the
   destination. Needs an installed handler such as 7-Zip.
-- **File manager.** Ctrl+click to mark several items, Back/Forward (Alt+Left/Right), bookmarks and
+- **File manager.** Ctrl+click or Shift+click to mark several items, Back/Forward (Alt+Left/Right), bookmarks and
   recent folders under Places (Ctrl+B), drag rows onto a folder to move or copy, restore from the
   Recycle Bin.
 - **Uninstall programs (Windows).** Sort installed programs by size or install date, or show only
