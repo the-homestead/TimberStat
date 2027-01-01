@@ -1,7 +1,7 @@
 <!--
 The WiX template of cargo-packager 0.11.8 (src/package/wix/main.wxs), used under its MIT license:
 see LICENSE-cargo-packager. Our additions are marked "TimberStat:": the original has no Arm64
-branch. To take a newer version, copy it here and add it again.
+branch and does not remove the Explorer command. To take a newer version, copy it here and add it again.
 -->
 <?if $(sys.BUILDARCH)="x86"?>
     <?define Win64 = "no" ?>
@@ -47,8 +47,14 @@ branch. To take a newer version, copy it here and add it again.
             <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="!(loc.DowngradeErrorMessage)" AllowSameVersionUpgrades="yes" />
         {{/if}}
 
+        <!-- TimberStat: on uninstall, take "Scan with TimberStat" off the user's right-click menu if
+             it opens this copy. Not when a newer version replaces this one. It runs as the user, whose
+             HKCU holds the command, and never fails the uninstall. -->
+        <CustomAction Id="RemoveExplorerMenu" FileKey="Path" ExeCommand="--remove-explorer-menu" Execute="deferred" Impersonate="yes" Return="ignore" />
+
         <InstallExecuteSequence>
             <RemoveShortcuts>Installed AND NOT UPGRADINGPRODUCTCODE</RemoveShortcuts>
+            <Custom Action="RemoveExplorerMenu" Before="RemoveFiles"><![CDATA[REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE]]></Custom>
         </InstallExecuteSequence>
 
         <Media Id="1" Cabinet="app.cab" EmbedCab="yes" />

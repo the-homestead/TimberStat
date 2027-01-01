@@ -275,7 +275,13 @@ Function PageLeaveReinstall
     ${Else}
       ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
       ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
-      ExecWait '$R1 /P _?=$4' $0
+      ; TimberStat: another version replaces this one, so the Explorer command stays. Choosing
+      ; "uninstall" for the same version does take it off. `_?=` has to come last.
+      ${If} $R5 == "1"
+        ExecWait '$R1 /P /KEEPMENU _?=$4' $0
+      ${Else}
+        ExecWait '$R1 /P _?=$4' $0
+      ${EndIf}
     ${EndIf}
 
     BringToFront
@@ -651,6 +657,14 @@ Section Uninstall
   ReadRegDWORD $1 HKCU "${MANUPRODUCTKEY}" "CliOnPath"
   ${If} $1 = 1
     !insertmacro EditPath remove
+  ${EndIf}
+
+  ; TimberStat: take "Scan with TimberStat" off the user's right-click menu, if it opens this
+  ; copy. Also before the program goes.
+  ClearErrors
+  ${GetOptions} $CMDLINE "/KEEPMENU" $R0
+  ${If} ${Errors}
+    ExecWait '"$INSTDIR\${MAINBINARYNAME}.exe" --remove-explorer-menu'
   ${EndIf}
 
   ; Delete the app directory and its content from disk
