@@ -29,8 +29,23 @@ env:
 
 jobs:
   windows:
-    name: Windows x64
+    name: Windows ${{ matrix.arch }}
+    # Arm64 is cross-compiled: this image has the Arm64 C++ tools, clang and WiX 3.14, and the
+    # Windows Arm image has no WiX.
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            target: x86_64-pc-windows-msvc
+          - arch: arm64
+            target: aarch64-pc-windows-msvc
+    env:
+      # Also applies to the build that cargo-packager starts itself.
+      CARGO_BUILD_TARGET: ${{ matrix.target }}
+      TARGET: ${{ matrix.target }}
+      ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,6 +54,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: stable
+          targets: ${{ matrix.target }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: package
@@ -48,29 +64,42 @@ jobs:
       - name: Set the build version
         shell: bash
         run: sed -i -E "0,/^version = \".*\"/s//version = \"$RELEASE_VERSION\"/" Cargo.toml
+      - name: Use WiX 3.14 for the Arm64 MSI
+        # cargo-packager downloads WiX 3.11, which cannot build Arm64. It keeps a complete set of
+        # tools that is already in its folder, so the image's WiX 3.14 goes there.
+        if: matrix.arch == 'arm64'
+        shell: pwsh
+        run: |
+          if (-not $env:WIX) { throw "the runner image has no WiX 3.x (WIX is not set)" }
+          $tools = "$env:LOCALAPPDATA\.cargo-packager\WixTools"
+          New-Item -ItemType Directory -Force $tools | Out-Null
+          Copy-Item (Join-Path $env:WIX "bin\*") $tools -Recurse -Force
       - name: Build setup.exe and MSI
         working-directory: crates/app
-        run: cargo packager --release -f nsis,wix
+        shell: bash
+        run: cargo packager --release -f nsis,wix --target "$TARGET" --out-dir "../../target/$TARGET/release"
       - name: Collect artifacts
         shell: pwsh
         run: |
           $label = $env:RELEASE_LABEL
           New-Item -ItemType Directory -Force dist | Out-Null
-          $setup = Get-ChildItem target/release -Recurse -Filter "*-setup.exe" | Select-Object -First 1
-          $msi = Get-ChildItem target/release -Recurse -Filter "*.msi" | Select-Object -First 1
+          $arch = $env:ARCH
+          $out = "target/$env:TARGET/release"
+          $setup = Get-ChildItem $out -Recurse -Filter "*-setup.exe" | Select-Object -First 1
+          $msi = Get-ChildItem $out -Recurse -Filter "*.msi" | Select-Object -First 1
           if (-not $setup -or -not $msi) { throw "installer missing: setup=$setup msi=$msi" }
-          Copy-Item $setup.FullName "dist/TimberStat-$label-windows-x64-setup.exe"
-          Copy-Item $msi.FullName "dist/TimberStat-$label-windows-x64.msi"
+          Copy-Item $setup.FullName "dist/TimberStat-$label-windows-$arch-setup.exe"
+          Copy-Item $msi.FullName "dist/TimberStat-$label-windows-$arch.msi"
           $portable = "portable/TimberStat-$label"
           New-Item -ItemType Directory -Force $portable | Out-Null
-          Copy-Item target/release/timberstat.exe, target/release/timberstat-cli.exe, LICENSE, README.md $portable
+          Copy-Item "$out/timberstat.exe", "$out/timberstat-cli.exe", LICENSE, README.md $portable
           # Marker file: turns on portable mode, so config and logs go to data\ beside the exe.
           New-Item -ItemType File -Force "$portable/timberstat.portable" | Out-Null
-          Compress-Archive -Path "$portable/*" -DestinationPath "dist/TimberStat-$label-windows-x64-portable.zip"
+          Compress-Archive -Path "$portable/*" -DestinationPath "dist/TimberStat-$label-windows-$arch-portable.zip"
           Get-ChildItem dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: windows
+          name: windows-${{ matrix.arch }}
           path: dist/*
           if-no-files-found: error
 
