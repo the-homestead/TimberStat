@@ -277,7 +277,15 @@ timberstat-cli compare <scanA.json|scanA.tscan> <scanB.json|scanB.tscan>
 timberstat-cli profile run <inventory|large-files|duplicates> <path>
 timberstat-cli manifest create|verify ...
 timberstat-cli archive handlers|list|test|extract|create|add ...
+timberstat-cli explorer-menu add|remove
 ```
+
+On Windows, **Scan with TimberStat** can go on a folder's right-click menu for your user account.
+Turn on **Show "Scan with TimberStat" in Explorer** on the *Charts and scanning* page of Settings, or
+run `explorer-menu add`. Windows 11 lists it under **Show more options**. It runs
+`timberstat <folder>`, which you can also type yourself. The command remembers where the program is
+(the CLI takes the `timberstat.exe` beside it), so add it again after moving the program, and remove
+it before you uninstall.
 
 `scan`, `large` and `dupes` take `--exclude-ext` and `--exclude` (repeatable). Hash algorithms:
 crc32, xxh3, md5, sha1, sha256, sha512, blake3 (the default). Exit codes: 0 success, 1 failure,
